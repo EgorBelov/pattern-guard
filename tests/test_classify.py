@@ -40,6 +40,8 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
             verdict = result.json()
             self.assertEqual(verdict["provider"], "mock")
             self.assertEqual(verdict["recommendation"], "allow")
+            self.assertEqual(verdict["profile_id"], "default")
+            self.assertEqual(len(verdict["profile_digest"]), 12)
             self.assertNotIn("job_id", verdict)
 
             ambiguous_context = {**payload, "context": [{"message_id": "message", "text": "Родитель"}]}
@@ -51,6 +53,16 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.status_code, 503)
             result = await client.get(f"/v1/jobs/{uuid4()}", headers=AUTHORIZATION)
             self.assertEqual(result.status_code, 503)
+
+    async def test_unknown_profile_is_rejected(self):
+        async with api_client() as client:
+            result = await client.post(
+                "/v1/classify",
+                json={"text": "Спасибо!", "profile_id": "missing"},
+                headers=AUTHORIZATION,
+            )
+        self.assertEqual(result.status_code, 422)
+        self.assertEqual(result.json(), {"detail": "unknown profile: missing"})
 
     async def test_unavailable_database_skips_worker_and_preserves_direct_classification(self):
         with (

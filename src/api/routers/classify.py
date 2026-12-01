@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from contracts.models import ClassifyRequest, Verdict
 from llm.gateway import InvalidModelOutput, ProviderFailure
 from moderation.classifier import classify_message
+from moderation.profile import UnknownProfile
 
 
 router = APIRouter()
@@ -13,7 +14,9 @@ router = APIRouter()
 @router.post("/classify")
 async def classify(message: ClassifyRequest, request: Request) -> Verdict:
     try:
-        return await classify_message(request.app.state.gateway, message)
+        return await classify_message(request.app.state.gateway, message, request.app.state.profiles)
+    except UnknownProfile as exc:
+        raise HTTPException(422, f"unknown profile: {exc}") from exc
     except InvalidModelOutput as exc:
         raise HTTPException(502, "invalid_model_output") from exc
     except ProviderFailure as exc:

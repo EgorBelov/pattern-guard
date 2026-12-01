@@ -1,0 +1,120 @@
+import hashlib
+import json
+import os
+import re
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Mapping
+
+from pydantic import AfterValidator, Field, model_validator
+
+from contracts.models import Contract, nonblank
+
+
+class UnknownProfile(Exception):
+    pass
+
+
+def stop_word(value: str) -> str:
+    nonblank(value)
+    value = value.strip()
+    if value == "*" or "*" in value[:-1]:
+        raise ValueError("only a trailing * wildcard is supported")
+    return value
+
+
+StopWord = Annotated[str, Field(min_length=1, max_length=64), AfterValidator(stop_word)]
+ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\ufeff"), None)
+
+
+class AttentionRule(Contract):
+    enabled: bool = True
+    from_level: Annotated[int, Field(strict=True, ge=1, le=3)] = 1
+
+
+class Attention(Contract):
+    profanity: bool = True
+    spam: bool = True
+    harassment: AttentionRule = Field(default_factory=AttentionRule)
+    negative_intensity: AttentionRule = Field(
+        default_factory=lambda: AttentionRule(enabled=False, from_level=3),
+    )
+    stop_words: bool = True
+
+
+class Profile(Contract):
+    attention: Attention = Field(default_factory=Attention)
+    stop_words: list[StopWord] = Field(default_factory=list, max_length=500)
+
+    @model_validator(mode="after")
+    def unique_stop_words(self):
+        seen = set()
+        for word in self.stop_words:
+            key = normalize(word)
+            if key in seen:
+                raise ValueError("duplicate stop word")
+            seen.add(key)
+        return self
+
+
+def normalize(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text).casefold().translate(ZERO_WIDTH)
+    return " ".join(text.replace("ё", "е").split())
+
+
+def find_stop_words(text: str, words: list[str]) -> list[str]:
+    normalized = normalize(text)
+    return [word for word in words if match_stop_word(normalized, word)]
+
+
+def match_stop_word(text: str, word: str) -> bool:
+    pattern, suffix = normalize(word), ""
+    if pattern.endswith("*"):
+        pattern, suffix = pattern[:-1], r"\w*"
+    else:
+        suffix = r"(?!\w)"
+    return re.search(rf"(?<!\w){re.escape(pattern)}{suffix}", text) is not None
+
+
+def digest(profile: Profile) -> str:
+    document = json.dumps(
+        profile.model_dump(mode="json"), ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    )
+    return hashlib.sha256(document.encode("utf-8")).hexdigest()[:12]
+
+
+@dataclass(frozen=True)
+class LoadedProfile:
+    id: str
+    digest: str
+    profile: Profile
+
+
+class ProfileStore:
+    def __init__(self, profiles: Mapping[str, Profile] | None = None) -> None:
+        documents = {"default": Profile()}
+        documents.update(profiles or {})
+        self._profiles = {
+            profile_id: LoadedProfile(profile_id, digest(document), document)
+            for profile_id, document in documents.items()
+        }
+
+    @classmethod
+    def from_directory(cls, folder: Path | None) -> "ProfileStore":
+        profiles = {}
+        if folder is not None and folder.is_dir():
+            for path in sorted(folder.glob("*.json")):
+                profiles[path.stem] = Profile.model_validate_json(path.read_text(encoding="utf-8"))
+        return cls(profiles)
+
+    @classmethod
+    def from_env(cls) -> "ProfileStore":
+        raw = os.environ.get("PGUARD_PROFILES_DIR", "profiles").strip()
+        return cls.from_directory(Path(raw) if raw else None)
+
+    def resolve(self, profile_id: str) -> LoadedProfile:
+        try:
+            return self._profiles[profile_id]
+        except KeyError:
+            raise UnknownProfile(profile_id) from None

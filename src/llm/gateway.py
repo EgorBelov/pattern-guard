@@ -41,7 +41,7 @@ class Gateway:
     def __init__(self, settings: LLMSettings, client: httpx.AsyncClient) -> None:
         self.settings = settings
         self.client = client
-        self.system_prompt, self.retry_prompt = load_prompts()
+        self.prompts = load_prompts()
 
     async def classify(self, message: MessageWithContext, *, retry_format: bool = False) -> Signals:
         settings = self.settings
@@ -51,11 +51,11 @@ class Gateway:
                 target=None, evidence=[], needs_context=False,
             )
 
-        system = self.retry_prompt if retry_format else self.system_prompt
-        data = {
-            "message": {"message_id": message.message_id, "text": message.text},
-            "context": [entry.model_dump(mode="json") for entry in message.context],
-        }
+        has_context = bool(message.context)
+        system = self.prompts.for_request(has_context, retry_format)
+        data = {"message": {"message_id": message.message_id, "text": message.text}}
+        if has_context:
+            data["context"] = [entry.model_dump(mode="json") for entry in message.context]
         body = {
             "model": settings.model,
             "messages": [

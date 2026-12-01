@@ -31,6 +31,8 @@ class ContextMessage(Contract):
 
 class MessageWithContext(ContextMessage):
     context: list[ContextMessage] = Field(default_factory=list, max_length=8)
+    profile_id: ExternalId = "default"
+    context_expected: Annotated[bool, Field(strict=True)] = True
 
     @model_validator(mode="after")
     def unique_source_ids(self):
@@ -91,12 +93,20 @@ class Signals(Contract):
 class Verdict(Contract):
     signals: Signals
     recommendation: Literal["allow", "review"]
-    reason: Literal["no_violation_signal", "moderation_signal", "missing_context"]
+    reason: Literal[
+        "no_violation_signal", "moderation_signal", "missing_context",
+        "stop_word", "context_unavailable",
+    ]
+    matched_signals: list[SignalName] = Field(default_factory=list, max_length=4)
+    matched_stop_words: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(
+        default_factory=list, max_length=500,
+    )
+    profile_id: ExternalId
+    profile_digest: Annotated[str, Field(min_length=8, max_length=64)]
     provider: Literal["mock", "deepseek", "groq"]
     model: str
-    schema_version: str = "1"
-    prompt_version: str = "1"
-    policy_version: str = "observation-1"
+    schema_version: str = "2"
+    prompt_version: str = "2"
 
 
 class Accepted(Contract):

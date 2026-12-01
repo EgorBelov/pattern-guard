@@ -10,6 +10,7 @@ from psycopg import OperationalError
 from api.routers import router
 from llm.config import LLMSettings
 from llm.gateway import Gateway
+from moderation.profile import ProfileStore
 from storage.postgres import Storage
 from worker.runner import background_worker
 
@@ -26,6 +27,7 @@ async def lifespan(app: FastAPI):
     app.state.api_key = api_key.encode()
     app.state.tenant_id = os.environ.get("PGUARD_TENANT_ID", "local")
     app.state.integration_id = os.environ.get("PGUARD_INTEGRATION_ID", "api")
+    app.state.profiles = ProfileStore.from_env()
     app.state.database_configured = bool(os.environ.get("DATABASE_URL"))
     storage = Storage() if app.state.database_configured else None
     if storage is not None:
@@ -40,7 +42,7 @@ async def lifespan(app: FastAPI):
     async with httpx.AsyncClient(timeout=settings.timeout) as client:
         gateway = Gateway(settings, client)
         app.state.gateway = gateway
-        worker = background_worker(storage, gateway) if storage is not None else nullcontext()
+        worker = background_worker(storage, gateway, app.state.profiles) if storage is not None else nullcontext()
         async with worker:
             yield
 

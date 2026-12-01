@@ -11,17 +11,22 @@ from contracts.models import MessageVersion
 from llm.config import LLMSettings
 from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure
 from moderation.classifier import classify_message
+from moderation.profile import ProfileStore, UnknownProfile
 from storage.postgres import MAX_ATTEMPTS, Storage
 
 
 logger = logging.getLogger(__name__)
 
 
-async def process_job(storage: Storage, gateway: Gateway, job) -> None:
+async def process_job(storage: Storage, gateway: Gateway, profiles: ProfileStore, job) -> None:
     job_id, attempt = job["id"], job["attempts"]
     message = MessageVersion.model_validate(job["payload"])
     try:
-        verdict = await classify_message(gateway, message)
+        verdict = await classify_message(gateway, message, profiles)
+    except UnknownProfile:
+        logger.warning("job=%s attempt=%s error=unknown_profile", job_id, attempt)
+        await storage.finish(job_id, attempt, "failed", error="unknown_profile")
+        return
     except InvalidModelOutput:
         await storage.finish(job_id, attempt, "needs_review", error="invalid_model_output")
         return
@@ -41,6 +46,7 @@ async def run_worker() -> None:
     settings = LLMSettings.from_env()
     storage = Storage()
     await storage.initialize()
+    profiles = ProfileStore.from_env()
     stopping = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
@@ -48,21 +54,25 @@ async def run_worker() -> None:
 
     async with httpx.AsyncClient(timeout=settings.timeout) as client:
         gateway = Gateway(settings, client)
-        await consume_queue(storage, gateway, stopping)
+        await consume_queue(storage, gateway, profiles, stopping)
 
 
 @asynccontextmanager
-async def background_worker(storage: Storage, gateway: Gateway):
+async def background_worker(storage: Storage, gateway: Gateway, profiles: ProfileStore):
     stopping = asyncio.Event()
     async with asyncio.TaskGroup() as tasks:
-        tasks.create_task(consume_queue(storage, gateway, stopping), name="moderation-worker")
+        tasks.create_task(
+            consume_queue(storage, gateway, profiles, stopping), name="moderation-worker",
+        )
         try:
             yield
         finally:
             stopping.set()
 
 
-async def consume_queue(storage: Storage, gateway: Gateway, stopping: asyncio.Event) -> None:
+async def consume_queue(
+    storage: Storage, gateway: Gateway, profiles: ProfileStore, stopping: asyncio.Event,
+) -> None:
     settings = gateway.settings
     # Both the initial call and its one format retry fit inside the lease.
     lease_seconds = 2 * settings.timeout + 10
@@ -72,7 +82,7 @@ async def consume_queue(storage: Storage, gateway: Gateway, stopping: asyncio.Ev
         try:
             job = await storage.claim(lease_seconds)
             if job is not None:
-                await process_job(storage, gateway, job)
+                await process_job(storage, gateway, profiles, job)
                 continue
         except OperationalError:
             logger.warning("Database unavailable")
