@@ -1,0 +1,119 @@
+import asyncio
+import os
+import sys
+import unittest
+from contextlib import asynccontextmanager, nullcontext
+from pathlib import Path
+from unittest.mock import patch
+from uuid import UUID, uuid4
+
+import httpx
+
+from llm.prompts import PROMPT_VERSION
+from main import app, lifespan
+
+
+TEST_DSN = os.environ.get("PGUARD_TEST_DATABASE_URL")
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+AUTHORIZATION = {"Authorization": "Bearer integration-test-key"}
+
+
+@asynccontextmanager
+async def queue_client():
+    async with lifespan(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            yield client
+
+
+@unittest.skipUnless(TEST_DSN, "set PGUARD_TEST_DATABASE_URL to an empty PostgreSQL database")
+class QueueTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        env = {
+            "DATABASE_URL": TEST_DSN,
+            "PGUARD_API_KEY": "integration-test-key",
+            "PGUARD_TENANT_ID": uuid4().hex,
+            "PGUARD_INTEGRATION_ID": "test-integration",
+            "LLM_PROVIDER": "mock",
+            "LLM_TIMEOUT_SECONDS": "1",
+        }
+        self.enterContext(patch.dict(os.environ, env))
+
+    async def test_api_starts_worker_with_postgresql(self):
+        event = {"message_id": "m1", "event_id": "e1", "version": 1, "text": "Спасибо!"}
+        async with queue_client() as client:
+            accepted = await client.post("/v1/messages", headers=AUTHORIZATION, json=event)
+            self.assertEqual(accepted.status_code, 202, accepted.text)
+            async with asyncio.timeout(5):
+                while True:
+                    result = await client.get(accepted.headers["Location"], headers=AUTHORIZATION)
+                    job = result.json()
+                    if job["status"] == "completed":
+                        break
+                    await asyncio.sleep(0.1)
+            self.assertEqual(job["verdict"]["provider"], "mock")
+
+    async def test_polling_deduplication_priority_and_expired_lease(self):
+        with patch("main.background_worker", return_value=nullcontext()):
+            async with queue_client() as client:
+                await self.exercise_queue(client)
+
+    async def exercise_queue(self, client):
+        headers = AUTHORIZATION
+        self.assertEqual((await client.get("/health")).status_code, 200)
+        event = {"message_id": "m1", "event_id": "e1", "version": 1, "text": "Спасибо!"}
+        self.assertEqual((await client.post("/v1/messages", json=event)).status_code, 401)
+
+        audit_event = {**event, "message_id": "audit", "event_id": "audit", "queue": "audit"}
+        audit = await client.post("/v1/messages", headers=headers, json=audit_event)
+        self.assertEqual(audit.status_code, 202, audit.text)
+        duplicates = await asyncio.gather(*(
+            client.post("/v1/messages", headers=headers, json=event) for _ in range(8)
+        ))
+        self.assertTrue(all(result.status_code == 202 for result in duplicates))
+        job_id = duplicates[0].json()["job_id"]
+        self.assertTrue(all(result.json()["job_id"] == job_id for result in duplicates))
+        job_path = duplicates[0].headers["Location"]
+        self.assertEqual(job_path, f"/v1/jobs/{job_id}")
+        queued = await client.get(job_path, headers=headers)
+        self.assertEqual(queued.json()["status"], "queued")
+
+        storage = app.state.storage
+        interrupted = await storage.claim(1)
+        self.assertEqual(str(interrupted["id"]), job_id)
+        self.assertEqual(interrupted["attempts"], 1)
+        self.assertIsNone(await storage.result("other", "test-integration", UUID(job_id)))
+
+        edit = {**event, "event_id": "e2", "version": 2, "text": "Спасибо за ответ!"}
+        edited = await client.post("/v1/messages", headers=headers, json=edit)
+        self.assertEqual(edited.status_code, 202, edited.text)
+        self.assertNotEqual(edited.json()["job_id"], job_id)
+        conflict = await client.post("/v1/messages", headers=headers, json={**edit, "event_id": "e1"})
+        self.assertEqual(conflict.status_code, 409)
+
+        worker = await asyncio.create_subprocess_exec(
+            sys.executable, "-B", "-m", "worker",
+            cwd=PROJECT_ROOT, env={**os.environ, "PYTHONPATH": str(PROJECT_ROOT / "src")},
+        )
+        try:
+            paths = [job_path, edited.headers["Location"], audit.headers["Location"]]
+            async with asyncio.timeout(12):
+                while True:
+                    results = [(await client.get(path, headers=headers)).json() for path in paths]
+                    if all(result["status"] == "completed" for result in results):
+                        break
+                    await asyncio.sleep(0.1)
+            recovered, latest, _ = results
+            self.assertEqual(recovered["attempts"], 2)
+            self.assertFalse(recovered["is_current"])
+            self.assertTrue(latest["is_current"])
+            self.assertEqual(recovered["verdict"]["provider"], "mock")
+            self.assertEqual(recovered["verdict"]["prompt_version"], PROMPT_VERSION)
+            direct = await client.post("/v1/classify", headers=headers, json={"text": event["text"]})
+            self.assertEqual(direct.status_code, 200)
+            self.assertEqual(direct.json(), recovered["verdict"])
+            self.assertFalse(await storage.finish(interrupted["id"], 1, "failed", error="stale"))
+        finally:
+            if worker.returncode is None:
+                worker.terminate()
+                await asyncio.wait_for(worker.wait(), timeout=5)

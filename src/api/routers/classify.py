@@ -1,0 +1,25 @@
+from math import ceil
+
+from fastapi import APIRouter, HTTPException, Request
+
+from contracts.models import ClassifyRequest, Verdict
+from llm.gateway import InvalidModelOutput, ProviderFailure
+from moderation.classifier import classify_message
+
+
+router = APIRouter()
+
+
+@router.post("/classify")
+async def classify(message: ClassifyRequest, request: Request) -> Verdict:
+    try:
+        return await classify_message(request.app.state.gateway, message)
+    except InvalidModelOutput as exc:
+        raise HTTPException(502, "invalid_model_output") from exc
+    except ProviderFailure as exc:
+        if exc.code == "provider_timeout":
+            raise HTTPException(504, exc.code) from exc
+        if exc.temporary:
+            headers = {"Retry-After": str(ceil(exc.retry_after))} if exc.retry_after else None
+            raise HTTPException(503, exc.code, headers=headers) from exc
+        raise HTTPException(502, exc.code) from exc
