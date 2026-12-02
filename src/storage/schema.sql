@@ -35,3 +35,9 @@ CREATE TABLE IF NOT EXISTS pg_event_receipts (
     job_id uuid NOT NULL REFERENCES pg_jobs(id),
     PRIMARY KEY (tenant_id, integration_id, event_id)
 );
+
+CREATE TABLE IF NOT EXISTS pg_signal_cache (
+    key text PRIMARY KEY,
+    signals jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);

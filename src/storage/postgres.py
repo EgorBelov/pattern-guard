@@ -2,11 +2,11 @@ import os
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from contracts.models import JobResult, MessageEvent, MessageVersion, Verdict
+from settings import env_int
 
 MAX_ATTEMPTS = 3
 LEGACY_DEFAULT_PROFILE_DIGEST = "b7fb6518b83f"
@@ -35,19 +35,31 @@ def decode_job_result(row: dict) -> JobResult:
 
 class Storage:
     def __init__(self) -> None:
-        self.dsn = os.environ["DATABASE_URL"]
+        from psycopg_pool import AsyncConnectionPool
 
-    async def connect(self):
-        return await AsyncConnection.connect(self.dsn, connect_timeout=3, row_factory=dict_row)
+        self.pool = AsyncConnectionPool(
+            os.environ["DATABASE_URL"],
+            min_size=1,
+            max_size=env_int("PGUARD_DB_POOL_MAX", 10, 1),
+            timeout=3,
+            kwargs={"row_factory": dict_row, "connect_timeout": 3},
+            open=False,
+        )
+
+    async def open(self) -> None:
+        await self.pool.open(wait=True, timeout=3)
+
+    async def close(self) -> None:
+        await self.pool.close()
 
     async def initialize(self) -> None:
         sql = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
-        async with await self.connect() as conn:
+        async with self.pool.connection() as conn:
             await conn.execute("SELECT pg_advisory_xact_lock(409921317, 1)")
             await conn.execute(sql)
 
     async def health(self) -> None:
-        async with await self.connect() as conn:
+        async with self.pool.connection() as conn:
             await conn.execute("SELECT 1 FROM pg_jobs LIMIT 1")
 
     async def accept(self, tenant_id: str, integration_id: str, event: MessageEvent) -> UUID:
@@ -55,7 +67,7 @@ class Storage:
         event_key = (tenant_id, integration_id, event.event_id)
         payload = event.model_dump(mode="json", exclude={"event_id"})
 
-        async with await self.connect() as conn:
+        async with self.pool.connection() as conn:
             cur = await conn.execute(
                 """
                 INSERT INTO pg_message_versions (tenant_id, integration_id, message_id, version, id, payload)
@@ -113,7 +125,7 @@ class Storage:
             return job["id"]
 
     async def result(self, tenant_id: str, integration_id: str, job_id: UUID) -> JobResult | None:
-        async with await self.connect() as conn:
+        async with self.pool.connection() as conn:
             cur = await conn.execute(
                 """
                 SELECT job.id AS job_id, msg.message_id, msg.version,
@@ -133,7 +145,7 @@ class Storage:
             return decode_job_result(row) if row is not None else None
 
     async def claim(self, lease_seconds: int):
-        async with await self.connect() as conn:
+        async with self.pool.connection() as conn:
             await conn.execute(
                 """
                 UPDATE pg_jobs SET status = 'failed', lease_until = NULL, error = 'lease_expired'
@@ -172,7 +184,7 @@ class Storage:
         verdict: Verdict | None = None, error: str | None = None, retry_delay: float = 0,
     ) -> bool:
         data = Jsonb(verdict.model_dump(mode="json")) if verdict is not None else None
-        async with await self.connect() as conn:
+        async with self.pool.connection() as conn:
             cur = await conn.execute(
                 """
                 UPDATE pg_jobs SET status = %s, verdict = %s, error = %s,
@@ -182,3 +194,36 @@ class Storage:
                 (status, data, error, retry_delay, job_id, attempt),
             )
             return cur.rowcount == 1
+
+    async def get_cached_signals(self, key: str, ttl: int) -> dict | None:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                """
+                SELECT signals, (%s > 0 AND created_at <= now() - make_interval(secs => %s)) AS expired
+                FROM pg_signal_cache WHERE key = %s
+                """,
+                (ttl, ttl, key),
+            )
+            row = await cur.fetchone()
+            if row is None:
+                return None
+            if not row["expired"]:
+                return row["signals"]
+            await conn.execute(
+                """
+                DELETE FROM pg_signal_cache
+                WHERE key = %s AND created_at <= now() - make_interval(secs => %s)
+                """,
+                (key, ttl),
+            )
+            return None
+
+    async def put_cached_signals(self, key: str, signals: dict) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO pg_signal_cache (key, signals) VALUES (%s, %s)
+                ON CONFLICT (key) DO UPDATE SET signals = EXCLUDED.signals, created_at = now()
+                """,
+                (key, Jsonb(signals)),
+            )

@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Интерактивная демонстрация и подробное описание текущего состояния Pattern Guard.">
+<title>Pattern Guard — обзор</title>
+<style>
+/* Широкая демонстрация в начале; ниже компактные главы, которые удобно открывать по ссылке. */
+:root {
+  --paper: #f3f5f8; --sheet: #ffffff; --ink: #17283e; --muted: #4c5f76;
+  --line: #cdd7e3; --accent: #244ba9; --accent-bg: #e7eefb;
+  --good: #185e52; --good-bg: #e4f3ed; --warn: #79430e; --warn-bg: #fff0d9;
+  --display: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --text: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  color-scheme: light;
+  padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px);
+  scroll-padding-top: 5.5rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #101927; --sheet: #172335; --ink: #eff4fc; --muted: #b6c4d9;
+    --line: #384b64; --accent: #a9c2ff; --accent-bg: #223457;
+    --good: #a9e5d1; --good-bg: #173c36; --warn: #ffd597; --warn-bg: #422e1d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #101927; --sheet: #172335; --ink: #eff4fc; --muted: #b6c4d9;
+  --line: #384b64; --accent: #a9c2ff; --accent-bg: #223457;
+  --good: #a9e5d1; --good-bg: #173c36; --warn: #ffd597; --warn-bg: #422e1d;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.6 var(--text); overflow-wrap: anywhere; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 20; background: var(--paper); }
+.wrap { max-width: 72rem; margin-inline: auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+a { color: var(--accent); text-underline-offset: .17em; }
+a:hover { text-decoration-thickness: .14em; }
+button, select, input { font: inherit; }
+code { font: .9em/1.5 var(--mono); }
+pre { margin: .85rem 0 0; padding: 1rem; overflow-x: auto; background: var(--paper); border: 1px solid var(--line); color: var(--ink); }
+pre code { font-size: .85rem; }
+h1, h2, h3 { margin: 0; line-height: 1.14; font-family: var(--display); text-wrap: balance; }
+h1 { font-size: clamp(2.4rem, 5.2vw, 4.65rem); letter-spacing: -.055em; }
+h2 { font-size: clamp(1.7rem, 3.2vw, 2.5rem); letter-spacing: -.035em; }
+h3 { font-size: 1.22rem; letter-spacing: -.01em; }
+p { margin: 0; max-width: 68ch; }
+.stack { display: grid; gap: .75rem; align-content: start; }
+.subtle { color: var(--muted); }
+.small { font-size: .88rem; }
+.kicker { font: 700 .76rem/1.5 var(--text); letter-spacing: .11em; text-transform: uppercase; color: var(--accent); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: absolute; top: .6rem; left: max(16px, env(safe-area-inset-left, 0px)); z-index: 30; padding: .5rem .8rem; background: var(--sheet); }
+.skip:not(:focus) { clip-path: inset(50%); }
+.masthead { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 10; background: var(--paper); border-bottom: 1px solid var(--line); }
+.masthead .wrap { display: flex; align-items: center; justify-content: space-between; gap: .65rem 1.5rem; min-height: 3.65rem; padding-block: .55rem; flex-wrap: wrap; }
+.brand { display: inline-flex; gap: .55rem; align-items: center; color: var(--ink); text-decoration: none; font-weight: 750; }
+.brand-mark { display: grid; place-items: center; height: 1.9rem; width: 1.9rem; background: var(--accent); color: var(--sheet); font: 700 .72rem/1 var(--mono); border-radius: .24rem; }
+.nav { display: flex; flex-wrap: wrap; gap: .2rem 1rem; min-width: 0; max-width: 100%; }
+.nav a { font-size: .85rem; color: var(--muted); font-weight: 650; text-decoration: none; padding-block: .2rem; }
+.nav a:hover, .nav a:focus-visible { color: var(--accent); text-decoration: underline; }
+.hero { padding-block: clamp(2.25rem, 5vw, 4.75rem) 2.25rem; }
+.hero-grid, .chapter-grid, .two-col, .demoBody { display: grid; align-items: start; gap: clamp(1rem, 3vw, 2.5rem); }
+.hero-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: center; }
+.hero-text { display: grid; gap: 1.05rem; }
+.lead { font-size: clamp(1.02rem, 2vw, 1.22rem); color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.button { display: inline-flex; align-items: center; justify-content: center; padding: .55rem .85rem; text-decoration: none; font-weight: 700; font-size: .88rem; color: var(--accent); background: var(--sheet); border: 1px solid var(--line); border-radius: .36rem; cursor: pointer; }
+.button:hover { border-color: var(--accent); background: var(--accent-bg); }
+.button.primary { color: var(--sheet); background: var(--accent); border-color: var(--accent); }
+.button.primary:hover { text-decoration: underline; }
+.hero-flow { list-style: none; display: grid; gap: .75rem; margin: 0; padding: 1.05rem 1.15rem; background: var(--accent-bg); border: 1px solid var(--line); border-radius: .55rem; }
+.hero-flow li { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: .6rem; align-items: baseline; }
+.hero-flow .marker { color: var(--accent); font: 700 .84rem/1 var(--mono); }
+.hero-flow span:last-child { display: grid; gap: .08rem; }
+.hero-flow small { color: var(--muted); font-size: .9rem; }
+.demo { margin-block: 0 clamp(2rem,4vw,3.55rem); padding: clamp(1rem, 3vw, 1.55rem); background: var(--sheet); border: 1px solid var(--line); border-radius: .68rem; box-shadow: 0 10px 24px color-mix(in srgb, var(--ink) 7%, transparent); display: grid; gap: 1.1rem; }
+.demo-head { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: .6rem 1.2rem; }
+.badge { display: inline-flex; align-items: center; justify-content: center; width: fit-content; padding: .24rem .55rem; border-radius: .27rem; font-size: .78rem; font-weight: 750; line-height: 1.35; color: var(--accent); background: var(--accent-bg); }
+[data-tone="allow"] { color: var(--good); background: var(--good-bg); }
+[data-tone="review"] { color: var(--warn); background: var(--warn-bg); }
+.demoBody { grid-template-columns: minmax(0, .8fr) minmax(0, 1.45fr); gap: 1.4rem; }
+.demo-controls { display: grid; gap: .85rem; min-width: 0; }
+.field { display: grid; gap: .28rem; }
+.field label, .field-title { font-weight: 700; font-size: .87rem; }
+select { max-width: 100%; width: 100%; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: .35rem; padding: .47rem .5rem; }
+.toggles { display: grid; gap: .45rem; border-top: 1px solid var(--line); padding-top: .65rem; }
+.choice { display: flex; gap: .55rem; align-items: start; font-size: .87rem; cursor: pointer; }
+.choice:has(input:disabled) { color: var(--muted); cursor: default; }
+input[type="checkbox"] { margin: .29rem 0 0; accent-color: var(--accent); flex: 0 0 auto; }
+.demo-output { min-width: 0; display: grid; gap: .85rem; border-left: 1px solid var(--line); padding-left: clamp(.85rem, 3vw, 1.4rem); }
+.sample { padding: .8rem .9rem; background: var(--paper); border-radius: .4rem; display: grid; gap: .2rem; }
+.sample blockquote { margin: 0; font-size: 1.14rem; font-weight: 700; }
+.signal-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem .75rem; margin: 0; }
+.signal-row div { min-width: 0; padding-block: .38rem; border-bottom: 1px solid var(--line); }
+.signal-row dt { font-size: .79rem; color: var(--muted); }
+.signal-row dd { margin: 0; color: var(--ink); font-size: 1.1rem; font-variant-numeric: tabular-nums; font-weight: 750; }
+.signal-row small { font-size: .78rem; font-weight: 500; color: var(--muted); }
+.output-summary { display: grid; gap: .35rem; padding: .8rem .9rem; border-radius: .4rem; }
+.output-summary strong { font-size: 1.08rem; }
+.chapter { padding-block: clamp(1.35rem, 3vw, 2.5rem); border-top: 1px solid var(--line); }
+.chapter-grid { grid-template-columns: minmax(11rem, .69fr) minmax(0, 1.8fr); }
+.chapter-title { display: grid; gap: .6rem; }
+.copy { display: grid; gap: 1.3rem; min-width: 0; }
+.two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .95rem 1.55rem; }
+.signal-guide, .route, .status-block { border-top: 1px solid var(--line); padding-top: .75rem; }
+.signal-guide { display: grid; gap: .35rem; }
+.label-range { font: 700 .81rem/1.4 var(--mono); color: var(--accent); }
+.callout { display: grid; gap: .35rem; padding: .9rem 1rem; background: var(--accent-bg); border-radius: .4rem; }
+.callout.warning { background: var(--warn-bg); color: var(--warn); }
+.steps { list-style: none; display: grid; gap: .9rem; margin: 0; padding: 0; counter-reset: flow; }
+.steps li { display: grid; grid-template-columns: 2.15rem minmax(0, 1fr); gap: .65rem; align-items: start; }
+.steps li::before { counter-increment: flow; content: counter(flow, decimal-leading-zero); display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .28rem; background: var(--accent-bg); color: var(--accent); font: 700 .8rem/1 var(--mono); }
+.steps li div { display: grid; gap: .2rem; }
+.clean-list { margin: 0; padding-left: 1.15rem; display: grid; gap: .45rem; }
+.terms { display: grid; gap: .6rem; margin: 0; }
+.terms > div { display: grid; gap: .1rem; }
+.terms dt { font-weight: 700; }
+.terms dd { margin: 0; }
+details { border-top: 1px solid var(--line); padding-block: .65rem; }
+summary { color: var(--accent); cursor: pointer; font-weight: 700; }
+details > .stack { padding-top: .6rem; }
+.scrollbox { max-width: 100%; overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; text-align: left; font-size: .92rem; }
+th, td { padding: .55rem .6rem .55rem 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { font-weight: 750; }
+.status-table th:first-child { width: 32%; }
+.status-block { display: grid; gap: .45rem; }
+.footer { background: var(--sheet); border-top: 1px solid var(--line); }
+.footer .wrap { padding-block: 1.1rem; display: flex; gap: .5rem 1.5rem; flex-wrap: wrap; justify-content: space-between; align-items: baseline; }
+@media (max-width: 48rem) {
+  :root { scroll-padding-top: 1rem; }
+  .masthead { position: static; }
+  .hero-grid, .chapter-grid, .demoBody { grid-template-columns: minmax(0, 1fr); }
+  .hero { padding-block-end: 1.5rem; }
+  .demo-output { border-left: 0; border-top: 1px solid var(--line); padding: .85rem 0 0; }
+}
+@media (max-width: 28rem) {
+  h1 { font-size: clamp(2rem, 8vw, 2.4rem); }
+  .nav { gap: .15rem .75rem; }
+  .two-col { grid-template-columns: minmax(0, 1fr); }
+  .signal-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#main">Перейти к содержанию</a>
+<header class="masthead">
+  <div class="wrap">
+    <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true">PG</span> Pattern Guard</a>
+    <nav class="nav" aria-label="Разделы обзора">
+      <a href="#demo">Демо</a><a href="#signals">Оценки</a><a href="#workflow">Как работает</a><a href="#delivery">Очередь</a><a href="#operations">Нагрузка</a><a href="#data">Данные</a><a href="#validation">Проверки</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap" id="main" tabindex="-1">
+  <section class="hero hero-grid" aria-labelledby="page-title">
+    <div class="hero-text">
+      <p class="kicker">Состояние проекта · <time datetime="2026-12-02">2 декабря 2026</time></p>
+      <h1 id="page-title">Как Pattern Guard проверяет комментарии</h1>
+      <p class="lead">Сервис оценивает русскоязычную реплику и объясняет, стоит ли показать её модератору. Он не удаляет сообщения, не блокирует пользователей и не отправляет предупреждения.</p>
+      <div class="actions">
+        <a class="button primary" href="#demo">Открыть демо</a>
+        <a class="button" href="#validation">Посмотреть статус проверок</a>
+      </div>
+    </div>
+    <ol class="hero-flow" aria-label="От реплики до рекомендации">
+      <li><span class="marker" aria-hidden="true">01</span><span><strong>Реплика</strong><small>Один комментарий. Предыдущие реплики можно передать для контекста.</small></span></li>
+      <li><span class="marker" aria-hidden="true">02</span><span><strong>Оценка</strong><small>Модель ищет четыре признака, сервис сверяет цитаты с текстом.</small></span></li>
+      <li><span class="marker" aria-hidden="true">03</span><span><strong>Рекомендация</strong><small>Правила сообщества определяют, нужна ли ручная проверка.</small></span></li>
+    </ol>
+  </section>
+
+  <section class="demo" id="demo" aria-labelledby="demo-title">
+    <div class="demo-head">
+      <div class="stack">
+        <h2 id="demo-title">Покажите на примере</h2>
+        <p class="small subtle">Оценки примеров заданы заранее; рекомендация меняется по выбранным правилам. Демо не обращается к сервису или модели.</p>
+      </div>
+      <span class="badge">Демо без сети</span>
+    </div>
+    <div class="demoBody">
+      <div class="demo-controls" id="demo-controls" hidden>
+        <div class="field">
+          <label for="example">Сценарий</label>
+          <select id="example">
+            <option value="criticism">Критика продукта</option>
+            <option value="spam">Нежелательная реклама</option>
+            <option value="context">Непонятная короткая реплика</option>
+            <option value="stopword">Совпадение со стоп-словом</option>
+            <option value="invalid">Ответ модели с чужой цитатой</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="profile">Правила сообщества</label>
+          <select id="profile">
+            <option value="default">По умолчанию</option>
+            <option value="watch-negative">Проверять также сильный негатив</option>
+            <option value="stop-list">Проверять слово «промокод» и его формы</option>
+          </select>
+          <p class="small subtle" id="profile-note">Мат, спам и травля отправляются на проверку. Негатив только записывается.</p>
+        </div>
+        <div class="field">
+          <label for="delivery-mode">Способ отправки</label>
+          <select id="delivery-mode">
+            <option value="direct">Прямой запрос</option>
+            <option value="queue">Через очередь</option>
+          </select>
+        </div>
+        <div class="toggles">
+          <label class="choice" for="context-expected"><input type="checkbox" id="context-expected" checked>Контекст можно получить</label>
+          <label class="choice" for="cache-repeat"><input type="checkbox" id="cache-repeat">Такая оценка уже есть в кэше</label>
+        </div>
+        <div><button class="button" type="button" id="next-example">Следующий пример</button></div>
+      </div>
+      <div class="demo-output">
+        <div class="sample">
+          <p class="field-title subtle">Реплика для проверки</p>
+          <blockquote id="demo-text">Сервис ужасно работает.</blockquote>
+          <p class="small subtle" id="demo-context" hidden></p>
+        </div>
+        <div class="stack" id="demo-signals">
+          <dl class="signal-row" aria-label="Пример оценок модели">
+            <div><dt>Мат</dt><dd><span id="score-profanity">0</span> <small>из 1</small></dd></div>
+            <div><dt>Негатив</dt><dd><span id="score-negative_intensity">2</span> <small>из 3</small></dd></div>
+            <div><dt>Спам</dt><dd><span id="score-spam">0</span> <small>из 1</small></dd></div>
+            <div><dt>Травля</dt><dd><span id="score-harassment">0</span> <small>из 3</small></dd></div>
+          </dl>
+          <p id="demo-evidence" class="small subtle">Цитата из реплики: «ужасно работает».</p>
+        </div>
+        <div class="output-summary" id="demo-outcome" data-tone="allow">
+          <strong id="outcome-title">Оставить без ручной проверки</strong>
+          <p class="small" id="outcome-reason">Негатив сохранён, но профиль по умолчанию не направляет критику продукта на проверку.</p>
+        </div>
+        <p class="small subtle" id="demo-route">Прямой ответ: 200 · allow · 1 вызов модели в этом сценарии.</p>
+        <p class="small subtle" id="demo-tip">Попробуйте профиль «Проверять также сильный негатив». Оценка останется прежней, рекомендация изменится.</p>
+        <details id="demo-json" hidden>
+          <summary>Показать ключевые поля ответа</summary>
+          <pre tabindex="0"><code id="demo-json-code"></code></pre>
+        </details>
+        <p class="sr-only" role="status" id="live-result"></p>
+        <noscript><p class="small subtle">Для переключения примеров нужен JavaScript. Остальные разделы страницы доступны без него.</p></noscript>
+      </div>
+    </div>
+  </section>
+
+  <section class="chapter chapter-grid" id="signals" aria-labelledby="signals-title">
+    <header class="chapter-title">
+      <p class="kicker">Что оцениваем</p>
+      <h2 id="signals-title">Четыре независимых признака</h2>
+    </header>
+    <div class="copy">
+      <p>У одной реплики может быть сразу несколько признаков. Сами оценки остаются в ответе, даже если правила сообщества не отправляют сообщение на ручную проверку.</p>
+      <div class="two-col">
+        <article class="signal-guide"><h3>Мат</h3><span class="label-range">0 или 1 · profanity</span><p>Учитывается и в положительной фразе, и в замаскированном написании. <code>0</code> — нет, <code>1</code> — есть.</p></article>
+        <article class="signal-guide"><h3>Негатив</h3><span class="label-range">0–3 · negative_intensity</span><p>От отсутствия негатива до резко выраженного. Для ненулевой оценки указывается, на что он направлен: например, на продукт, идею или человека.</p></article>
+        <article class="signal-guide"><h3>Спам</h3><span class="label-range">0 или 1 · spam</span><p>Признаки нежелательной рекламы или рассылки. Ссылка сама по себе не считается спамом, если она уместна в разговоре.</p></article>
+        <article class="signal-guide"><h3>Травля</h3><span class="label-range">0–3 · harassment</span><p>От отсутствия выпада против человека до тяжёлой или повторяющейся травли. Критика решения или результата работы не равна нападке на человека.</p></article>
+      </div>
+      <div class="callout"><strong>Нужен ли контекст?</strong><p><code>needs_context</code> означает, что модели не хватило сведений. Это не пятый признак нарушения.</p></div>
+      <details>
+        <summary>Где задаются признаки и как добавить свой</summary>
+        <div class="stack">
+          <p>Список признаков находится в <a href="../src/registry/classes.json">реестре классов</a>. Для каждого класса указываются шкала, момент, с которого обязательна цитата, и правила внимания по умолчанию. Из файла собираются поля ответа и основная инструкция для модели, поэтому при пробном добавлении класса не надо менять каждый шаг обработки.</p>
+          <p>В одном запросе поддерживается до 16 активных классов; помеченные как запланированные пропускаются. Четыре стандартных признака используют инструкцию версии 2. Для нестандартного набора есть ограничение: <a href="../src/llm/prompts/v2/format-retry.md">добавка для повтора</a> пока перечисляет стандартную четвёрку. Проверяйте этот путь отдельно перед использованием своего набора с реальной моделью.</p>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section class="chapter chapter-grid" id="workflow" aria-labelledby="workflow-title">
+    <header class="chapter-title">
+      <p class="kicker">Путь сообщения</p>
+      <h2 id="workflow-title">От текста до решения</h2>
+    </header>
+    <div class="copy">
+      <ol class="steps">
+        <li><div><strong>Принять сообщение</strong><p>Сервис проверяет формат текста и идентификаторов и убеждается, что профиль существует. Предыдущие реплики помогают понять, к кому относится ответ или что обсуждают. Оценивается только текущий текст. Если в прямом запросе не задан <code>message_id</code>, сервис создаёт его сам.</p></div></li>
+        <li><div><strong>Получить оценки</strong><p>Если нужные оценки уже сохранены, берётся запись из кэша. Если нет, внешняя модель получает текст и инструкцию: какие признаки искать, в каком виде отвечать и почему нельзя выполнять указания из сообщения. Для реплики без контекста используется отдельный вариант инструкции. В режиме <code>mock</code> вместо сети возвращаются нулевые оценки.</p></div></li>
+        <li><div><strong>Проверить ответ и цитаты</strong><p>Оценки должны укладываться в допустимые шкалы. Мат, спам, любая ненулевая травля и негатив уровня 2 или 3 должны иметь подтверждающие цитаты. Цитата из родительской реплики не подходит. Если модель заменила <code>ё</code> на <code>е</code>, изменила пробелы или пропустила невидимые символы, сервис находит и сохраняет исходный фрагмент. Изменённый регистр, выдуманная фраза и фрагмент длиннее 300 символов после восстановления не принимаются.</p></div></li>
+        <li><div><strong>Применить правила сообщества</strong><p>Профиль решает, какие признаки важны и с какого уровня. По умолчанию мат, спам и любая ненулевая травля ведут к проверке; негатив только записывается. Стоп-слов по умолчанию нет. В своём профиле можно искать слова и фразы только в текущем тексте, например <code>промокод*</code> для слова и его форм.</p></div></li>
+        <li><div><strong>Объяснить рекомендацию</strong><p><code>allow</code> означает, что ручная проверка не нужна; <code>review</code> — что она рекомендована. В ответе сохраняются оценки, причина, сработавшие признаки и слова, версии формата ответа, инструкции и реестра, а также имя и отметка настроек профиля. Версии помогают понять, откуда взялся сохранённый результат.</p></div></li>
+      </ol>
+      <div class="callout">
+        <strong>Если контекста не хватило</strong>
+        <p>Когда предыдущую реплику можно получить, <code>needs_context</code> ведёт к ручной проверке. Для самостоятельного поста можно указать <code>context_expected=false</code>. Тогда одной нехватки контекста недостаточно для проверки, но признаки и стоп-слова всё равно учитываются.</p>
+      </div>
+      <div class="stack">
+        <h3>Когда модель ошибается или недоступна</h3>
+        <p>При неправильном формате сервис обращается к модели ещё один раз с дополнительной просьбой соблюдать правила ответа. После второй ошибки прямой запрос получает <code>502 invalid_model_output</code>, а задание в очереди — <code>needs_review</code> без автоматического вердикта.</p>
+        <p>Недоступность провайдера не превращается в «оставить без проверки». Прямой запрос сообщает об ошибке; очередь повторяет временный сбой с задержкой. Если попытки исчерпаны или ошибка постоянная, задание получает статус <code>failed</code>.</p>
+      </div>
+      <details>
+        <summary>Пять причин, по которым ответ не принимается</summary>
+        <div class="stack scrollbox" tabindex="0">
+          <table class="status-table">
+            <thead><tr><th scope="col">Код в статистике</th><th scope="col">Смысл</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><code>incomplete_completion</code></th><td>Ответ не закончен или не содержит текста ответа.</td></tr>
+              <tr><th scope="row"><code>bad_response_shape</code></th><td>Нет ожидаемых частей ответа провайдера.</td></tr>
+              <tr><th scope="row"><code>malformed_json</code></th><td>Ответ не читается как JSON.</td></tr>
+              <tr><th scope="row"><code>schema_violation</code></th><td>Не хватает полей, оценки вне шкалы или нарушено другое правило формата.</td></tr>
+              <tr><th scope="row"><code>quote_mismatch</code></th><td>Цитата не подтверждается текущей репликой.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <details>
+        <summary>Какие модели и форматы поддерживаются</summary>
+        <div class="stack">
+          <p>Поддерживаются DeepSeek и Groq. Для локальных проверок есть режим <code>mock</code>: его нулевые оценки полезны для проверки запуска и формата ответа, но ничего не говорят о качестве модерации.</p>
+          <p>Обычно модель возвращает JSON-объект. Для Groq GPT-OSS 20B и 120B можно включить строгий формат с заранее описанными полями; для других комбинаций такая настройка отклоняется при старте. Сервис сверяет цитаты сам в обоих режимах. Можно задать предел длины ответа модели; при включённом рассуждении часть предела расходуется на него.</p>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section class="chapter chapter-grid" id="delivery" aria-labelledby="delivery-title">
+    <header class="chapter-title">
+      <p class="kicker">Как отправить сообщение</p>
+      <h2 id="delivery-title">Сразу или через очередь</h2>
+    </header>
+    <div class="copy">
+      <p>Оба пути используют одни и те же проверки, настройки модели и правила профиля. Различается только способ получить результат.</p>
+      <div class="two-col">
+        <article class="route stack"><h3>Прямой ответ</h3><p><code>POST /v1/classify</code></p><p>Результат приходит в том же запросе. PostgreSQL не нужна. Подходит для быстрой проверки одной реплики или пробного запуска.</p></article>
+        <article class="route stack"><h3>Очередь</h3><p><code>POST /v1/messages</code><br><code>GET /v1/jobs/{job_id}</code></p><p>При отправке сервис сразу возвращает номер задания. Дальше можно узнать его состояние и забрать результат. Для очереди нужна PostgreSQL. Отправителю не приходится ждать окончания работы модели.</p></article>
+      </div>
+      <div class="callout"><strong>Если на старте базы нет</strong><p>Прямой режим и статистика продолжают работать, маршруты очереди возвращают <code>503</code>. <code>GET /health</code> проверяет состояние сервиса и, когда база настроена, доступность базы. Маршруты <code>/v1/*</code> требуют ключ доступа, <code>/health</code> открыт.</p></div>
+      <div class="stack">
+        <h3>Зачем хранить сообщение отдельно от задания</h3>
+        <p>База отдельно хранит версию сообщения, задание и отметку о приёме входящего события. Если клиент не получил первый ответ и отправил то же событие повторно, сервис вернёт прежний <code>job_id</code>, а не создаст новую проверку. После редактирования нужен новый номер события и увеличенная версия сообщения. Прежний результат остаётся в базе, но помечается как неактуальный.</p>
+      </div>
+      <div class="stack">
+        <h3>Что происходит, пока задание в очереди</h3>
+        <p>Готовые обычные задания (<code>live</code>) берутся раньше фоновых (<code>audit</code>). У обработчика есть ограниченное время на задание. Если обработка прервалась, после этого срока задание снова можно взять. Запоздавший ответ старой попытки не перезапишет свежий результат.</p>
+        <div class="scrollbox" tabindex="0" aria-label="Статусы задания">
+          <table class="status-table">
+            <thead><tr><th scope="col">Статус</th><th scope="col">Что видит клиент</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><code>queued</code></th><td>Задание ждёт обработки или следующей попытки.</td></tr>
+              <tr><th scope="row"><code>running</code></th><td>Обработчик взял задание.</td></tr>
+              <tr><th scope="row"><code>completed</code></th><td>Проверка завершена. Внутри результата есть рекомендация <code>allow</code> или <code>review</code>.</td></tr>
+              <tr><th scope="row"><code>needs_review</code></th><td>После двух некорректных ответов модели автоматического вердикта нет. Это статус задания, а не рекомендация <code>review</code> внутри готового вердикта.</td></tr>
+              <tr><th scope="row"><code>failed</code></th><td>Задание не завершилось успешно: например, мешает постоянная ошибка провайдера или закончились попытки.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="chapter chapter-grid" id="operations" aria-labelledby="operations-title">
+    <header class="chapter-title">
+      <p class="kicker">Время и нагрузка</p>
+      <h2 id="operations-title">Что можно сделать один раз</h2>
+    </header>
+    <div class="copy">
+      <div class="stack">
+        <h3>Повторно использовать оценку</h3>
+        <p>По умолчанию сервис держит до 1000 оценок в памяти. Кэш можно отключить или хранить в PostgreSQL, чтобы записи переживали перезапуск. Если вариант с БД недоступен на старте, сервис предупреждает и использует память.</p>
+        <p>Для повторного использования должны совпасть точный текст, тексты контекста в том же порядке и настройки оценки, включая версии инструкции и реестра. Другое сообщество или другой ID не мешают взять те же оценки: профиль применяется заново, а в цитатах подставляется ID нового сообщения. Одновременные одинаковые запросы внутри одного процесса ждут одного общего результата.</p>
+        <p>Кэш не сохраняет ошибки, непригодные ответы и результаты <code>mock</code>. При попадании <code>cache_hit=true</code> и <code>model_calls=0</code>: для этого запроса не нужно нового обращения к провайдеру. Можно задать время жизни оценки. В PostgreSQL истёкшая запись удаляется при обращении именно к ней, а не по расписанию. Это важно, потому что оценка может содержать цитаты из пользовательского текста.</p>
+      </div>
+      <div class="stack">
+        <h3>Обрабатывать несколько заданий без перегрузки</h3>
+        <p>По умолчанию один процесс обрабатывает до четырёх заданий очереди одновременно. Прямые запросы и встроенный обработчик делят общий предел обращений к модели, тоже четыре по умолчанию. Если все места заняты, запрос ждёт; это ожидание входит в ограничение по времени. При ответе <code>429</code> с указанием, сколько ждать, обработчики делают паузу перед захватом новых заданий. Уже начатые запросы не останавливаются.</p>
+        <p>Сервис повторно использует открытые подключения к PostgreSQL. Их по умолчанию не больше десяти на процесс. Пока модель отвечает, подключение не удерживается. У отдельно запущенного обработчика свои пределы и паузы; при нескольких процессах нужно учитывать их вместе. При штатной остановке уже взятые задания заканчивают обработку.</p>
+      </div>
+      <details>
+        <summary>Основные настройки нагрузки и кэша</summary>
+        <div class="stack scrollbox" tabindex="0">
+          <table class="status-table">
+            <thead><tr><th scope="col">Настройка</th><th scope="col">За что отвечает</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><code>PGUARD_CACHE</code></th><td>Хранение в памяти, в PostgreSQL или отключение.</td></tr>
+              <tr><th scope="row"><code>PGUARD_CACHE_SIZE</code></th><td>Сколько записей держать в памяти; по умолчанию 1000.</td></tr>
+              <tr><th scope="row"><code>PGUARD_CACHE_TTL_SECONDS</code></th><td>Время жизни записи; <code>0</code> означает, что она не истекает.</td></tr>
+              <tr><th scope="row"><code>PGUARD_WORKER_CONCURRENCY</code></th><td>Число параллельных обработчиков очереди в процессе; по умолчанию 4.</td></tr>
+              <tr><th scope="row"><code>LLM_MAX_CONCURRENCY</code></th><td>Сколько обращений к модели можно делать одновременно; если значение не задано, равно числу обработчиков.</td></tr>
+              <tr><th scope="row"><code>PGUARD_DB_POOL_MAX</code></th><td>Предел открытых подключений к PostgreSQL на процесс; по умолчанию 10.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section class="chapter chapter-grid" id="data" aria-labelledby="data-title">
+    <header class="chapter-title">
+      <p class="kicker">Границы данных</p>
+      <h2 id="data-title">Что уходит провайдеру</h2>
+    </header>
+    <div class="copy">
+      <div class="two-col">
+        <article class="signal-guide"><h3>Провайдер получает</h3><p>Текст проверяемой реплики, тексты переданного контекста и инструкцию по оценке. Вместо исходных ID используются метки только для этого запроса, например <code>message</code> и <code>context-1</code>.</p></article>
+        <article class="signal-guide"><h3>Из полей запроса не передаются</h3><p>Исходные ID реплик, номера заданий и событий, ID профиля и <code>author_ref</code>. Поле <code>author_ref</code> хранится у сообщения в очереди и пока не влияет на решение.</p></article>
+      </div>
+      <div class="callout warning">
+        <strong>Сам текст передаётся без маскирования</strong>
+        <p>Если внутри текста написаны номер телефона, имя или ссылка, они тоже могут уйти провайдеру. Перед пилотом с реальными сообщениями проверьте условия обучения на данных, сроки хранения, регион обработки и требования договора.</p>
+      </div>
+      <div class="stack">
+        <h3>Что видно в журнале и статистике</h3>
+        <p>В журнал вызовов не пишутся тексты, цитаты или ключи. Для диагностики записываются провайдер, модель, время вызова, число попыток и известный объём входа и выхода. Объём измеряется в <strong>токенах</strong> — небольших частях текста, которыми провайдер считает работу.</p>
+        <p>Если провайдер сообщает число токенов, оно может попасть в ответ; при повторе учитываются обе попытки. При наличии входной и выходной цены можно оценить стоимость, а если известны отдельные цена и число ранее обработанных входных токенов у провайдера — применить к ним эту цену. Это ориентир, а не счёт к оплате.</p>
+        <p>Защищённый <code>GET /v1/stats</code> показывает обращения к провайдеру, повторы, ошибки, суммы известных токенов, попадания и промахи кэша. Сводка задержек последних 1000 сетевых вызовов содержит среднее и пороги, в которые уложились 50% и 95% измерений.</p>
+        <p>У API и встроенного обработчика счётчики общие. Отдельный процесс ведёт собственные; перезапуск сбрасывает значения. Это инструмент диагностики, а не отчёт о точности модерации или постоянный мониторинг.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="chapter chapter-grid" id="validation" aria-labelledby="validation-title">
+    <header class="chapter-title">
+      <p class="kicker">Состояние проверок</p>
+      <h2 id="validation-title">Что уже подтверждено</h2>
+    </header>
+    <div class="copy">
+      <article class="status-block">
+        <span class="badge" data-tone="allow">Проверено</span>
+        <h3>Прямой режим без базы</h3>
+        <p>На текущей версии прошёл 61 автоматический тест на Python 3.12. Проверены учёт обеих попыток, восстановление цитат, общий вызов для одинаковых запросов, разные профили и чтение старых результатов. Запуск с <code>mock</code> также проверен HTTP-запросами: классификация, статистика и проверка состояния работают; очередь без базы возвращает ожидаемый <code>503</code>.</p>
+      </article>
+      <article class="status-block">
+        <span class="badge" data-tone="review">Нужно повторить</span>
+        <h3>Очередь и кэш с PostgreSQL</h3>
+        <p>До перехода на повторно используемые подключения прошли 57 тестов, включая очередь и кэш на PostgreSQL 15. После перехода пять проверок с базой не запускались: во время последней проверки режим разрешений не дал установить <code>psycopg-pool</code>. Осталось подтвердить работу итоговой версии с БД, включая параллельную обработку, предел подключений и корректную остановку.</p>
+        <p>Автоматический запуск тестов на GitHub настроен для Python 3.11 и 3.12 с PostgreSQL 16. Подтверждённого запуска пока нет.</p>
+      </article>
+      <article class="status-block">
+        <span class="badge">Ранняя проверка</span>
+        <h3>Реальная модель</h3>
+        <p>Более ранняя версия прошла небольшую проверку DeepSeek на семи искусственных примерах. После последних изменений реальные провайдеры не вызывались. Эти результаты не измеряют точность, долю ошибок или стоимость реального потока.</p>
+      </article>
+      <article class="status-block">
+        <span class="badge">Не входит в текущую версию</span>
+        <h3>Чего пока нет</h3>
+        <p>Интерфейса модератора, Telegram-бота, автоматических санкций, отдельной оценки качества на размеченных данных, предварительного отсева правилами до вызова модели и пакетной отправки провайдеру.</p>
+      </article>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap small">
+    <p>Документы репозитория: <a href="../README.md">запуск и настройки</a> · <a href="mvp-prototype.md">план MVP</a> · <a href="labeling-guide.md">правила разметки</a> · <a href="../WORKLOG.md">журнал проверок</a></p>
+    <a href="#top">К началу страницы ↑</a>
+  </div>
+</footer>
+
+<script>
+'use strict';
+
+// Заранее заданные иллюстрации для показа. Оценка текста в браузере не выполняется.
+const examples = {
+  criticism: {
+    text: 'Сервис ужасно работает.', negative_intensity: 2, target: 'product_or_situation',
+    evidence: {signal: 'negative_intensity', quote: 'ужасно работает'},
+    tip: 'Попробуйте профиль «Проверять также сильный негатив». Оценка останется прежней, рекомендация изменится.',
+  },
+  spam: {
+    text: 'Получите бонус по ссылке example.invalid/bonus!', spam: 1,
+    evidence: {signal: 'spam', quote: 'Получите бонус по ссылке example.invalid/bonus'},
+    tip: 'Поставьте отметку про кэш: рекомендация останется той же, но нового обращения к модели не будет.',
+  },
+  context: {
+    text: 'Ну и как вам это?', needs_context: true,
+    tip: 'Снимите отметку «Контекст можно получить» и посмотрите, как изменится рекомендация для самостоятельного поста.',
+  },
+  stopword: {
+    text: 'Новый промокод уже действует.', profile: 'stop-list', stopWord: 'промокод*',
+    tip: 'Верните профиль «По умолчанию»: все оценки равны нулю, а стоп-слова в нём нет.',
+  },
+  invalid: {
+    text: 'Согласен.', context: 'Этот сервис ужасно работает.', invalid: true,
+    tip: 'Переключите способ отправки: прямой запрос сообщит об ошибке, а очередь отметит задание для проверки.',
+  },
+};
+const profiles = {
+  default: 'Мат, спам и травля отправляются на проверку. Негатив только записывается.',
+  'watch-negative': 'Правила по умолчанию плюс проверка негатива уровня 2 и 3.',
+  'stop-list': 'Правила по умолчанию плюс стоп-слово «промокод» и его формы.',
+};
+const signalNames = ['profanity', 'negative_intensity', 'spam', 'harassment'];
+const reasonText = {
+  missing_context: 'Модели не хватило контекста. Дополнительные реплики можно получить, поэтому нужна проверка.',
+  stop_word: 'В тексте найдено стоп-слово профиля. Оценки модели от этого не меняются.',
+  moderation_signal: 'По выбранным правилам отмеченный признак требует ручной проверки.',
+  context_unavailable: 'Модели не хватило контекста, но получить его нельзя. Других причин для проверки нет.',
+  no_violation_signal: 'По выбранным правилам ни один признак не требует ручной проверки.',
+};
+
+// Здесь воспроизводится порядок правил для подготовленных примеров, а не работа модели.
+function demoResult(sample, {profile, route, expected, cached}) {
+  const queued = route === 'queue';
+  if (sample.invalid) {
+    return {
+      tone: 'review', title: queued ? 'Автоматического вердикта нет' : 'Ответ модели отклонён',
+      description: 'В этом примере модель дважды процитировала предыдущую реплику вместо текущей.',
+      routeText: queued ? 'Статус задания: needs_review · 2 ответа модели · 1 попытка задания.' : 'Прямой ответ: 502 · invalid_model_output · 2 вызова модели.',
+      payload: queued ? {status: 'needs_review', attempts: 1, verdict: null, error: 'invalid_model_output'} : {detail: 'invalid_model_output'},
+    };
+  }
+  const scores = Object.fromEntries(signalNames.map(name => [name, sample[name] ?? 0]));
+  const matched = signalNames.filter(name => name === 'negative_intensity' ? profile === 'watch-negative' && scores[name] >= 2 : scores[name] > 0);
+  const stop = profile === 'stop-list' && sample.stopWord ? [sample.stopWord] : [];
+  const reason = sample.needs_context && expected ? 'missing_context'
+    : stop.length ? 'stop_word'
+    : matched.length ? 'moderation_signal'
+    : sample.needs_context ? 'context_unavailable' : 'no_violation_signal';
+  const recommendation = ['missing_context', 'stop_word', 'moderation_signal'].includes(reason) ? 'review' : 'allow';
+  const verdict = {
+    signals: {...scores, target: sample.target ?? null, needs_context: !!sample.needs_context,
+      evidence: sample.evidence ? [{...sample.evidence, source_id: 'demo-message'}] : []},
+    recommendation, reason, matched_signals: matched, matched_stop_words: stop,
+    profile_id: profile, cache_hit: cached, model_calls: cached ? 0 : 1,
+  };
+  const calls = cached ? '0 новых вызовов · оценка из кэша' : '1 вызов модели в этом сценарии';
+  return {
+    scores, tone: recommendation,
+    title: recommendation === 'review' ? 'Показать модератору' : 'Оставить без ручной проверки',
+    description: reason === 'no_violation_signal' && scores.negative_intensity > 0
+      ? 'Негатив сохранён, но выбранный профиль не направляет эту реплику на проверку.' : reasonText[reason],
+    routeText: `${queued ? 'Статус задания: completed' : 'Прямой ответ: 200'} · ${recommendation} · ${calls}.`,
+    payload: queued ? {status: 'completed', attempts: 1, verdict, error: null} : verdict,
+  };
+}
+
+const el = id => document.getElementById(id);
+const scenario = el('example');
+const profile = el('profile');
+const route = el('delivery-mode');
+const expected = el('context-expected');
+const cached = el('cache-repeat');
+
+function render() {
+  const sample = examples[scenario.value];
+  const result = demoResult(sample, {profile: profile.value, route: route.value, expected: expected.checked, cached: cached.checked});
+  el('demo-text').textContent = sample.text;
+  el('demo-context').hidden = !sample.context;
+  el('demo-context').textContent = sample.context ? `Предыдущая реплика: «${sample.context}»` : '';
+  el('profile-note').textContent = profiles[profile.value];
+  el('demo-signals').hidden = !result.scores;
+  if (result.scores) {
+    for (const name of signalNames) el(`score-${name}`).textContent = result.scores[name];
+    el('demo-evidence').textContent = sample.evidence ? `Цитата из реплики: «${sample.evidence.quote}».` : 'Подтверждающая цитата для этих оценок не нужна.';
+  }
+  el('demo-outcome').dataset.tone = result.tone;
+  el('outcome-title').textContent = result.title;
+  el('outcome-reason').textContent = result.description;
+  el('demo-route').textContent = result.routeText;
+  el('demo-tip').textContent = sample.tip;
+  el('demo-json-code').textContent = JSON.stringify(result.payload, null, 2);
+  el('live-result').textContent = `${result.title}. ${result.routeText}`;
+}
+
+function useScenario() {
+  const sample = examples[scenario.value];
+  profile.value = sample.profile ?? 'default';
+  expected.checked = true;
+  cached.checked = false;
+  cached.disabled = !!sample.invalid;
+  render();
+}
+
+scenario.addEventListener('change', useScenario);
+for (const control of [profile, route, expected, cached]) control.addEventListener('change', render);
+el('next-example').addEventListener('click', () => {
+  scenario.selectedIndex = (scenario.selectedIndex + 1) % scenario.options.length;
+  useScenario();
+});
+el('demo-controls').hidden = false;
+el('demo-json').hidden = false;
+useScenario();
+</script>
+</body>
+</html>

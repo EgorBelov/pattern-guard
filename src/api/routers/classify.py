@@ -13,8 +13,9 @@ router = APIRouter()
 
 @router.post("/classify")
 async def classify(message: ClassifyRequest, request: Request) -> Verdict:
+    state = request.app.state
     try:
-        return await classify_message(request.app.state.gateway, message, request.app.state.profiles)
+        return await classify_message(state.gateway, message, state.profiles, memo=state.signal_memo)
     except UnknownProfile as exc:
         raise HTTPException(422, f"unknown profile: {exc}") from exc
     except InvalidModelOutput as exc:

@@ -1,9 +1,14 @@
 from typing import Annotated, ClassVar, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, create_model, model_validator
+from pydantic import (
+    AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo, create_model, field_validator, model_validator,
+)
+from pydantic_core import PydanticCustomError
 
 from registry import Registry, get_registry
+
+from .quotes import QuoteMismatch, restore_quote
 
 
 def nonblank(value: str) -> str:
@@ -18,6 +23,7 @@ MessageText = Annotated[str, Field(min_length=1, max_length=4000), AfterValidato
 Binary = Annotated[int, Field(strict=True, ge=0, le=1)]
 Severity = Annotated[int, Field(strict=True, ge=0, le=3)]
 REGISTRY = get_registry()
+VERDICT_SCHEMA_VERSION = "3"
 SignalName = Literal[*REGISTRY.codes]
 JobStatus = Literal["queued", "running", "completed", "needs_review", "failed"]
 Target = Literal["product_or_situation", "idea_or_decision", "person", "group", "other", "unclear"]
@@ -46,7 +52,7 @@ class MessageWithContext(ContextMessage):
 
 
 class ClassifyRequest(MessageWithContext):
-    message_id: ExternalId = "message"
+    message_id: ExternalId = Field(default_factory=lambda: f"msg-{uuid4().hex[:12]}")
 
 
 class MessageVersion(MessageWithContext):
@@ -63,6 +69,19 @@ class Evidence(Contract):
     signal: SignalName
     source_id: ExternalId
     quote: Annotated[str, Field(min_length=1, max_length=300), AfterValidator(nonblank)]
+
+
+    @field_validator("quote", mode="before")
+    @classmethod
+    def restore_model_quote(cls, quote: object, info: ValidationInfo) -> object:
+        message = (info.context or {}).get("message")
+        source_id = info.data.get("source_id")
+        if message is None or source_id is None or not isinstance(quote, str):
+            return quote
+        try:
+            return restore_quote(quote, message.text, same_source=source_id == message.message_id)
+        except QuoteMismatch as exc:
+            raise PydanticCustomError("quote_mismatch", str(exc)) from None
 
 
 class SignalsBase(Contract):
@@ -88,8 +107,9 @@ class SignalsBase(Contract):
 
     def verify_quotes(self, message: ContextMessage) -> None:
         for entry in self.evidence:
-            if entry.source_id != message.message_id or entry.quote not in message.text:
-                raise ValueError("evidence must be an exact quote from the evaluated message")
+            entry.quote = restore_quote(
+                entry.quote, message.text, same_source=entry.source_id == message.message_id,
+            )
 
 
 def build_signals_model(registry: Registry) -> type[SignalsBase]:
@@ -100,6 +120,16 @@ def build_signals_model(registry: Registry) -> type[SignalsBase]:
 
 
 Signals = build_signals_model(REGISTRY)
+
+
+TokenCount = Annotated[int, Field(strict=True, ge=0)]
+
+
+class Usage(Contract):
+    prompt_tokens: TokenCount | None = None
+    completion_tokens: TokenCount | None = None
+    total_tokens: TokenCount | None = None
+    cached_prompt_tokens: TokenCount | None = None
 
 
 class Verdict(Contract):
@@ -117,10 +147,15 @@ class Verdict(Contract):
     profile_digest: Annotated[str, Field(min_length=8, max_length=64)]
     provider: Literal["mock", "deepseek", "groq"]
     model: str
-    schema_version: str = "3"
+    schema_version: str = VERDICT_SCHEMA_VERSION
     prompt_version: str = "2"
     registry_version: str | None = None
     registry_digest: str | None = None
+    usage: Usage | None = None
+    latency_ms: int | None = None
+    model_calls: int | None = None
+    estimated_cost_usd: float | None = None
+    cache_hit: bool | None = None
 
 
 class Accepted(Contract):

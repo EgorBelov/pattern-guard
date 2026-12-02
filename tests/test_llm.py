@@ -37,7 +37,7 @@ SIGNALS = {
     "spam": 0,
     "harassment": 0,
     "target": "product_or_situation",
-    "evidence": [{"signal": "negative_intensity", "source_id": "comment-1", "quote": "ÑƒÐ¶Ð°ÑÐ½Ñ‹Ð¹"}],
+    "evidence": [{"signal": "negative_intensity", "source_id": "message", "quote": "ÑƒÐ¶Ð°ÑÐ½Ñ‹Ð¹"}],
     "needs_context": False,
 }
 PROFILES = ProfileStore()
@@ -74,9 +74,10 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                     system = system_prompt(True)
                     self.assertEqual(body["messages"][0]["content"], system)
                     data = json.loads(body["messages"][1]["content"])
-                    self.assertNotIn("internal-author", json.dumps(data))
-                    self.assertEqual(data["message"]["text"], MESSAGE.text)
-                    self.assertEqual([entry["message_id"] for entry in data["context"]], ["parent"])
+                    for value in ("author_ref", "internal-author", "profile_id", "comment-1", "parent"):
+                        self.assertNotIn(value, body["messages"][1]["content"])
+                    self.assertEqual(data["message"], {"message_id": "message", "text": MESSAGE.text})
+                    self.assertEqual(data["context"], [{"message_id": "context-1", "text": MESSAGE.context[0].text}])
                     return completion(SIGNALS)
 
                 async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -85,7 +86,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                     await process_job(storage, gateway, PROFILES, {
                         "id": uuid4(), "attempts": 1, "payload": MESSAGE.model_dump(),
                     })
-                self.assertEqual(storage.finish.await_args.kwargs["verdict"].recommendation, "allow")
+                verdict = storage.finish.await_args.kwargs["verdict"]
+                self.assertEqual(verdict.recommendation, "allow")
+                self.assertEqual(verdict.signals.evidence[0].source_id, MESSAGE.message_id)
 
     async def test_configured_sampling_options_reach_both_providers(self):
         for provider, effort in (("deepseek", "max"), ("groq", "medium")):
@@ -130,7 +133,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
         def handler(request):
             prompts.append(json.loads(request.content)["messages"][0]["content"])
-            data = {**SIGNALS, "evidence": [{**SIGNALS["evidence"][0], "source_id": "parent"}]}
+            data = {**SIGNALS, "evidence": [{**SIGNALS["evidence"][0], "source_id": "context-1"}]}
             return completion(data)
 
         settings = LLMSettings("deepseek", "https://api.deepseek.com", "test-model", "test-key", 1)
@@ -178,7 +181,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         signals = {
             "profanity": 1, "negative_intensity": 0, "spam": 0, "harassment": 0,
             "target": None,
-            "evidence": [{"signal": "profanity", "source_id": "post-2", "quote": "оху*нно"}],
+            "evidence": [{"signal": "profanity", "source_id": "message", "quote": "оху*нно"}],
             "needs_context": False,
         }
         store = ProfileStore({"blog": Profile(attention=Attention(profanity=False))})
@@ -228,7 +231,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                     "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": level,
                     "target": None,
                     "evidence": [{
-                        "signal": "harassment", "source_id": "post-4", "quote": "не разбираешься",
+                        "signal": "harassment", "source_id": "message", "quote": "не разбираешься",
                     }],
                     "needs_context": False,
                 }
@@ -314,7 +317,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         signals = {
             "profanity": 1, "negative_intensity": 0, "spam": 0, "harassment": 0,
             "target": None,
-            "evidence": [{"signal": "profanity", "source_id": "post-8", "quote": "Ты тупой"}],
+            "evidence": [{"signal": "profanity", "source_id": "message", "quote": "Ты тупой"}],
             "needs_context": True,
         }
         settings = LLMSettings("deepseek", "https://api.deepseek.com", "test-model", "test-key", 1)

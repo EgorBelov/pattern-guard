@@ -7,6 +7,7 @@ from uuid import uuid4
 import httpx
 from psycopg import OperationalError
 
+from contracts.models import ClassifyRequest
 from llm.gateway import InvalidModelOutput, ProviderFailure
 from main import app, lifespan
 
@@ -46,6 +47,9 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
 
             ambiguous_context = {**payload, "context": [{"message_id": "message", "text": "Родитель"}]}
             result = await client.post("/v1/classify", json=ambiguous_context, headers=AUTHORIZATION)
+            self.assertEqual(result.status_code, 200)
+            duplicate = {**ambiguous_context, "message_id": "message"}
+            result = await client.post("/v1/classify", json=duplicate, headers=AUTHORIZATION)
             self.assertEqual(result.status_code, 422)
 
             queued = {**payload, "message_id": "m1", "event_id": "e1", "version": 1}
@@ -53,6 +57,12 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.status_code, 503)
             result = await client.get(f"/v1/jobs/{uuid4()}", headers=AUTHORIZATION)
             self.assertEqual(result.status_code, 503)
+
+    def test_default_message_ids_are_generated_per_request(self):
+        ids = {ClassifyRequest(text="synthetic").message_id for _ in range(3)}
+        self.assertEqual(len(ids), 3)
+        for message_id in ids:
+            self.assertRegex(message_id, r"^msg-[a-f0-9]{12}$")
 
     async def test_unknown_profile_is_rejected(self):
         async with api_client() as client:
@@ -80,6 +90,7 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.status_code, 503)
                 self.assertEqual(result.json(), {"detail": "Database unavailable"})
             worker.assert_not_called()
+            storage.return_value.close.assert_awaited_once()
 
     async def test_direct_classification_reports_an_invalid_model_answer(self):
         async with api_client() as client:

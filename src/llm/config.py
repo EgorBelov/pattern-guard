@@ -1,8 +1,12 @@
 import os
 from dataclasses import dataclass
+from math import isfinite
 from typing import Literal
 
+from settings import env_int, worker_concurrency
 
+
+StructuredOutput = Literal["json_object", "json_schema"]
 Provider = Literal["mock", "deepseek", "groq"]
 PROVIDER_DEFAULTS = {
     "mock": ("", "mock-v1"),
@@ -12,6 +16,7 @@ PROVIDER_DEFAULTS = {
 DEEPSEEK_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
 GROQ_EFFORTS = DEEPSEEK_EFFORTS | {"default"}
 GROQ_GPT_OSS_EFFORTS = {"low", "medium", "high"}
+GROQ_STRICT_MODELS = {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
 
 
 def optional_sampling_value(name: str, maximum: float) -> float | None:
@@ -27,6 +32,19 @@ def optional_sampling_value(name: str, maximum: float) -> float | None:
     return value
 
 
+def optional_price(name: str) -> float | None:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a nonnegative finite number") from exc
+    if not isfinite(value) or value < 0:
+        raise ValueError(f"{name} must be a nonnegative finite number")
+    return value
+
+
 @dataclass(frozen=True)
 class LLMSettings:
     provider: Provider
@@ -37,6 +55,12 @@ class LLMSettings:
     reasoning_effort: str | None = None
     temperature: float | None = None
     top_p: float | None = None
+    price_input: float | None = None
+    price_output: float | None = None
+    price_cached_input: float | None = None
+    structured_output: StructuredOutput = "json_object"
+    max_tokens: int | None = None
+    max_concurrency: int = 4
 
     @classmethod
     def from_env(cls):
@@ -63,7 +87,17 @@ class LLMSettings:
         top_p = optional_sampling_value("LLM_TOP_P", 1)
         if provider == "deepseek" and top_p == 0:
             raise ValueError("LLM_TOP_P must be greater than 0 for DeepSeek")
+        structured = os.environ.get("LLM_STRUCTURED_OUTPUT", "").strip() or "json_object"
+        if structured not in ("json_object", "json_schema"):
+            raise ValueError("LLM_STRUCTURED_OUTPUT must be json_object or json_schema")
+        if structured == "json_schema" and (provider != "groq" or model not in GROQ_STRICT_MODELS):
+            raise ValueError("LLM_STRUCTURED_OUTPUT=json_schema requires Groq GPT-OSS 20B or 120B")
         return cls(
             provider, base_url, model, key, timeout,
             reasoning_effort=reasoning_effort, temperature=temperature, top_p=top_p,
+            price_input=optional_price("LLM_PRICE_INPUT_PER_1M"),
+            price_output=optional_price("LLM_PRICE_OUTPUT_PER_1M"),
+            price_cached_input=optional_price("LLM_PRICE_CACHED_INPUT_PER_1M"),
+            structured_output=structured, max_tokens=env_int("LLM_MAX_TOKENS", None, 1),
+            max_concurrency=env_int("LLM_MAX_CONCURRENCY", worker_concurrency(), 1),
         )

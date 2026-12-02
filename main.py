@@ -8,14 +8,39 @@ from fastapi.responses import JSONResponse
 from psycopg import OperationalError
 
 from api.routers import router
+from cache.memo import SignalMemo
+from cache.store import CacheSettings
 from llm.config import LLMSettings
-from llm.gateway import Gateway
+from llm.gateway import Gateway, warn_provider_data
 from moderation.profile import ProfileStore
 from storage.postgres import Storage
 from worker.runner import background_worker
 
 
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def optional_storage(configured: bool):
+    if not configured:
+        yield None
+        return
+    storage = Storage()
+    try:
+        await storage.open()
+        await storage.initialize()
+    except OperationalError:
+        await storage.close()
+        logger.warning("PostgreSQL unavailable. Starting without the queue worker")
+        yield None
+    except BaseException:
+        await storage.close()
+        raise
+    else:
+        try:
+            yield storage
+        finally:
+            await storage.close()
 
 
 @asynccontextmanager
@@ -28,23 +53,20 @@ async def lifespan(app: FastAPI):
     app.state.tenant_id = os.environ.get("PGUARD_TENANT_ID", "local")
     app.state.integration_id = os.environ.get("PGUARD_INTEGRATION_ID", "api")
     app.state.profiles = ProfileStore.from_env()
+    cache_settings = CacheSettings()
     app.state.database_configured = bool(os.environ.get("DATABASE_URL"))
-    storage = Storage() if app.state.database_configured else None
-    if storage is not None:
-        try:
-            await storage.initialize()
-        except OperationalError:
-            logger.warning("PostgreSQL unavailable. Starting without the queue worker")
-            storage = None
-    app.state.storage = storage
-
     settings = LLMSettings.from_env()
-    async with httpx.AsyncClient(timeout=settings.timeout) as client:
-        gateway = Gateway(settings, client)
-        app.state.gateway = gateway
-        worker = background_worker(storage, gateway, app.state.profiles) if storage is not None else nullcontext()
-        async with worker:
-            yield
+    async with optional_storage(app.state.database_configured) as storage:
+        app.state.storage = storage
+        warn_provider_data(settings)
+        async with httpx.AsyncClient(timeout=settings.timeout) as client:
+            gateway = Gateway(settings, client)
+            app.state.gateway = gateway
+            async with SignalMemo(cache_settings.create(storage)) as memo:
+                app.state.signal_memo = memo
+                worker = background_worker(storage, gateway, app.state.profiles, memo) if storage else nullcontext()
+                async with worker:
+                    yield
 
 
 app = FastAPI(

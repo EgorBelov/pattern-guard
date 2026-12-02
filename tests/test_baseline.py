@@ -31,11 +31,21 @@ class BaselineTests(unittest.TestCase):
         baseline = json.loads((FIXTURES / "openapi_before.json").read_text(encoding="utf-8"))
         actual = json.loads(json.dumps(app.openapi()))
         schemas = actual["components"]["schemas"]
+        message_id = schemas["ClassifyRequest"]["properties"]["message_id"]
+        self.assertNotIn("default", message_id)
+        self.assertNotIn("message_id", schemas["ClassifyRequest"]["required"])
+        message_id["default"] = "message"
         baseline_signals = baseline["components"]["schemas"]["Signals"]
         self.assertCountEqual(schemas["Signals"]["required"], baseline_signals["required"])
         schemas["Signals"]["required"] = baseline_signals["required"]
+        stats = actual["paths"].pop("/v1/stats")["get"]
+        self.assertIn({"HTTPBearer": []}, stats["security"])
+        self.assertIn("200", stats["responses"])
+        self.assertIn("cached_prompt_tokens", schemas.pop("Usage")["properties"])
         verdict = schemas["Verdict"]
-        for name in ("registry_version", "registry_digest"):
+        for name in (
+            "registry_version", "registry_digest", "usage", "latency_ms", "model_calls", "estimated_cost_usd", "cache_hit",
+        ):
             self.assertNotIn(name, verdict["required"])
             self.assertIn({"type": "null"}, verdict["properties"].pop(name)["anyOf"])
         schema_version = verdict["properties"]["schema_version"]
@@ -54,7 +64,8 @@ class BaselineTests(unittest.TestCase):
                                      verdict=verdict, error=None))
         self.assertEqual(job.verdict.schema_version, "1")
         self.assertEqual(job.verdict.profile_digest, DEFAULT_PROFILE_DIGEST)
-        self.assertIsNone(job.verdict.registry_digest)
+        for name in ("registry_digest", "usage", "latency_ms", "model_calls", "estimated_cost_usd", "cache_hit"):
+            self.assertIsNone(getattr(job.verdict, name))
         self.assertEqual(job.verdict.signals.model_dump(), signals)
 
     def test_historical_payload_can_be_redelivered_without_allowing_changes(self):
