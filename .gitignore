@@ -33,6 +33,7 @@ models/
 
 .kilo/
 
-AGENTS.md
+CLAUDE.md
+
 
 kilo.json

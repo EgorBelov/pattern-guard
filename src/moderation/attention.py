@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from contracts.models import Signals
+from registry import Registry, get_registry
 
 from .profile import LoadedProfile, find_stop_words
 
@@ -22,20 +23,16 @@ class Decision:
 
 def decide(
     signals: Signals, text: str, profile: LoadedProfile, *, context_expected: bool = True,
+    registry: Registry | None = None,
 ) -> Decision:
     attention = profile.profile.attention
     matched = []
-    if attention.profanity and signals.profanity:
-        matched.append("profanity")
-    if attention.spam and signals.spam:
-        matched.append("spam")
-    if attention.harassment.enabled and signals.harassment >= attention.harassment.from_level:
-        matched.append("harassment")
-    if (
-        attention.negative_intensity.enabled
-        and signals.negative_intensity >= attention.negative_intensity.from_level
-    ):
-        matched.append("negative_intensity")
+    for item in (registry or get_registry()).classes:
+        rule = getattr(attention, item.code)
+        score = getattr(signals, item.code)
+        enabled = rule and score if item.scale == "binary" else rule.enabled and score >= rule.from_level
+        if enabled:
+            matched.append(item.code)
 
     stop_words = (
         find_stop_words(text, profile.profile.stop_words) if attention.stop_words else []

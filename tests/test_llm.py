@@ -27,10 +27,8 @@ PROMPTS_DIR = Path(__file__).resolve().parents[1] / "src" / "llm" / "prompts" / 
 
 
 def system_prompt(has_context: bool) -> str:
-    variant = "with-context.md" if has_context else "without-context.md"
-    base = (PROMPTS_DIR / "system.md").read_text(encoding="utf-8").rstrip("\n")
-    extra = (PROMPTS_DIR / variant).read_text(encoding="utf-8").rstrip("\n")
-    return f"{base}\n\n{extra}"
+    variant = "with_context" if has_context else "without_context"
+    return (Path(__file__).with_name("fixtures") / f"prompt_{variant}.txt").read_text(encoding="utf-8")
 
 
 SIGNALS = {

@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Mapping
 
-from pydantic import AfterValidator, Field, model_validator
+from pydantic import AfterValidator, Field, create_model, model_validator
 
 from contracts.models import Contract, nonblank
+from registry import Registry, get_registry
 
 
 class UnknownProfile(Exception):
@@ -19,7 +20,8 @@ class UnknownProfile(Exception):
 def stop_word(value: str) -> str:
     nonblank(value)
     value = value.strip()
-    if value == "*" or "*" in value[:-1]:
+    normalized = normalize(value)
+    if not normalized or normalized == "*" or "*" in normalized[:-1]:
         raise ValueError("only a trailing * wildcard is supported")
     return value
 
@@ -33,15 +35,20 @@ class AttentionRule(Contract):
     from_level: Annotated[int, Field(strict=True, ge=1, le=3)] = 1
 
 
-class Attention(Contract):
-    profanity: bool = True
-    spam: bool = True
-    harassment: AttentionRule = Field(default_factory=AttentionRule)
-    negative_intensity: AttentionRule = Field(
-        default_factory=lambda: AttentionRule(enabled=False, from_level=3),
-    )
-    stop_words: bool = True
+def build_attention_model(registry: Registry) -> type[Contract]:
+    fields = {}
+    for item in registry.classes:
+        default = item.attention_default
+        if item.scale == "binary":
+            fields[item.code] = (bool, default.enabled)
+        else:
+            fields[item.code] = (AttentionRule, Field(default_factory=lambda rule=default: AttentionRule(
+                enabled=rule.enabled, from_level=rule.from_level,
+            )))
+    return create_model("Attention", __base__=Contract, **fields, stop_words=(bool, True))
 
+
+Attention = build_attention_model(get_registry())
 
 class Profile(Contract):
     attention: Attention = Field(default_factory=Attention)

@@ -15,7 +15,7 @@ async def classify_message(
         signals = await gateway.classify(message, retry_format=True)
 
     decision = decide(
-        signals, message.text, profile, context_expected=message.context_expected,
+        signals, message.text, profile, context_expected=message.context_expected, registry=gateway.registry,
     )
     return Verdict(
         signals=signals,
@@ -28,4 +28,6 @@ async def classify_message(
         provider=gateway.settings.provider,
         model=gateway.settings.model,
         prompt_version=PROMPT_VERSION,
+        registry_version=gateway.registry.version,
+        registry_digest=gateway.registry.digest,
     )

@@ -6,6 +6,7 @@ from email.utils import parsedate_to_datetime
 import httpx
 
 from contracts.models import MessageWithContext, Signals
+from registry import Registry, get_registry
 
 from .config import LLMSettings
 from .prompts import load_prompts
@@ -38,16 +39,19 @@ def retry_after_seconds(header: str | None) -> float:
 
 
 class Gateway:
-    def __init__(self, settings: LLMSettings, client: httpx.AsyncClient) -> None:
+    def __init__(
+        self, settings: LLMSettings, client: httpx.AsyncClient, registry: Registry | None = None,
+    ) -> None:
         self.settings = settings
         self.client = client
-        self.prompts = load_prompts()
+        self.registry = registry or get_registry()
+        self.prompts = load_prompts(self.registry)
 
     async def classify(self, message: MessageWithContext, *, retry_format: bool = False) -> Signals:
         settings = self.settings
         if settings.provider == "mock":
             return Signals(
-                profanity=0, negative_intensity=0, spam=0, harassment=0,
+                **dict.fromkeys(self.registry.codes, 0),
                 target=None, evidence=[], needs_context=False,
             )
 

@@ -6,13 +6,31 @@ from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from contracts.models import JobResult, MessageEvent, Verdict
+from contracts.models import JobResult, MessageEvent, MessageVersion, Verdict
 
 MAX_ATTEMPTS = 3
+LEGACY_DEFAULT_PROFILE_DIGEST = "b7fb6518b83f"
 
 
 class EventConflict(Exception):
     pass
+
+
+def same_message_payload(stored: dict, incoming: dict) -> bool:
+    # Compare through the current defaults so v1 payloads can be redelivered.
+    return MessageVersion.model_validate(stored).model_dump(mode="json") == incoming
+
+
+def decode_job_result(row: dict) -> JobResult:
+    verdict = row.get("verdict")
+    if verdict is not None and verdict.get("schema_version") == "1":
+        # v1 always used the policy now represented by the built-in default.
+        verdict = dict(verdict)
+        verdict.pop("policy_version", None)
+        verdict.setdefault("profile_id", "default")
+        verdict.setdefault("profile_digest", LEGACY_DEFAULT_PROFILE_DIGEST)
+        row = {**row, "verdict": verdict}
+    return JobResult.model_validate(row)
 
 
 class Storage:
@@ -57,7 +75,7 @@ class Storage:
                     version_key,
                 )
                 message = await cur.fetchone()
-                if message["payload"] != payload:
+                if not same_message_payload(message["payload"], payload):
                     raise EventConflict("message version already has a different payload")
 
             cur = await conn.execute(
@@ -112,7 +130,7 @@ class Storage:
                 (job_id, tenant_id, integration_id),
             )
             row = await cur.fetchone()
-            return JobResult.model_validate(row) if row is not None else None
+            return decode_job_result(row) if row is not None else None
 
     async def claim(self, lease_seconds: int):
         async with await self.connect() as conn:
