@@ -77,6 +77,8 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotEqual(key, signals_cache_key(item, gateway))
             with patch("cache.keys.PROMPT_VERSION", "other"):
                 self.assertNotEqual(key, signals_cache_key(item, gateway))
+            with patch("cache.keys.MASKING_VERSION", 0):
+                self.assertNotEqual(key, signals_cache_key(item, gateway))
             with patch.object(gateway, "registry", replace(gateway.registry, digest="other")):
                 self.assertNotEqual(key, signals_cache_key(item, gateway))
 

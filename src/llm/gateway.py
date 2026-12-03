@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from contracts.models import ContextMessage, MessageWithContext, Signals, Usage
 from observability.stats import Stats
 from registry import Registry, get_registry
+from utils.masking import mask_texts
 
 from .config import LLMSettings
 from .prompts import load_prompts
@@ -95,7 +96,7 @@ def response_format(settings: LLMSettings) -> dict:
 
 def warn_provider_data(settings: LLMSettings) -> None:
     if settings.provider != "mock":
-        logger.warning("External model enabled: message and context text sent to provider=%s model=%s",
+        logger.warning("External model enabled: best-effort masked text sent to provider=%s model=%s",
                        settings.provider, settings.model)
 
 
@@ -125,13 +126,18 @@ class Gateway:
 
         has_context = bool(message.context)
         system = self.prompts.for_request(has_context, retry_format)
-        # Aliases are local to this completion, independent of the API and queue IDs.
-        local_message = ContextMessage(message_id="message", text=message.text)
+        try:
+            masked, *masked_context = mask_texts([message.text, *(entry.text for entry in message.context)])
+        except Exception:
+            # Never fall back to sending raw text when preprocessing fails.
+            raise ProviderFailure("masking_failed", temporary=False) from None
+        # This generated view may grow slightly beyond the public input limit.
+        local_message = ContextMessage.model_construct(message_id="message", text=masked.text)
         data = {"message": local_message.model_dump(mode="json")}
         if has_context:
             data["context"] = [
                 {"message_id": f"context-{index}", "text": entry.text}
-                for index, entry in enumerate(message.context, start=1)
+                for index, entry in enumerate(masked_context, start=1)
             ]
         body = {
             "model": settings.model,
@@ -158,14 +164,18 @@ class Gateway:
         payload, metrics = await self._complete(body, retry_format=retry_format)
         try:
             signals = parse_signals(payload, local_message)
+            for entry in signals.evidence:
+                quote = masked.original_quote(entry.quote, message.text, max_length=300)
+                if quote is None:
+                    raise InvalidModelOutput("quote_mismatch")
+                entry.quote = quote
+                entry.source_id = message.message_id
         except InvalidModelOutput as exc:
             self.stats.invalid_output[exc.reason] += 1
             logger.warning("invalid_model_output reason=%s provider=%s model=%s attempt=%d",
                            exc.reason, settings.provider, settings.model, 2 if retry_format else 1)
             exc.metrics = metrics
             raise
-        for entry in signals.evidence:
-            entry.source_id = message.message_id
         return ModelResult(signals, metrics.usage, metrics.latency_ms)
 
     async def _complete(self, body: dict, *, retry_format: bool) -> tuple[object, CallMetrics]:
