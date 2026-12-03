@@ -39,8 +39,10 @@ set -a
 source .env
 set +a
 unset DATABASE_URL
-.venv/bin/python -m uvicorn --app-dir src main:app
+.venv/bin/python main.py
 ```
+
+Если `.venv` уже активирована, запустите сервер командой `python main.py`. Для настройки сервера флагами командной строки используйте `.venv/bin/python -m uvicorn --app-dir src main:app`.
 
 Отправьте запрос из другого терминала:
 
@@ -69,7 +71,7 @@ createdb pattern_guard
 set -a
 source .env
 set +a
-.venv/bin/python -m uvicorn --app-dir src main:app
+.venv/bin/python main.py
 ```
 
 Если PostgreSQL недоступен при старте, `/v1/classify` продолжит работать, а маршруты очереди вернут `503`. После восстановления базы перезапустите приложение для запуска воркера.

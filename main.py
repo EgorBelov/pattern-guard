@@ -1,6 +1,11 @@
 import logging
 import os
+import sys
 from contextlib import asynccontextmanager, nullcontext
+from pathlib import Path
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 import httpx
 from fastapi import FastAPI, Request
@@ -80,3 +85,9 @@ async def database_unavailable(_request: Request, _error: OperationalError) -> J
 
 
 app.include_router(router)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app)
