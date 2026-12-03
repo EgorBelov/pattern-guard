@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pattern Guard — защита прототипа</title>
+<meta name="description" content="Слайды о проекте, задачах команды, первом пилоте и переходе к продукту.">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #edeeea; --paper: #fcfcf7; --card: #f1f3eb; --border: #cdd5cc;
+  --ink: #142c2b; --muted: #4a605b; --accent: #006e61; --accent-bg: #dceddf;
+  --amber: #873e19; --amber-bg: #f8eadd; --scrim: #061712aa;
+  --shadow: 0 16px 48px #132f2315; --unit: clamp(.8rem, 1.18vw, 1.2rem);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark; --bg: #101b19; --paper: #162624; --card: #1d312e; --border: #425752;
+    --ink: #edf5eb; --muted: #baccc4; --accent: #91e2c6; --accent-bg: #233e36;
+    --amber: #ffba90; --amber-bg: #482e26; --shadow: 0 16px 45px #0005;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark; --bg: #101b19; --paper: #162624; --card: #1d312e; --border: #425752;
+  --ink: #edf5eb; --muted: #baccc4; --accent: #91e2c6; --accent-bg: #233e36;
+  --amber: #ffba90; --amber-bg: #482e26; --shadow: 0 16px 45px #0005;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.45 system-ui, -apple-system, "Segoe UI", sans-serif }
+a { color: var(--accent); text-underline-offset: .22em; overflow-wrap: anywhere }
+button { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--border); border-radius: .6rem; padding: .5em .75em }
+button { cursor: pointer }
+button:hover:not(:disabled) { border-color: var(--accent) }
+button:disabled { opacity: .48; cursor: default }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+code, .mono, .tag, .eyebrow, .brand, .counter { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace }
+code { overflow-wrap: anywhere }
+.shell { width: min(100%, 96rem); margin: auto; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)) }
+.top, .controls { display: flex; align-items: center; justify-content: space-between; gap: .55rem; min-height: 3.5rem; flex-wrap: wrap; padding-block: .4rem }
+.top > div, .controls > div { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap }
+.brand { color: var(--accent); font-weight: 750; text-decoration: none; letter-spacing: -.025em }
+.brand::before { content: "▣"; margin-inline-end: .55rem }
+.top button, .controls button { font-size: .86rem; min-height: 2.45rem }
+.deck { display: grid; gap: 1rem }
+.slide {
+  display: flex; flex-direction: column; justify-content: center; gap: var(--unit);
+  min-width: 0; min-height: calc(100svh - 7rem); padding: clamp(1.15rem, 4vw, 4.5rem);
+  background: var(--paper); border: 1px solid var(--border); border-radius: 1.1rem; box-shadow: var(--shadow);
+  font-size: clamp(.95rem, 1.28vw, 1.23rem);
+}
+.slide > * { min-width: 0 }
+h1, h2, h3, p, ul, ol, blockquote, dl, dd { margin: 0 }
+h1, h2, h3 { line-height: 1.07; text-wrap: balance }
+h1 { font-size: clamp(2.85rem, 8.6vw, 8rem); letter-spacing: -.075em }
+h2 { font-size: clamp(2rem, 4.2vw, 4.4rem); letter-spacing: -.055em }
+h3 { font-size: clamp(1.13rem, 2vw, 1.85rem); letter-spacing: -.026em }
+.lead { font-size: clamp(1.07rem, 2vw, 1.75rem); max-width: 54ch; line-height: 1.35 }
+.eyebrow { color: var(--accent); font-size: .78rem; font-weight: 750; text-transform: uppercase; letter-spacing: .13em }
+.muted { color: var(--muted) }
+.small, .slide-footer { color: var(--muted); font-size: .85em }
+.slide-footer { padding-top: .65em; border-top: 1px solid var(--border) }
+.grid { display: grid; gap: var(--unit); grid-template-columns: repeat(var(--columns, 2), minmax(0, 1fr)) }
+.three { --columns: 3 }
+.four { --columns: 4 }
+.five { --columns: 5 }
+.two { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); gap: var(--unit) }
+.card, .callout { min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: .75rem; padding: .85em 1em }
+.card { display: grid; align-content: start; gap: .48em }
+.callout { background: var(--accent-bg); border-inline-start: .25rem solid var(--accent) }
+.callout.caution { background: var(--amber-bg); border-inline-start-color: var(--amber) }
+.stack { display: grid; align-content: start; gap: .55em; min-width: 0 }
+.intro { border-top: .45rem solid var(--accent); background-image: linear-gradient(115deg, var(--accent-bg), var(--paper) 63%) }
+.intro .lead { max-width: 36ch }
+.intro .mono { color: var(--accent); font-size: .85em }
+.tag { display: inline-block; border: 1px solid var(--border); border-radius: 10em; padding: .22em .55em; line-height: 1.18; white-space: nowrap; color: var(--ink); font-size: clamp(.71rem, .91vw, .88rem) }
+.board-number, .hero-number { font-weight: 740; letter-spacing: -.065em; line-height: 1; font-variant-numeric: tabular-nums }
+.board-number { font-size: clamp(1.9rem, 4vw, 3.75rem) }
+.hero-number { font-size: clamp(3rem, 6vw, 6rem) }
+.marker { color: var(--accent); font: 700 .9em/1.2 ui-monospace, monospace }
+.tag[data-status="Done"] { color: var(--accent); background: var(--accent-bg) }
+.tag[data-status="In review"] { color: var(--amber); background: var(--amber-bg) }
+.task-list { gap: .62em 1.25em }
+.task { min-width: 0; display: grid; align-content: start; grid-template-columns: minmax(0,1fr) auto; gap: .18em .5em; border-top: 1px solid var(--border); padding-top: .5em }
+.task p { grid-column: 1 / -1; color: var(--muted); font-size: .88em }
+.task b { font-size: .95em; line-height: 1.22 }
+.task .tag { align-self: start }
+table { border-collapse: collapse; width: 100%; text-align: left; font-size: .88em }
+th, td { padding: .45em .35em; border-bottom: 1px solid var(--border); vertical-align: top }
+th:first-child, td:first-child { padding-left: 0 }
+.metric { font-variant-numeric: tabular-nums; white-space: nowrap }
+.align { align-items: center }
+.sources { display: flex; flex-wrap: wrap; gap: .4em 1em }
+.controls progress { width: clamp(3rem, 12vw, 14rem); height: .4rem; accent-color: var(--accent) }
+.counter { font-size: .81rem; color: var(--muted); font-variant-numeric: tabular-nums }
+.dialog { width: min(41rem, calc(100vw - 32px)); padding: clamp(1rem, 3vw, 1.8rem); max-height: 88vh; color: var(--ink); background: var(--paper); border: 1px solid var(--border); border-radius: .9rem; box-shadow: var(--shadow) }
+.dialog::backdrop { background: var(--scrim) }
+.dialog header { display: flex; gap: 1em; justify-content: space-between; align-items: center; margin-bottom: .85em }
+.toc-list { display: grid; gap: .35rem; padding-left: 1.7em }
+.toc-list button { width: 100%; text-align: start; padding: .3em .6em }
+.toc-list button[aria-current="page"] { border-color: var(--accent); background: var(--accent-bg) }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+@media (min-width: 1000px) and (max-height: 800px) {
+  .slide { padding-block: 1.5rem; gap: .8rem; font-size: clamp(.9rem, 1.19vw, 1.09rem) }
+  h2 { font-size: clamp(2rem, 3.7vw, 3.65rem) }
+}
+@media (max-width: 830px) { .four, .five { --columns: 2 } .two { grid-template-columns: minmax(0,1fr) } }
+@media (max-width: 600px) {
+  .grid:not(.five):not(.four) { --columns: 1 }
+  .slide { justify-content: flex-start; min-height: 64svh }
+  .top button, .controls button { font-size: .79rem }
+}
+@page { size: A4 landscape; margin: 10mm }
+@media print {
+  :root, :root:not([data-theme="light"]) { color-scheme: light; --bg: #fff; --paper: #fff; --card: #f1f3eb; --ink: #142c2b; --muted: #4a605b; --border: #cdd5cc; --accent: #006e61; --accent-bg: #dceddf; --amber: #873e19; --amber-bg: #f8eadd; --unit: .65rem }
+  body { print-color-adjust: exact; -webkit-print-color-adjust: exact }
+  .shell { width: 100%; padding: 0 }
+  .top, .controls, .dialog { display: none !important }
+  .deck { display: block }
+  .slide, .slide[hidden] { display: flex !important; height: 188mm; min-height: 0; padding: 7mm 10mm; border-radius: 0; box-shadow: none; break-after: page; break-inside: avoid; font-size: 10.5pt }
+  .slide:last-child { break-after: auto }
+  h1 { font-size: 60pt } h2 { font-size: 31pt } h3 { font-size: 15pt }
+  .lead { font-size: 14pt }
+  .two { grid-template-columns: minmax(0,1.14fr) minmax(0,1fr) }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <a class="brand" href="#start">Pattern Guard</a>
+    <div id="toolbar" hidden>
+      <button type="button" id="open-toc">Слайды</button>
+      <button type="button" id="open-notes">Заметки</button>
+      <button type="button" id="fullscreen">На весь экран</button>
+      <button type="button" id="print">Печать / PDF</button>
+    </div>
+  </header>
+  <main class="deck" id="deck" aria-label="Презентация Pattern Guard">
+    <section class="slide intro" id="start" aria-labelledby="start-title">
+      <p class="eyebrow">Защита текущего этапа · декабрь 2026</p>
+      <h1 id="start-title" tabindex="-1">Pattern Guard</h1>
+      <p class="lead">Помощник модератора для русскоязычных комментариев</p>
+      <p class="callout">Ядро классификации работает. Первую оценку качества получили на выборке из 300 реплик. Следующий шаг — подготовить проверку в Telegram в режиме наблюдения.</p>
+      <p class="mono">Докладчик: Белов Егор · команда из 4 человек</p>
+      <template class="note">Начни с границы этапа: показываем работающее ядро и результаты ручной сверки. Готовый Telegram-бот и продакшен пока не заявляем.</template>
+    </section>
+
+    <section class="slide" id="why" aria-labelledby="why-title">
+      <p class="eyebrow">01 / Проект</p>
+      <h2 id="why-title" tabindex="-1">Что проверять вручную?</h2>
+      <p class="lead">Когда комментариев много, администратору канала сложно быстро найти сообщения, требующие внимания, и не принять обычную критику за нарушение.</p>
+      <div class="grid three">
+        <article class="card"><p class="marker">01</p><h3>На входе</h3><p>Комментарий и, если доступно, контекст ветки.</p></article>
+        <article class="card"><p class="marker">02</p><h3>На выходе</h3><p>Оценки по признакам, цитата из реплики при необходимости и причина рекомендации.</p></article>
+        <article class="card"><p class="marker">03</p><h3>Решение за человеком</h3><p><code>allow</code> — оставить без ручной проверки, <code>review</code> — показать модератору. Ядро ничего не удаляет.</p></article>
+      </div>
+      <p class="slide-footer">Первые пользователи — владельцы Telegram-каналов и модераторы их сообществ.</p>
+      <template class="note">Сформулируй пользу без слова «блокировка»: мы экономим время модератора и показываем, почему реплика привлекла внимание. Негатив в адрес продукта сам по себе не равен травле человека.</template>
+    </section>
+
+    <section class="slide" id="core" aria-labelledby="core-title">
+      <p class="eyebrow">02 / Что работает сейчас</p>
+      <h2 id="core-title" tabindex="-1">Модель оценивает. Профиль решает.</h2>
+      <div class="grid four">
+        <article class="card"><p class="marker">01 / Вход</p><h3>Принять</h3><p>API принимает текст и контекст. Можно ответить сразу или поставить сообщение в очередь PostgreSQL.</p></article>
+        <article class="card"><p class="marker">02 / Данные</p><h3>Скрыть часть данных</h3><p>Перед внешним вызовом типовые русские ФИО и телефоны заменяются метками. Это не полная анонимизация.</p></article>
+        <article class="card"><p class="marker">03 / Сигналы</p><h3>Оценить</h3><p>Мат, спам, травля, негатив. API проверяет формат и, где нужна цитата, сверяет её с текстом.</p></article>
+        <article class="card"><p class="marker">04 / Политика</p><h3>Рекомендовать</h3><p>Профиль применяет правила и стоп-слова. В <code>default</code> негатив сам по себе не ведёт к <code>review</code>.</p></article>
+      </div>
+      <p class="callout">Один классификатор для обоих маршрутов. Уже есть кэш оценок, повтор при ошибке формата, учёт задержки и токенов.</p>
+      <template class="note">Для технического вопроса: POST /v1/classify возвращает вердикт сразу; POST /v1/messages и GET /v1/jobs/{job_id} работают через очередь. Есть DeepSeek, Groq и локальная заглушка. Повторный тест актуального пула PostgreSQL и нагрузки ещё впереди.</template>
+    </section>
+
+    <section class="slide" id="team" aria-labelledby="team-title">
+      <p class="eyebrow">03 / Команда</p>
+      <h2 id="team-title" tabindex="-1">Кто за что отвечает</h2>
+      <div class="grid">
+        <article class="card"><h3>Белов Егор</h3><p>Тимлид, основной разработчик и разработчик LLM-сервиса.</p><p class="small">Координация проекта, ядро, API, промпты, интеграционные решения.</p></article>
+        <article class="card"><h3>Туксаитова Диана</h3><p>Аналитик и разметчик.</p><p class="small">Состав классов, критерии, датасеты, документация и сверка ответов.</p></article>
+        <article class="card"><h3>Капралова Лиза</h3><p>Тестировщик и разметчик.</p><p class="small">Проверки сервиса, разметка, расхождения и подготовка тестов бота.</p></article>
+        <article class="card"><h3>Галинов Олег</h3><p>Разработчик Telegram-бота и тестировщик.</p><p class="small">Требования, стенд, интеграция с ядром и проверка сценариев Telegram.</p></article>
+      </div>
+      <template class="note">Переход: у команды есть три параллельных направления: ядро, качество разметки и адаптер Telegram. Некоторые карточки общие — на следующих слайдах они показаны у всех назначенных участников.</template>
+    </section>
+
+    <section class="slide" id="board" aria-labelledby="board-title">
+      <p class="eyebrow">04 / Снимок канбан-доски</p>
+      <h2 id="board-title" tabindex="-1">22 карточки на текущем этапе</h2>
+      <div class="grid five">
+        <article class="card"><p class="board-number">8</p><h3>В очереди</h3><p class="mono small">Backlog</p></article>
+        <article class="card"><p class="board-number">2</p><h3>К старту</h3><p class="mono small">Ready</p></article>
+        <article class="card"><p class="board-number">7</p><h3>В работе</h3><p class="mono small">In progress</p></article>
+        <article class="card"><p class="board-number">2</p><h3>На ревью</h3><p class="mono small">In review</p></article>
+        <article class="card"><p class="board-number">3</p><h3>Готово</h3><p class="mono small">Done</p></article>
+      </div>
+      <div class="task" data-card="1"><b>Формирование классов для пилота · нет исполнителя</b><span class="tag" data-status="Backlog">В очереди</span><p>Сформулировано направление: отдельно проверить политическую тематику. Состав классов для пилота ещё не утверждён.</p></div>
+      <p class="slide-footer">Статусы — из выгрузки. Фактический результат сверяли по репозиторию и отчёту пилота. Общие карточки на слайдах участников повторяются, в сумме выше — нет.</p>
+      <template class="note">Статусы не обновлялись. Например, на доске выбор провайдера ещё в Backlog, хотя технически DeepSeek уже использовался на пробном прогоне. Это не окончательный выбор для продукта.</template>
+    </section>
+
+    <section class="slide" id="egor" aria-labelledby="egor-title">
+      <p class="eyebrow">05 / Задачи команды · 1 из 4</p>
+      <h2 id="egor-title" tabindex="-1">Белов Егор · ядро и координация</h2>
+      <div class="grid task-list">
+        <div class="task" data-card="18"><b>LLM-сервис (MVP)</b><span class="tag" data-status="In review">На ревью</span><p>Реализованы прямой API и обработка через очередь, профили, маскировка и кэш.</p></div>
+        <div class="task" data-card="11"><b>Координация проекта</b><span class="tag" data-status="In progress">В работе</span><p>Распределены роли и зоны ответственности команды.</p></div>
+        <div class="task" data-card="13"><b>Развитие промптов</b><span class="tag" data-status="In progress">В работе</span><p>Есть версия v2, варианты с контекстом и без него, повтор при ошибке формата.</p></div>
+        <div class="task" data-card="15"><b>Валидация ответов LLM · совместно</b><span class="tag" data-status="In progress">В работе</span><p>Прогнаны 300 реплик, результаты сверены с ручными оценками.</p></div>
+        <div class="task" data-card="4"><b>Выбор LLM-провайдера</b><span class="tag" data-status="Backlog">В очереди</span><p>DeepSeek Flash использован в первом прогоне; выбор для пилота ещё открыт.</p></div>
+        <div class="task" data-card="5"><b>API для интерфейса модератора</b><span class="tag" data-status="Backlog">В очереди</span><p>API классификации есть. Очередь для модератора и обратная связь — отдельная задача.</p></div>
+        <div class="task" data-card="6"><b>Ревью Telegram-бота</b><span class="tag" data-status="Backlog">В очереди</span><p>Ожидает реализации адаптера; результата ревью нет в материалах.</p></div>
+        <div class="task" data-card="8"><b>LLM-сервис (пилот)</b><span class="tag" data-status="Backlog">В очереди</span><p>Прототип — основа; сценарий на реальном потоке ещё не проверен.</p></div>
+      </div>
+      <template class="note">Назови главный вклад: от общего классификатора до API и первого модельного прогона. «Пилотный прогон на данных» и «пилотная версия сервиса в Telegram» — разные вещи.</template>
+    </section>
+
+    <section class="slide" id="diana" aria-labelledby="diana-title">
+      <p class="eyebrow">06 / Задачи команды · 2 из 4</p>
+      <h2 id="diana-title" tabindex="-1">Туксаитова Диана · аналитика</h2>
+      <div class="grid task-list">
+        <div class="task" data-card="20"><b>Классы MVP</b><span class="tag" data-status="Done">Готово</span><p>Определены мат, спам, травля, интенсивность негатива.</p></div>
+        <div class="task" data-card="21"><b>Датасеты для разметки · с Лизой</b><span class="tag" data-status="Done">Готово</span><p>Собраны три русскоязычных набора: темы, токсичность, спам.</p></div>
+        <div class="task" data-card="22"><b>Инструкция разметки · с Лизой</b><span class="tag" data-status="Done">Готово</span><p>Есть версия v0.2: шкалы, правила для цитат и контекста.</p></div>
+        <div class="task" data-card="14"><b>Документация проекта</b><span class="tag" data-status="In progress">В работе</span><p>Описаны концепция, фактическое состояние ядра и результаты пилота.</p></div>
+        <div class="task" data-card="16"><b>Разметка · с Лизой</b><span class="tag" data-status="In progress">В работе</span><p>Есть ручные оценки первого раунда; не все поля заполнены.</p></div>
+        <div class="task" data-card="17"><b>Валидация промптов · с Лизой</b><span class="tag" data-status="In progress">В работе</span><p>Выявлена неоднозначность шкалы негатива; новая версия ещё не испытана.</p></div>
+        <div class="task" data-card="15"><b>Валидация ответов LLM · совместно</b><span class="tag" data-status="In progress">В работе</span><p>Сравнили сигналы и итоговые рекомендации; ограничения отмечены в отчёте.</p></div>
+      </div>
+      <template class="note">Подчеркни, что исходные метки датасетов использовали только для отбора. Для ответа на вопрос «права ли модель?» нужны критерии проекта и человеческая разметка.</template>
+    </section>
+
+    <section class="slide" id="liza" aria-labelledby="liza-title">
+      <p class="eyebrow">07 / Задачи команды · 3 из 4</p>
+      <h2 id="liza-title" tabindex="-1">Капралова Лиза · тесты и разметка</h2>
+      <div class="grid task-list">
+        <div class="task" data-card="19"><b>Тесты системы</b><span class="tag" data-status="In review">На ревью</span><p>Есть автопроверки API, формата ответа, маскировки и кэша. Часть проверок требует отдельной БД.</p></div>
+        <div class="task" data-card="2"><b>Тестирование UI бота</b><span class="tag" data-status="Backlog">В очереди</span><p>Предстоит проверить подключение, уведомления и действия на тестовом канале.</p></div>
+        <div class="task" data-card="3"><b>Нагрузочное тестирование</b><span class="tag" data-status="Backlog">В очереди</span><p>Измерения на потоке и лимиты сервиса ещё не подтверждены.</p></div>
+        <div class="task" data-card="15"><b>Валидация ответов LLM · совместно</b><span class="tag" data-status="In progress">В работе</span><p>Подсчитаны пропуски и лишние отправки на ручную проверку.</p></div>
+        <div class="task" data-card="16"><b>Разметка · с Дианой</b><span class="tag" data-status="In progress">В работе</span><p>Есть ручные оценки первого раунда; дальше — независимая разметка.</p></div>
+        <div class="task" data-card="17"><b>Валидация промптов · с Дианой</b><span class="tag" data-status="In progress">В работе</span><p>Выделены расхождения по травле и негативу для будущих регрессий.</p></div>
+        <div class="task" data-card="21"><b>Датасеты · с Дианой</b><span class="tag" data-status="Done">Готово</span><p>Три набора дали по 100 реплик для первой сверки.</p></div>
+        <div class="task" data-card="22"><b>Инструкция разметки · с Дианой</b><span class="tag" data-status="Done">Готово</span><p>Зафиксировано, что пустая оценка не равна нулю и когда нужна цитата.</p></div>
+      </div>
+      <template class="note">Раздели три класса проверок: автоматические проверки ядра есть, тестирование интерфейса Telegram ещё впереди, нагрузочный профиль не измерен. На последней проверке маскировки пять интеграционных тестов PostgreSQL были пропущены без тестового DSN.</template>
+    </section>
+
+    <section class="slide" id="oleg" aria-labelledby="oleg-title">
+      <p class="eyebrow">08 / Задачи команды · 4 из 4</p>
+      <h2 id="oleg-title" tabindex="-1">Галинов Олег · Telegram</h2>
+      <div class="grid task-list">
+        <div class="task" data-card="12"><b>Требования к боту</b><span class="tag" data-status="In progress">В работе</span><p>В плане описаны подключение канала и группы, наблюдение и действия модератора.</p></div>
+        <div class="task" data-card="10"><b>Требования к боту · вторая запись</b><span class="tag" data-status="Ready">К старту</span><p>В экспорте то же название с другим статусом; это не подтверждает завершение требований.</p></div>
+        <div class="task" data-card="9"><b>Тестовый бот, канал и группа обсуждения</b><span class="tag" data-status="Ready">К старту</span><p>Готовность стенда не подтверждена в материалах текущего этапа.</p></div>
+        <div class="task" data-card="7"><b>Бот и интеграция с LLM-сервисом</b><span class="tag" data-status="Backlog">В очереди</span><p>API ядра уже есть. Приём событий Telegram, передача контекста и уведомления ещё предстоит соединить.</p></div>
+      </div>
+      <p class="callout">Первый сценарий для проверки: новое сообщение в тестовой группе → вердикт ядра → уведомление модератору, без удаления сообщения.</p>
+      <template class="note">Не выдавай проектирование Telegram-сценариев за готовую интеграцию. Если спросят про повтор на доске: в экспорте есть две одноимённые строки Ready и In progress, обе показаны как есть.</template>
+    </section>
+
+    <section class="slide" id="pilot" aria-labelledby="pilot-title">
+      <p class="eyebrow">09 / Сверка на данных</p>
+      <h2 id="pilot-title" tabindex="-1">Как модель совпала с разметкой</h2>
+      <div class="two align">
+        <div class="stack">
+          <p class="hero-number">92,3%</p>
+          <p class="lead">275 из 298 рекомендаций совпали</p>
+          <p>Профиль <code>default</code>: <strong>17</strong> нужных по разметке проверок пропущено, <strong>6</strong> назначено сверх неё.</p>
+        </div>
+        <table aria-label="Точное совпадение оценок по сигналам">
+          <thead><tr><th scope="col">Признак</th><th scope="col">Точное совпадение</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Мат</th><td class="metric">291 / 298 · 97,7%</td></tr>
+            <tr><th scope="row">Спам</th><td class="metric">292 / 299 · 97,7%</td></tr>
+            <tr><th scope="row">Травля</th><td class="metric">283 / 299 · 94,6%</td></tr>
+            <tr><th scope="row">Негатив</th><td class="metric">213 / 299 · 71,2%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="slide-footer">300 исходных ответов DeepSeek Flash на сбалансированной выборке, до внедрения маскировки. Разный знаменатель — из-за исключённых ручных оценок. Это согласие на выборке, не точность на реальном потоке.</p>
+      <template class="note">По 100 реплик из наборов тем, токсичности и спама. Один несовпадающий текст исключён из всех пар, одна формула — из сравнения по мату и рекомендации. По травле модель нашла 34 из 50 отмеченных людьми положительных случаев, по спаму — 47 из 54. Неизвестно, видели ли разметчики вывод модели в момент оценки. Не называй 92,3% производственной точностью.</template>
+    </section>
+
+    <section class="slide" id="next" aria-labelledby="next-title">
+      <p class="eyebrow">10 / Что улучшаем после прототипа</p>
+      <h2 id="next-title" tabindex="-1">Следующая веха — пилот в Telegram</h2>
+      <div class="grid three">
+        <article class="card"><p class="marker">01 / Качество</p><h3>Разобрать пропуски</h3><p>Мат, спам и травлю сохраняем. Перепроверяем пограничные случаи травли и качество после маскировки. Решение по шкале негатива открыто.</p></article>
+        <article class="card"><p class="marker">02 / Тематика</p><h3>Отдельно разметить политику</h3><p>Взять нейтральные политические реплики, сильный неполитический негатив и пограничные новости. Тема сама по себе не нарушение.</p></article>
+        <article class="card"><p class="marker">03 / Интеграция</p><h3>Проверить на канале</h3><p>Подключить тестового бота. Собирать решения модератора без автоудаления. Прогнать очередь с PostgreSQL и измерить нагрузку.</p></article>
+      </div>
+      <p class="callout">На выходе из пилота хотим знать: сколько срабатываний подтверждено, что пропускаем, как быстро и сколько стоит обработка.</p>
+      <template class="note">В исходной маленькой подвыборке сильный негатив чаще встречался у текстов с политической меткой. Это гипотеза для следующего пилота, не детектор политики. Для оценки качества нужны независимые разметчики и выборочная проверка сообщений с allow, иначе не увидим пропуски.</template>
+    </section>
+
+    <section class="slide" id="product" aria-labelledby="product-title">
+      <p class="eyebrow">11 / После MVP · направление развития</p>
+      <h2 id="product-title" tabindex="-1">От ядра к полноценному продукту</h2>
+      <div class="grid">
+        <article class="card"><p class="marker">ИНТЕРФЕЙС</p><h3>Рабочее место модератора</h3><p>Бот и позже веб-панель: очередь спорного, настройки правил для сообщества, история решений и обратная связь.</p></article>
+        <article class="card"><p class="marker">АУДИТ И ПОТОК</p><h3>Проверять новое и историю</h3><p>Отчёт по выгрузке от владельца, регулярный мониторинг и работа с новыми комментариями. Автодействия — только по выбору владельца после проверок.</p></article>
+        <article class="card"><p class="marker">НАДЁЖНОСТЬ</p><h3>Эксплуатация на реальной нагрузке</h3><p>Разделение клиентов и прав, контроль задержки и расходов, мониторинг отказов, понятные сроки хранения и удаления данных.</p></article>
+        <article class="card"><p class="marker">МАСШТАБИРОВАНИЕ</p><h3>Подключать новые площадки</h3><p>Адаптеры к общему API. Отдельная проверка качества новых языков и типов контента перед включением.</p></article>
+      </div>
+      <p class="slide-footer">Это план продукта, не обещанные сроки и не описание функций текущего прототипа.</p>
+      <template class="note">Объясни, кто будет пользоваться полным продуктом: администратор подключает канал, настраивает политику, проверяет спорные сообщения, затем при желании запускает аудит истории. Площадка и интерфейс модератора могут развиваться независимо от ядра.</template>
+    </section>
+
+    <section class="slide intro" id="finish" aria-labelledby="finish-title">
+      <p class="eyebrow">12 / Итог защиты</p>
+      <h2 id="finish-title" tabindex="-1">Ядро готово к следующей проверке</h2>
+      <div class="grid three">
+        <article class="card"><h3>Сделано</h3><p>API, сигналы, профили и инфраструктура прототипа.</p></article>
+        <article class="card"><h3>Измерено</h3><p>Первое сравнение с ручной оценкой и список слабых мест.</p></article>
+        <article class="card"><h3>Дальше</h3><p>Проверить в Telegram без автоудаления; затем расширять до продукта модерации.</p></article>
+      </div>
+      <p class="lead">Вопросы?</p>
+      <nav class="sources small" aria-label="Материалы к защите">
+        <a href="current-state.html">Текущее состояние</a>
+        <a href="pilot-results.md">Итоги пилота</a>
+        <a href="mvp-prototype.md">План MVP</a>
+        <a href="moderation-assistant.md">Концепция продукта</a>
+        <a href="pattern-guardканбан%20-%20Backlog.tsv">Экспорт канбана</a>
+      </nav>
+      <template class="note">Если времени мало: в основной рассказ возьми начало, устройство сервиса, команду, общий статус, пилот и план. Персональные задачи можно открыть через оглавление на вопросах. Заверши ближайшим проверяемым результатом — сквозной сценарий на тестовом канале в режиме наблюдения.</template>
+    </section>
+  </main>
+  <footer class="controls" id="controls" hidden>
+    <div><progress id="progress" value="1" max="13" aria-label="Прогресс презентации"></progress><span class="counter" id="counter">01 / 13</span><span class="sr-only" id="announcement" aria-live="polite"></span></div>
+    <div><button type="button" id="back">← Назад</button><button type="button" id="forward">Далее →</button></div>
+  </footer>
+</div>
+<dialog id="toc" class="dialog" aria-labelledby="toc-title">
+  <header><h3 id="toc-title">Слайды</h3><form method="dialog"><button type="submit">Закрыть</button></form></header>
+  <ol class="toc-list" id="toc-list"></ol>
+</dialog>
+<dialog id="notes" class="dialog" aria-labelledby="notes-title">
+  <header><h3 id="notes-title">Заметки докладчика</h3><form method="dialog"><button type="submit">Закрыть</button></form></header>
+  <p id="notes-body"></p>
+  <p class="small" style="margin-top: 1em">Клавиши: ← / → — слайды, Home / End — первый / последний, F — весь экран, N — заметки.</p>
+</dialog>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const slides = [...document.querySelectorAll('.slide')];
+const titles = slides.map(s => el(s.getAttribute('aria-labelledby')));
+const toc = el('toc');
+const notes = el('notes');
+let current = 0;
+const tocButtons = slides.map((slide, i) => {
+  const item = document.createElement('li');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = titles[i].textContent;
+  button.addEventListener('click', () => { toc.close(); show(i); });
+  item.append(button);
+  el('toc-list').append(item);
+  return button;
+});
+function show(index, {focus = true, update = true} = {}) {
+  current = Math.max(0, Math.min(slides.length - 1, index));
+  slides.forEach((s, i) => { s.hidden = i !== current; });
+  tocButtons.forEach((b, i) => { if (i === current) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  el('back').disabled = current === 0;
+  el('forward').disabled = current === slides.length - 1;
+  el('counter').textContent = `${String(current + 1).padStart(2, '0')} / ${slides.length}`;
+  el('progress').value = current + 1;
+  el('announcement').textContent = `Слайд ${current + 1} из ${slides.length}: ${titles[current].textContent}`;
+  if (update && location.hash !== `#${slides[current].id}`) history.replaceState(null, '', `#${slides[current].id}`);
+  if (focus) { titles[current].focus({preventScroll: true}); window.scrollTo(0, 0); }
+}
+const fromHash = () => Math.max(0, slides.findIndex(s => `#${s.id}` === location.hash));
+const openNotes = () => {
+  el('notes-body').textContent = slides[current].querySelector('.note').content.textContent.trim();
+  notes.showModal();
+};
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (document.fullscreenEnabled) await document.documentElement.requestFullscreen();
+  } catch { /* Presenting in the browser window still works. */ }
+}
+window.addEventListener('hashchange', () => show(fromHash(), {update: false}));
+el('forward').addEventListener('click', () => show(current + 1));
+el('back').addEventListener('click', () => show(current - 1));
+el('open-toc').addEventListener('click', () => { toc.showModal(); tocButtons[current].focus(); });
+el('open-notes').addEventListener('click', openNotes);
+el('fullscreen').addEventListener('click', toggleFullscreen);
+el('fullscreen').hidden = !document.fullscreenEnabled;
+document.addEventListener('fullscreenchange', () => {
+  el('fullscreen').textContent = document.fullscreenElement ? 'Выйти из полного экрана' : 'На весь экран';
+});
+el('print').addEventListener('click', () => window.print());
+document.addEventListener('keydown', e => {
+  if (toc.open || notes.open || e.altKey || e.ctrlKey || e.metaKey || e.target.closest('input, select, textarea, [contenteditable]')) return;
+  const keys = {ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1};
+  if (Object.hasOwn(keys, e.key)) { e.preventDefault(); show(current + keys[e.key]); }
+  else if (e.key === 'Home') { e.preventDefault(); show(0); }
+  else if (e.key === 'End') { e.preventDefault(); show(slides.length - 1); }
+  else if (e.code === 'KeyF') { e.preventDefault(); toggleFullscreen(); }
+  else if (e.code === 'KeyN') { e.preventDefault(); openNotes(); }
+});
+el('toolbar').hidden = false;
+el('controls').hidden = false;
+el('progress').max = slides.length;
+show(fromHash(), {focus: false, update: false});
+
+</script>
+</body>
+</html>
