@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pattern Guard — защита прототипа</title>
-<meta name="description" content="Слайды о проекте, задачах команды, первом пилоте и переходе к продукту.">
+<meta name="description" content="Слайды об архитектуре Pattern Guard, обработке сообщений, первом пилоте и переходе к продукту.">
 <style>
 :root {
   color-scheme: light;
@@ -34,7 +34,7 @@ button { cursor: pointer }
 button:hover:not(:disabled) { border-color: var(--accent) }
 button:disabled { opacity: .48; cursor: default }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
-code, .mono, .tag, .eyebrow, .brand, .counter { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace }
+code, .mono, .eyebrow, .brand, .counter { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace }
 code { overflow-wrap: anywhere }
 .shell { width: min(100%, 96rem); margin: auto; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)) }
 .top, .controls { display: flex; align-items: center; justify-content: space-between; gap: .55rem; min-height: 3.5rem; flex-wrap: wrap; padding-block: .4rem }
@@ -62,29 +62,21 @@ h3 { font-size: clamp(1.13rem, 2vw, 1.85rem); letter-spacing: -.026em }
 .slide-footer { padding-top: .65em; border-top: 1px solid var(--border) }
 .grid { display: grid; gap: var(--unit); grid-template-columns: repeat(var(--columns, 2), minmax(0, 1fr)) }
 .three { --columns: 3 }
-.four { --columns: 4 }
-.five { --columns: 5 }
 .two { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); gap: var(--unit) }
 .card, .callout { min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: .75rem; padding: .85em 1em }
 .card { display: grid; align-content: start; gap: .48em }
 .callout { background: var(--accent-bg); border-inline-start: .25rem solid var(--accent) }
-.callout.caution { background: var(--amber-bg); border-inline-start-color: var(--amber) }
 .stack { display: grid; align-content: start; gap: .55em; min-width: 0 }
+.architecture { display: grid; grid-template-columns: minmax(0, 1.25fr) auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .7em }
+.flow-arrow { color: var(--accent); font-size: 1.65em; line-height: 1; text-align: center }
+.pipeline { list-style: none; padding: 0; counter-reset: step }
+.pipeline h3::before { counter-increment: step; content: counter(step) ". "; color: var(--accent) }
+.roadmap > :last-child { grid-column: 1 / -1 }
 .intro { border-top: .45rem solid var(--accent); background-image: linear-gradient(115deg, var(--accent-bg), var(--paper) 63%) }
 .intro .lead { max-width: 36ch }
 .intro .mono { color: var(--accent); font-size: .85em }
-.tag { display: inline-block; border: 1px solid var(--border); border-radius: 10em; padding: .22em .55em; line-height: 1.18; white-space: nowrap; color: var(--ink); font-size: clamp(.71rem, .91vw, .88rem) }
-.board-number, .hero-number { font-weight: 740; letter-spacing: -.065em; line-height: 1; font-variant-numeric: tabular-nums }
-.board-number { font-size: clamp(1.9rem, 4vw, 3.75rem) }
-.hero-number { font-size: clamp(3rem, 6vw, 6rem) }
+.hero-number { font-size: clamp(3rem, 6vw, 6rem); font-weight: 740; letter-spacing: -.065em; line-height: 1; font-variant-numeric: tabular-nums }
 .marker { color: var(--accent); font: 700 .9em/1.2 ui-monospace, monospace }
-.tag[data-status="Done"] { color: var(--accent); background: var(--accent-bg) }
-.tag[data-status="In review"] { color: var(--amber); background: var(--amber-bg) }
-.task-list { gap: .62em 1.25em }
-.task { min-width: 0; display: grid; align-content: start; grid-template-columns: minmax(0,1fr) auto; gap: .18em .5em; border-top: 1px solid var(--border); padding-top: .5em }
-.task p { grid-column: 1 / -1; color: var(--muted); font-size: .88em }
-.task b { font-size: .95em; line-height: 1.22 }
-.task .tag { align-self: start }
 table { border-collapse: collapse; width: 100%; text-align: left; font-size: .88em }
 th, td { padding: .45em .35em; border-bottom: 1px solid var(--border); vertical-align: top }
 th:first-child, td:first-child { padding-left: 0 }
@@ -104,9 +96,12 @@ th:first-child, td:first-child { padding-left: 0 }
   .slide { padding-block: 1.5rem; gap: .8rem; font-size: clamp(.9rem, 1.19vw, 1.09rem) }
   h2 { font-size: clamp(2rem, 3.7vw, 3.65rem) }
 }
-@media (max-width: 830px) { .four, .five { --columns: 2 } .two { grid-template-columns: minmax(0,1fr) } }
+@media screen and (max-width: 830px) {
+  .two, .architecture { grid-template-columns: minmax(0,1fr) }
+  .flow-arrow { transform: rotate(90deg) }
+}
 @media (max-width: 600px) {
-  .grid:not(.five):not(.four) { --columns: 1 }
+  .grid { --columns: 1 }
   .slide { justify-content: flex-start; min-height: 64svh }
   .top button, .controls button { font-size: .79rem }
 }
@@ -141,7 +136,7 @@ th:first-child, td:first-child { padding-left: 0 }
       <p class="eyebrow">Защита текущего этапа · декабрь 2026</p>
       <h1 id="start-title" tabindex="-1">Pattern Guard</h1>
       <p class="lead">Помощник модератора для русскоязычных комментариев</p>
-      <p class="callout">Ядро классификации работает. Первую оценку качества получили на выборке из 300 реплик. Следующий шаг — подготовить проверку в Telegram в режиме наблюдения.</p>
+      <p class="callout">Ядро классификации работает. Первую оценку качества получили на выборке из 300 реплик. Следующая веха — интерфейс модератора в Telegram и подключение к каналу.</p>
       <p class="mono">Докладчик: Белов Егор · команда из 4 человек</p>
       <template class="note">Начни с границы этапа: показываем работающее ядро и результаты ручной сверки. Готовый Telegram-бот и продакшен пока не заявляем.</template>
     </section>
@@ -161,106 +156,46 @@ th:first-child, td:first-child { padding-left: 0 }
 
     <section class="slide" id="core" aria-labelledby="core-title">
       <p class="eyebrow">02 / Что работает сейчас</p>
-      <h2 id="core-title" tabindex="-1">Модель оценивает. Профиль решает.</h2>
-      <div class="grid four">
-        <article class="card"><p class="marker">01 / Вход</p><h3>Принять</h3><p>API принимает текст и контекст. Можно ответить сразу или поставить сообщение в очередь PostgreSQL.</p></article>
-        <article class="card"><p class="marker">02 / Данные</p><h3>Скрыть часть данных</h3><p>Перед внешним вызовом типовые русские ФИО и телефоны заменяются метками. Это не полная анонимизация.</p></article>
-        <article class="card"><p class="marker">03 / Сигналы</p><h3>Оценить</h3><p>Мат, спам, травля, негатив. API проверяет формат и, где нужна цитата, сверяет её с текстом.</p></article>
-        <article class="card"><p class="marker">04 / Политика</p><h3>Рекомендовать</h3><p>Профиль применяет правила и стоп-слова. В <code>default</code> негатив сам по себе не ведёт к <code>review</code>.</p></article>
-      </div>
-      <p class="callout">Один классификатор для обоих маршрутов. Уже есть кэш оценок, повтор при ошибке формата, учёт задержки и токенов.</p>
-      <template class="note">Для технического вопроса: POST /v1/classify возвращает вердикт сразу; POST /v1/messages и GET /v1/jobs/{job_id} работают через очередь. Есть DeepSeek, Groq и локальная заглушка. Повторный тест актуального пула PostgreSQL и нагрузки ещё впереди.</template>
-    </section>
-
-    <section class="slide" id="team" aria-labelledby="team-title">
-      <p class="eyebrow">03 / Команда</p>
-      <h2 id="team-title" tabindex="-1">Кто за что отвечает</h2>
+      <h2 id="core-title" tabindex="-1">Сигналы модели и правила модерации</h2>
       <div class="grid">
-        <article class="card"><h3>Белов Егор</h3><p>Тимлид, основной разработчик и разработчик LLM-сервиса.</p><p class="small">Координация проекта, ядро, API, промпты, интеграционные решения.</p></article>
-        <article class="card"><h3>Туксаитова Диана</h3><p>Аналитик и разметчик.</p><p class="small">Состав классов, критерии, датасеты, документация и сверка ответов.</p></article>
-        <article class="card"><h3>Капралова Лиза</h3><p>Тестировщик и разметчик.</p><p class="small">Проверки сервиса, разметка, расхождения и подготовка тестов бота.</p></article>
-        <article class="card"><h3>Галинов Олег</h3><p>Разработчик Telegram-бота и тестировщик.</p><p class="small">Требования, стенд, интеграция с ядром и проверка сценариев Telegram.</p></article>
+        <article class="card"><h3>Модель оценивает</h3><p>Четыре независимых сигнала — мат, спам, травля и интенсивность негатива. Модель возвращает оценки и подтверждающие цитаты.</p></article>
+        <article class="card"><h3>Код применяет профиль</h3><p>Пороговые значения и стоп-слова сообщества определяют, когда нужна ручная проверка.</p></article>
       </div>
-      <template class="note">Переход: у команды есть три параллельных направления: ядро, качество разметки и адаптер Telegram. Некоторые карточки общие — на следующих слайдах они показаны у всех назначенных участников.</template>
+      <p class="callout">Например, профиль <code>default</code> направит травлю модератору, а негатив о продукте без других срабатываний получит <code>allow</code>.</p>
+      <template class="note">На одной и той же оценке два сообщества могут получить разные рекомендации. Профили позволяют задавать правила без изменения промпта.</template>
     </section>
 
-    <section class="slide" id="board" aria-labelledby="board-title">
-      <p class="eyebrow">04 / Снимок канбан-доски</p>
-      <h2 id="board-title" tabindex="-1">22 карточки на текущем этапе</h2>
-      <div class="grid five">
-        <article class="card"><p class="board-number">8</p><h3>В очереди</h3><p class="mono small">Backlog</p></article>
-        <article class="card"><p class="board-number">2</p><h3>К старту</h3><p class="mono small">Ready</p></article>
-        <article class="card"><p class="board-number">7</p><h3>В работе</h3><p class="mono small">In progress</p></article>
-        <article class="card"><p class="board-number">2</p><h3>На ревью</h3><p class="mono small">In review</p></article>
-        <article class="card"><p class="board-number">3</p><h3>Готово</h3><p class="mono small">Done</p></article>
+    <section class="slide" id="architecture" aria-labelledby="architecture-title">
+      <p class="eyebrow">03 / Архитектура</p>
+      <h2 id="architecture-title" tabindex="-1">Два маршрута в один классификатор</h2>
+      <div class="architecture">
+        <div class="stack">
+          <article class="card"><h3>Прямой API</h3><p>FastAPI · <code>POST /v1/classify</code></p></article>
+          <article class="card"><h3>Очередь</h3><p>FastAPI · <code>POST /v1/messages</code></p><p>PostgreSQL хранит задания, воркер забирает их в обработку.</p></article>
+        </div>
+        <span class="flow-arrow" aria-hidden="true">→</span>
+        <article class="card callout"><h3>Общий классификатор</h3><p>Кэш оценок и правила профиля</p></article>
+        <span class="flow-arrow" aria-hidden="true">↔</span>
+        <article class="card"><h3>LLM-шлюз</h3><p>Готовит запрос и проверяет ответ.</p><p>Провайдер выбирается в конфигурации · DeepSeek или Groq.</p></article>
       </div>
-      <div class="task" data-card="1"><b>Формирование классов для пилота · нет исполнителя</b><span class="tag" data-status="Backlog">В очереди</span><p>Сформулировано направление: отдельно проверить политическую тематику. Состав классов для пилота ещё не утверждён.</p></div>
-      <p class="slide-footer">Статусы — из выгрузки. Фактический результат сверяли по репозиторию и отчёту пилота. Общие карточки на слайдах участников повторяются, в сумме выше — нет.</p>
-      <template class="note">Статусы не обновлялись. Например, на доске выбор провайдера ещё в Backlog, хотя технически DeepSeek уже использовался на пробном прогоне. Это не окончательный выбор для продукта.</template>
+      <p class="slide-footer">Прямой запрос возвращает вердикт сразу. Очередь выдаёт <code>job_id</code>, результат доступен через <code>GET /v1/jobs/{job_id}</code>.</p>
+      <template class="note">Прямой путь работает без PostgreSQL. В режиме очереди воркер сохраняет готовый вердикт в БД. Оба пути вызывают одну функцию classify_message и используют один формат вердикта.</template>
     </section>
 
-    <section class="slide" id="egor" aria-labelledby="egor-title">
-      <p class="eyebrow">05 / Задачи команды · 1 из 4</p>
-      <h2 id="egor-title" tabindex="-1">Белов Егор · ядро и координация</h2>
-      <div class="grid task-list">
-        <div class="task" data-card="18"><b>LLM-сервис (MVP)</b><span class="tag" data-status="In review">На ревью</span><p>Реализованы прямой API и обработка через очередь, профили, маскировка и кэш.</p></div>
-        <div class="task" data-card="11"><b>Координация проекта</b><span class="tag" data-status="In progress">В работе</span><p>Распределены роли и зоны ответственности команды.</p></div>
-        <div class="task" data-card="13"><b>Развитие промптов</b><span class="tag" data-status="In progress">В работе</span><p>Есть версия v2, варианты с контекстом и без него, повтор при ошибке формата.</p></div>
-        <div class="task" data-card="15"><b>Валидация ответов LLM · совместно</b><span class="tag" data-status="In progress">В работе</span><p>Прогнаны 300 реплик, результаты сверены с ручными оценками.</p></div>
-        <div class="task" data-card="4"><b>Выбор LLM-провайдера</b><span class="tag" data-status="Backlog">В очереди</span><p>DeepSeek Flash использован в первом прогоне; выбор для пилота ещё открыт.</p></div>
-        <div class="task" data-card="5"><b>API для интерфейса модератора</b><span class="tag" data-status="Backlog">В очереди</span><p>API классификации есть. Очередь для модератора и обратная связь — отдельная задача.</p></div>
-        <div class="task" data-card="6"><b>Ревью Telegram-бота</b><span class="tag" data-status="Backlog">В очереди</span><p>Ожидает реализации адаптера; результата ревью нет в материалах.</p></div>
-        <div class="task" data-card="8"><b>LLM-сервис (пилот)</b><span class="tag" data-status="Backlog">В очереди</span><p>Прототип — основа; сценарий на реальном потоке ещё не проверен.</p></div>
-      </div>
-      <template class="note">Назови главный вклад: от общего классификатора до API и первого модельного прогона. «Пилотный прогон на данных» и «пилотная версия сервиса в Telegram» — разные вещи.</template>
-    </section>
-
-    <section class="slide" id="diana" aria-labelledby="diana-title">
-      <p class="eyebrow">06 / Задачи команды · 2 из 4</p>
-      <h2 id="diana-title" tabindex="-1">Туксаитова Диана · аналитика</h2>
-      <div class="grid task-list">
-        <div class="task" data-card="20"><b>Классы MVP</b><span class="tag" data-status="Done">Готово</span><p>Определены мат, спам, травля, интенсивность негатива.</p></div>
-        <div class="task" data-card="21"><b>Датасеты для разметки · с Лизой</b><span class="tag" data-status="Done">Готово</span><p>Собраны три русскоязычных набора: темы, токсичность, спам.</p></div>
-        <div class="task" data-card="22"><b>Инструкция разметки · с Лизой</b><span class="tag" data-status="Done">Готово</span><p>Есть версия v0.2: шкалы, правила для цитат и контекста.</p></div>
-        <div class="task" data-card="14"><b>Документация проекта</b><span class="tag" data-status="In progress">В работе</span><p>Описаны концепция, фактическое состояние ядра и результаты пилота.</p></div>
-        <div class="task" data-card="16"><b>Разметка · с Лизой</b><span class="tag" data-status="In progress">В работе</span><p>Есть ручные оценки первого раунда; не все поля заполнены.</p></div>
-        <div class="task" data-card="17"><b>Валидация промптов · с Лизой</b><span class="tag" data-status="In progress">В работе</span><p>Выявлена неоднозначность шкалы негатива; новая версия ещё не испытана.</p></div>
-        <div class="task" data-card="15"><b>Валидация ответов LLM · совместно</b><span class="tag" data-status="In progress">В работе</span><p>Сравнили сигналы и итоговые рекомендации; ограничения отмечены в отчёте.</p></div>
-      </div>
-      <template class="note">Подчеркни, что исходные метки датасетов использовали только для отбора. Для ответа на вопрос «права ли модель?» нужны критерии проекта и человеческая разметка.</template>
-    </section>
-
-    <section class="slide" id="liza" aria-labelledby="liza-title">
-      <p class="eyebrow">07 / Задачи команды · 3 из 4</p>
-      <h2 id="liza-title" tabindex="-1">Капралова Лиза · тесты и разметка</h2>
-      <div class="grid task-list">
-        <div class="task" data-card="19"><b>Тесты системы</b><span class="tag" data-status="In review">На ревью</span><p>Есть автопроверки API, формата ответа, маскировки и кэша. Часть проверок требует отдельной БД.</p></div>
-        <div class="task" data-card="2"><b>Тестирование UI бота</b><span class="tag" data-status="Backlog">В очереди</span><p>Предстоит проверить подключение, уведомления и действия на тестовом канале.</p></div>
-        <div class="task" data-card="3"><b>Нагрузочное тестирование</b><span class="tag" data-status="Backlog">В очереди</span><p>Измерения на потоке и лимиты сервиса ещё не подтверждены.</p></div>
-        <div class="task" data-card="15"><b>Валидация ответов LLM · совместно</b><span class="tag" data-status="In progress">В работе</span><p>Подсчитаны пропуски и лишние отправки на ручную проверку.</p></div>
-        <div class="task" data-card="16"><b>Разметка · с Дианой</b><span class="tag" data-status="In progress">В работе</span><p>Есть ручные оценки первого раунда; дальше — независимая разметка.</p></div>
-        <div class="task" data-card="17"><b>Валидация промптов · с Дианой</b><span class="tag" data-status="In progress">В работе</span><p>Выделены расхождения по травле и негативу для будущих регрессий.</p></div>
-        <div class="task" data-card="21"><b>Датасеты · с Дианой</b><span class="tag" data-status="Done">Готово</span><p>Три набора дали по 100 реплик для первой сверки.</p></div>
-        <div class="task" data-card="22"><b>Инструкция разметки · с Дианой</b><span class="tag" data-status="Done">Готово</span><p>Зафиксировано, что пустая оценка не равна нулю и когда нужна цитата.</p></div>
-      </div>
-      <template class="note">Раздели три класса проверок: автоматические проверки ядра есть, тестирование интерфейса Telegram ещё впереди, нагрузочный профиль не измерен. На последней проверке маскировки пять интеграционных тестов PostgreSQL были пропущены без тестового DSN.</template>
-    </section>
-
-    <section class="slide" id="oleg" aria-labelledby="oleg-title">
-      <p class="eyebrow">08 / Задачи команды · 4 из 4</p>
-      <h2 id="oleg-title" tabindex="-1">Галинов Олег · Telegram</h2>
-      <div class="grid task-list">
-        <div class="task" data-card="12"><b>Требования к боту</b><span class="tag" data-status="In progress">В работе</span><p>В плане описаны подключение канала и группы, наблюдение и действия модератора.</p></div>
-        <div class="task" data-card="10"><b>Требования к боту · вторая запись</b><span class="tag" data-status="Ready">К старту</span><p>В экспорте то же название с другим статусом; это не подтверждает завершение требований.</p></div>
-        <div class="task" data-card="9"><b>Тестовый бот, канал и группа обсуждения</b><span class="tag" data-status="Ready">К старту</span><p>Готовность стенда не подтверждена в материалах текущего этапа.</p></div>
-        <div class="task" data-card="7"><b>Бот и интеграция с LLM-сервисом</b><span class="tag" data-status="Backlog">В очереди</span><p>API ядра уже есть. Приём событий Telegram, передача контекста и уведомления ещё предстоит соединить.</p></div>
-      </div>
-      <p class="callout">Первый сценарий для проверки: новое сообщение в тестовой группе → вердикт ядра → уведомление модератору, без удаления сообщения.</p>
-      <template class="note">Не выдавай проектирование Telegram-сценариев за готовую интеграцию. Если спросят про повтор на доске: в экспорте есть две одноимённые строки Ready и In progress, обе показаны как есть.</template>
+    <section class="slide" id="processing" aria-labelledby="processing-title">
+      <p class="eyebrow">04 / Обработка сообщения</p>
+      <h2 id="processing-title" tabindex="-1">Как работает сервис внутри</h2>
+      <ol class="grid pipeline">
+        <li class="card"><h3>Проверить запрос</h3><p>Сервис принимает реплику и контекст, выбирает профиль и ищет готовые оценки в кэше.</p></li>
+        <li class="card"><h3>Получить оценки</h3><p>При промахе кэша шлюз маскирует распознанные ФИО и телефоны и отправляет текст модели. При включённой защите используется промпт v3.</p></li>
+        <li class="card"><h3>Проверить ответ</h3><p>Сервис проверяет JSON и сверяет цитаты с репликой. При некорректном ответе делает один повтор.</p></li>
+        <li class="card"><h3>Выдать рекомендацию</h3><p>Код применяет профиль и, если включена защита, проверяет возможную промпт-инъекцию. В вердикте есть <code>allow</code> или <code>review</code> и причина.</p></li>
+      </ol>
+      <template class="note">Кэш хранит оценки, поэтому профиль и локальная защита применяются при каждой классификации. После двух некорректных ответов прямой API возвращает ошибку, а задание в очереди получает статус needs_review. После этих слайдов можно отдельно показать доску GitHub.</template>
     </section>
 
     <section class="slide" id="pilot" aria-labelledby="pilot-title">
-      <p class="eyebrow">09 / Сверка на данных</p>
+      <p class="eyebrow">05 / Сверка на данных</p>
       <h2 id="pilot-title" tabindex="-1">Как модель совпала с разметкой</h2>
       <div class="two align">
         <div class="stack">
@@ -283,37 +218,36 @@ th:first-child, td:first-child { padding-left: 0 }
     </section>
 
     <section class="slide" id="next" aria-labelledby="next-title">
-      <p class="eyebrow">10 / Что улучшаем после прототипа</p>
-      <h2 id="next-title" tabindex="-1">Следующая веха — пилот в Telegram</h2>
+      <p class="eyebrow">06 / После прототипа</p>
+      <h2 id="next-title" tabindex="-1">Следующая веха</h2>
       <div class="grid three">
-        <article class="card"><p class="marker">01 / Качество</p><h3>Разобрать пропуски</h3><p>Мат, спам и травлю сохраняем. Перепроверяем пограничные случаи травли и качество после маскировки. Решение по шкале негатива открыто.</p></article>
-        <article class="card"><p class="marker">02 / Тематика</p><h3>Отдельно разметить политику</h3><p>Взять нейтральные политические реплики, сильный неполитический негатив и пограничные новости. Тема сама по себе не нарушение.</p></article>
-        <article class="card"><p class="marker">03 / Интеграция</p><h3>Проверить на канале</h3><p>Подключить тестового бота. Собирать решения модератора без автоудаления. Прогнать очередь с PostgreSQL и измерить нагрузку.</p></article>
+        <article class="card"><h3>Интерфейс в Telegram</h3><p>Реализовать интерфейс модератора в виде бота. Подключить его к каналу и группе обсуждений.</p></article>
+        <article class="card"><h3>Расширение классов</h3><p>Разметить примеры и испытать новые признаки, в том числе политическую тематику.</p></article>
+        <article class="card"><h3>Улучшение сервиса</h3><p>Доработать модуль деперсонализации и защиту от промпт-инъекций. При необходимости пересмотреть архитектуру под новые классы.</p></article>
       </div>
-      <p class="callout">На выходе из пилота хотим знать: сколько срабатываний подтверждено, что пропускаем, как быстро и сколько стоит обработка.</p>
-      <template class="note">В исходной маленькой подвыборке сильный негатив чаще встречался у текстов с политической меткой. Это гипотеза для следующего пилота, не детектор политики. Для оценки качества нужны независимые разметчики и выборочная проверка сообщений с allow, иначе не увидим пропуски.</template>
+      <template class="note">Первый сквозной сценарий на канале: новый комментарий поступает в ядро, а спорный результат появляется у модератора в боте. На этапе наблюдения собирать решения без автоудаления.</template>
     </section>
 
     <section class="slide" id="product" aria-labelledby="product-title">
-      <p class="eyebrow">11 / После MVP · направление развития</p>
+      <p class="eyebrow">07 / Направление развития</p>
       <h2 id="product-title" tabindex="-1">От ядра к полноценному продукту</h2>
-      <div class="grid">
-        <article class="card"><p class="marker">ИНТЕРФЕЙС</p><h3>Рабочее место модератора</h3><p>Бот и позже веб-панель: очередь спорного, настройки правил для сообщества, история решений и обратная связь.</p></article>
-        <article class="card"><p class="marker">АУДИТ И ПОТОК</p><h3>Проверять новое и историю</h3><p>Отчёт по выгрузке от владельца, регулярный мониторинг и работа с новыми комментариями. Автодействия — только по выбору владельца после проверок.</p></article>
-        <article class="card"><p class="marker">НАДЁЖНОСТЬ</p><h3>Эксплуатация на реальной нагрузке</h3><p>Разделение клиентов и прав, контроль задержки и расходов, мониторинг отказов, понятные сроки хранения и удаления данных.</p></article>
-        <article class="card"><p class="marker">МАСШТАБИРОВАНИЕ</p><h3>Подключать новые площадки</h3><p>Адаптеры к общему API. Отдельная проверка качества новых языков и типов контента перед включением.</p></article>
+      <div class="grid roadmap">
+        <article class="card"><h3>Архитектура</h3><p>Проверить, как новые классы меняют схему обработки.</p></article>
+        <article class="card"><h3>Модели</h3><p>Сравнить качество, задержку и стоимость.</p></article>
+        <article class="card"><h3>Классы</h3><p>Уточнить критерии и подтвердить качество на разметке.</p></article>
+        <article class="card"><h3>Интерфейсы</h3><p>Дать модератору возможность проверять спорные сообщения и настраивать правила.</p></article>
+        <article class="card"><h3>Проверка нагрузки</h3><p>Измерить пропускную способность, задержку и работу очереди на пиках.</p></article>
       </div>
-      <p class="slide-footer">Это план продукта, не обещанные сроки и не описание функций текущего прототипа.</p>
-      <template class="note">Объясни, кто будет пользоваться полным продуктом: администратор подключает канал, настраивает политику, проверяет спорные сообщения, затем при желании запускает аудит истории. Площадка и интерфейс модератора могут развиваться независимо от ядра.</template>
+      <template class="note">Для выбора модели сравниваем качество на общей выборке и время ответа. Для проверки нагрузки измеряем пропускную способность и задержку от приёма комментария до готового вердикта, включая ожидание в очереди.</template>
     </section>
 
     <section class="slide intro" id="finish" aria-labelledby="finish-title">
-      <p class="eyebrow">12 / Итог защиты</p>
+      <p class="eyebrow">08 / Итог защиты</p>
       <h2 id="finish-title" tabindex="-1">Ядро готово к следующей проверке</h2>
       <div class="grid three">
         <article class="card"><h3>Сделано</h3><p>API, сигналы, профили и инфраструктура прототипа.</p></article>
         <article class="card"><h3>Измерено</h3><p>Первое сравнение с ручной оценкой и список слабых мест.</p></article>
-        <article class="card"><h3>Дальше</h3><p>Проверить в Telegram без автоудаления; затем расширять до продукта модерации.</p></article>
+        <article class="card"><h3>Дальше</h3><p>Интерфейс в Telegram, подключение к каналу и проверка расширенного набора классов.</p></article>
       </div>
       <p class="lead">Вопросы?</p>
       <nav class="sources small" aria-label="Материалы к защите">
@@ -321,13 +255,12 @@ th:first-child, td:first-child { padding-left: 0 }
         <a href="pilot-results.md">Итоги пилота</a>
         <a href="mvp-prototype.md">План MVP</a>
         <a href="moderation-assistant.md">Концепция продукта</a>
-        <a href="pattern-guardканбан%20-%20Backlog.tsv">Экспорт канбана</a>
       </nav>
-      <template class="note">Если времени мало: в основной рассказ возьми начало, устройство сервиса, команду, общий статус, пилот и план. Персональные задачи можно открыть через оглавление на вопросах. Заверши ближайшим проверяемым результатом — сквозной сценарий на тестовом канале в режиме наблюдения.</template>
+      <template class="note">Заверши ближайшим проверяемым результатом — сквозной сценарий на тестовом канале в режиме наблюдения.</template>
     </section>
   </main>
   <footer class="controls" id="controls" hidden>
-    <div><progress id="progress" value="1" max="13" aria-label="Прогресс презентации"></progress><span class="counter" id="counter">01 / 13</span><span class="sr-only" id="announcement" aria-live="polite"></span></div>
+    <div><progress id="progress" value="1" max="9" aria-label="Прогресс презентации"></progress><span class="counter" id="counter">01 / 9</span><span class="sr-only" id="announcement" aria-live="polite"></span></div>
     <div><button type="button" id="back">← Назад</button><button type="button" id="forward">Далее →</button></div>
   </footer>
 </div>
