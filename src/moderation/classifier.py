@@ -5,10 +5,10 @@ from cache.keys import signals_cache_key
 from cache.memo import SignalMemo
 from contracts.models import MessageWithContext, Signals, Verdict
 from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure
-from llm.prompts import PROMPT_VERSION
 from llm.usage import CallMetrics, combine_metrics, estimate_cost
 from moderation.attention import decide
 from moderation.profile import ProfileStore
+from utils.prompt_injection import looks_like_prompt_injection
 
 
 # Inherit Uvicorn’s configured INFO handler when running the HTTP service.
@@ -49,8 +49,12 @@ async def classify_message(
         else:
             signals = await fetch()
         metrics = combine_metrics(calls)
+        possible_prompt_injection = settings.prompt_injection_guard and any(
+            looks_like_prompt_injection(entry.text) for entry in (message, *message.context)
+        )
         decision = decide(
             signals, message.text, profile, context_expected=message.context_expected, registry=gateway.registry,
+            possible_prompt_injection=possible_prompt_injection,
         )
         return Verdict(
             signals=signals,
@@ -62,7 +66,7 @@ async def classify_message(
             profile_digest=profile.digest,
             provider=settings.provider,
             model=settings.model,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=gateway.prompts.version,
             registry_version=gateway.registry.version,
             registry_digest=gateway.registry.digest,
             usage=metrics.usage,

@@ -27,6 +27,10 @@ VERDICT_SCHEMA_VERSION = "3"
 SignalName = Literal[*REGISTRY.codes]
 JobStatus = Literal["queued", "running", "completed", "needs_review", "failed"]
 Target = Literal["product_or_situation", "idea_or_decision", "person", "group", "other", "unclear"]
+VerdictReason = Literal[
+    "no_violation_signal", "moderation_signal", "missing_context", "stop_word", "context_unavailable",
+    "possible_prompt_injection",
+]
 
 
 class Contract(BaseModel):
@@ -135,10 +139,7 @@ class Usage(Contract):
 class Verdict(Contract):
     signals: Signals
     recommendation: Literal["allow", "review"]
-    reason: Literal[
-        "no_violation_signal", "moderation_signal", "missing_context",
-        "stop_word", "context_unavailable",
-    ]
+    reason: VerdictReason
     matched_signals: list[SignalName] = Field(default_factory=list, max_length=len(REGISTRY.classes))
     matched_stop_words: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(
         default_factory=list, max_length=500,

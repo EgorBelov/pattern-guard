@@ -1,29 +1,25 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from contracts.models import Signals
+from contracts.models import Signals, VerdictReason
 from registry import Registry, get_registry
 
 from .profile import LoadedProfile, find_stop_words
 
 Recommendation = Literal["allow", "review"]
-Reason = Literal[
-    "no_violation_signal", "moderation_signal", "missing_context",
-    "stop_word", "context_unavailable",
-]
 
 
 @dataclass(frozen=True)
 class Decision:
     recommendation: Recommendation
-    reason: Reason
+    reason: VerdictReason
     matched_signals: list[str]
     matched_stop_words: list[str]
 
 
 def decide(
     signals: Signals, text: str, profile: LoadedProfile, *, context_expected: bool = True,
-    registry: Registry | None = None,
+    registry: Registry | None = None, possible_prompt_injection: bool = False,
 ) -> Decision:
     attention = profile.profile.attention
     matched = []
@@ -38,6 +34,8 @@ def decide(
         find_stop_words(text, profile.profile.stop_words) if attention.stop_words else []
     )
 
+    if possible_prompt_injection:
+        return Decision("review", "possible_prompt_injection", matched, stop_words)
     if signals.needs_context and context_expected:
         return Decision("review", "missing_context", matched, stop_words)
     if stop_words:

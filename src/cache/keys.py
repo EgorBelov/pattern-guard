@@ -3,7 +3,6 @@ import json
 
 from contracts.models import VERDICT_SCHEMA_VERSION, MessageWithContext
 from llm.gateway import Gateway
-from llm.prompts import PROMPT_VERSION
 from utils.masking import MASKING_VERSION
 
 
@@ -16,7 +15,7 @@ def signals_cache_key(message: MessageWithContext, gateway: Gateway) -> str:
         "has_context": has_context,
         "provider": settings.provider,
         "model": settings.model,
-        "prompt_version": PROMPT_VERSION,
+        "prompt_version": gateway.prompts.version,
         "prompt_digest": hashlib.sha256(gateway.prompts.for_request(has_context, True).encode()).hexdigest(),
         "registry_digest": gateway.registry.digest,
         "schema_version": VERDICT_SCHEMA_VERSION,

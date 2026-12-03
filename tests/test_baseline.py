@@ -43,6 +43,7 @@ class BaselineTests(unittest.TestCase):
         self.assertIn("200", stats["responses"])
         self.assertIn("cached_prompt_tokens", schemas.pop("Usage")["properties"])
         verdict = schemas["Verdict"]
+        verdict["properties"]["reason"]["enum"].remove("possible_prompt_injection")
         for name in (
             "registry_version", "registry_digest", "usage", "latency_ms", "model_calls", "estimated_cost_usd", "cache_hit",
         ):

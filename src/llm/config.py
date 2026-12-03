@@ -61,6 +61,7 @@ class LLMSettings:
     structured_output: StructuredOutput = "json_object"
     max_tokens: int | None = None
     max_concurrency: int = 4
+    prompt_injection_guard: bool = False
 
     @classmethod
     def from_env(cls):
@@ -92,6 +93,9 @@ class LLMSettings:
             raise ValueError("LLM_STRUCTURED_OUTPUT must be json_object or json_schema")
         if structured == "json_schema" and (provider != "groq" or model not in GROQ_STRICT_MODELS):
             raise ValueError("LLM_STRUCTURED_OUTPUT=json_schema requires Groq GPT-OSS 20B or 120B")
+        guard = os.environ.get("PGUARD_PROMPT_INJECTION_GUARD", "").strip().lower() or "off"
+        if guard not in ("on", "off"):
+            raise ValueError("PGUARD_PROMPT_INJECTION_GUARD must be on or off")
         return cls(
             provider, base_url, model, key, timeout,
             reasoning_effort=reasoning_effort, temperature=temperature, top_p=top_p,
@@ -100,4 +104,5 @@ class LLMSettings:
             price_cached_input=optional_price("LLM_PRICE_CACHED_INPUT_PER_1M"),
             structured_output=structured, max_tokens=env_int("LLM_MAX_TOKENS", None, 1),
             max_concurrency=env_int("LLM_MAX_CONCURRENCY", worker_concurrency(), 1),
+            prompt_injection_guard=guard == "on",
         )

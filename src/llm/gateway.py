@@ -110,7 +110,7 @@ class Gateway:
         self.stats = Stats()
         self.semaphore = asyncio.Semaphore(settings.max_concurrency)
         self.cooldown_until = 0.0
-        self.prompts = load_prompts(self.registry)
+        self.prompts = load_prompts(self.registry, prompt_injection_guard=settings.prompt_injection_guard)
         self.response_format = response_format(settings)
 
     def cooldown_remaining(self) -> float:

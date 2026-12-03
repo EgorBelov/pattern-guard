@@ -75,8 +75,10 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
                                  ("reasoning_effort", "high"), ("temperature", 0.5), ("top_p", 0.5)):
                 with self.subTest(field=field), patch.object(gateway, "settings", replace(SETTINGS, **{field: value})):
                     self.assertNotEqual(key, signals_cache_key(item, gateway))
-            with patch("cache.keys.PROMPT_VERSION", "other"):
+            with patch.object(gateway, "prompts", replace(gateway.prompts, version="other")):
                 self.assertNotEqual(key, signals_cache_key(item, gateway))
+            guarded = Gateway(replace(SETTINGS, prompt_injection_guard=True), client)
+            self.assertNotEqual(key, signals_cache_key(item, guarded))
             with patch("cache.keys.MASKING_VERSION", 0):
                 self.assertNotEqual(key, signals_cache_key(item, gateway))
             with patch.object(gateway, "registry", replace(gateway.registry, digest="other")):

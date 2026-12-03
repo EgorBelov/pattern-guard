@@ -5,6 +5,7 @@ from registry import Registry, get_registry
 
 
 PROMPT_VERSION = "2"
+GUARDED_PROMPT_VERSION = "3"
 
 
 @dataclass(frozen=True)
@@ -12,6 +13,7 @@ class Prompts:
     with_context: str
     without_context: str
     retry: str
+    version: str = PROMPT_VERSION
 
     def system(self, has_context: bool) -> str:
         return self.with_context if has_context else self.without_context
@@ -57,15 +59,21 @@ def render_system(template: str, registry: Registry) -> str:
     return template
 
 
-def load_prompts(registry: Registry | None = None) -> Prompts:
+def load_prompts(registry: Registry | None = None, *, prompt_injection_guard: bool = False) -> Prompts:
     folder = Path(__file__).with_name(f"v{PROMPT_VERSION}")
 
     def read(name: str) -> str:
         return (folder / name).read_text(encoding="utf-8").rstrip("\n")
 
     base = render_system(read("system.md"), registry if registry is not None else get_registry())
+    version = PROMPT_VERSION
+    if prompt_injection_guard:
+        version = GUARDED_PROMPT_VERSION
+        guard = folder.with_name(f"v{version}") / "injection-guard.md"
+        base = f"{base}\n\n{guard.read_text(encoding='utf-8').rstrip()}"
     return Prompts(
         with_context=f"{base}\n\n{read('with-context.md')}",
         without_context=f"{base}\n\n{read('without-context.md')}",
         retry=read("format-retry.md"),
+        version=version,
     )
