@@ -1,6 +1,10 @@
 import os
+import runpy
+import sys
 import unittest
 from contextlib import asynccontextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -8,6 +12,7 @@ import httpx
 from psycopg import OperationalError
 
 from contracts.models import ClassifyRequest
+from llm.config import LLMSettings
 from llm.gateway import InvalidModelOutput, ProviderFailure
 from main import app, create_app, lifespan
 
@@ -31,6 +36,31 @@ async def api_client(database_url: str | None = None):
 
 
 class ClassifyTests(unittest.IsolatedAsyncioTestCase):
+    def test_direct_launch_loads_dotenv_before_configuring_the_app(self):
+        source = Path(__file__).resolve().parents[1] / "main.py"
+        with TemporaryDirectory() as directory:
+            script = Path(directory) / source.name
+            script.write_bytes(source.read_bytes())
+            script.with_name(".env").write_text(
+                "LLM_PROVIDER=deepseek\nLLM_API_KEY=test-provider-key\nPGUARD_API_KEY=test-local-key\n",
+                encoding="utf-8",
+            )
+            for overrides, provider, requires_key in (
+                ({}, "deepseek", True),
+                ({"LLM_PROVIDER": "mock", "PGUARD_API_KEY": ""}, "mock", False),
+            ):
+                with (
+                    self.subTest(provider=provider),
+                    patch.dict(os.environ, overrides, clear=True),
+                    patch.object(sys, "path", sys.path.copy()),
+                    patch("uvicorn.run") as run,
+                ):
+                    runpy.run_path(str(script), run_name="__main__")
+                    run.assert_called_once()
+                    application = run.call_args.args[0]
+                    self.assertEqual(LLMSettings.from_env().provider, provider)
+                    self.assertEqual(application.state.require_api_key, requires_key)
+
     async def test_local_classification_without_api_key(self):
         application = create_app(require_api_key=False)
         transport = httpx.ASGITransport(app=application)

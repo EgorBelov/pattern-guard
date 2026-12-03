@@ -5,7 +5,8 @@ from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+    project_dir = Path(__file__).resolve().parent
+    sys.path.insert(0, str(project_dir / "src"))
 
 import httpx
 from fastapi import FastAPI, Request
@@ -91,7 +92,9 @@ def create_app(*, require_api_key: bool = True) -> FastAPI:
 
 if __name__ == "__main__":
     import uvicorn
+    from dotenv import load_dotenv
 
+    load_dotenv(project_dir / ".env", override=False)
     app = create_app(require_api_key=bool(os.environ.get("PGUARD_API_KEY")))
     uvicorn.run(app, host="127.0.0.1")
 else:
