@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from psycopg import OperationalError
 
-from api.routers import router
+from api.routers import create_router
 from cache.memo import SignalMemo
 from cache.store import CacheSettings
 from llm.config import LLMSettings
@@ -50,11 +50,12 @@ async def optional_storage(configured: bool):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    api_key = os.environ.get("PGUARD_API_KEY", "")
-    if not api_key:
-        raise RuntimeError("PGUARD_API_KEY is required")
+    if app.state.require_api_key:
+        api_key = os.environ.get("PGUARD_API_KEY", "")
+        if not api_key:
+            raise RuntimeError("PGUARD_API_KEY is required")
+        app.state.api_key = api_key.encode()
 
-    app.state.api_key = api_key.encode()
     app.state.tenant_id = os.environ.get("PGUARD_TENANT_ID", "local")
     app.state.integration_id = os.environ.get("PGUARD_INTEGRATION_ID", "api")
     app.state.profiles = ProfileStore.from_env()
@@ -74,20 +75,24 @@ async def lifespan(app: FastAPI):
                     yield
 
 
-app = FastAPI(
-    title="Pattern Guard", version="0.1.0", lifespan=lifespan, docs_url="/docs", redoc_url=None,
-)
-
-
-@app.exception_handler(OperationalError)
 async def database_unavailable(_request: Request, _error: OperationalError) -> JSONResponse:
     return JSONResponse({"detail": "Database unavailable"}, status_code=503)
 
 
-app.include_router(router)
+def create_app(*, require_api_key: bool = True) -> FastAPI:
+    application = FastAPI(
+        title="Pattern Guard", version="0.1.0", lifespan=lifespan, docs_url="/docs", redoc_url=None,
+        exception_handlers={OperationalError: database_unavailable},
+    )
+    application.state.require_api_key = require_api_key
+    application.include_router(create_router(require_api_key=require_api_key))
+    return application
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app)
+    app = create_app(require_api_key=bool(os.environ.get("PGUARD_API_KEY")))
+    uvicorn.run(app, host="127.0.0.1")
+else:
+    app = create_app()

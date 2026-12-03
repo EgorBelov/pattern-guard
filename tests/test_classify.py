@@ -9,7 +9,7 @@ from psycopg import OperationalError
 
 from contracts.models import ClassifyRequest
 from llm.gateway import InvalidModelOutput, ProviderFailure
-from main import app, lifespan
+from main import app, create_app, lifespan
 
 
 AUTHORIZATION = {"Authorization": "Bearer classify-test-key"}
@@ -31,6 +31,25 @@ async def api_client(database_url: str | None = None):
 
 
 class ClassifyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_local_classification_without_api_key(self):
+        application = create_app(require_api_key=False)
+        transport = httpx.ASGITransport(app=application)
+        with patch.dict(os.environ, {"LLM_PROVIDER": "mock"}, clear=True):
+            async with (
+                lifespan(application),
+                httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+            ):
+                result = await client.post("/v1/classify", json={"text": "Спасибо!"})
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(result.json()["provider"], "mock")
+                scheme = (await client.get("/openapi.json")).json()
+                self.assertNotIn("security", scheme["paths"]["/v1/classify"]["post"])
+
+    async def test_imported_app_requires_api_key(self):
+        with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(RuntimeError, "PGUARD_API_KEY is required"):
+            async with lifespan(app):
+                self.fail("Startup succeeded without an API key")
+
     async def test_direct_classification_without_storage(self):
         payload = {"text": "Спасибо!"}
         async with api_client() as client:
