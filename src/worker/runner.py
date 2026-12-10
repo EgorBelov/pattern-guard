@@ -100,8 +100,8 @@ async def _consume(
     storage: Storage, gateway: Gateway, profiles: ProfileStore, stopping: asyncio.Event,
     memo: SignalMemo | None,
 ) -> None:
-    # Both attempts, including semaphore waits, fit inside the lease.
-    lease_seconds = 2 * gateway.settings.timeout + 10
+    # The first pass, its format retry and optional refinement fit inside the lease.
+    lease_seconds = gateway.settings.max_calls_per_message * gateway.settings.timeout + 10
     while not stopping.is_set():
         cooldown = gateway.cooldown_remaining()
         if cooldown > 0:

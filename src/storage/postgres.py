@@ -6,7 +6,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from contracts.models import (
-    LEGACY_VERDICT_SCHEMA_VERSIONS, JobResult, MessageEvent, MessageVersion, StoredSignals, Verdict,
+    LEGACY_VERDICT_SCHEMA_VERSIONS, JobResult, LocalVerdict, MessageEvent, MessageVersion, StoredSignals, Verdict,
 )
 from settings import env_int
 
@@ -188,7 +188,7 @@ class Storage:
 
     async def finish(
         self, job_id: UUID, attempt: int, status: str, *,
-        verdict: Verdict | None = None, error: str | None = None, retry_delay: float = 0,
+        verdict: Verdict | LocalVerdict | None = None, error: str | None = None, retry_delay: float = 0,
     ) -> bool:
         data = Jsonb(verdict.model_dump(mode="json")) if verdict is not None else None
         async with self.pool.connection() as conn:

@@ -20,6 +20,7 @@ class Decision:
 def decide(
     signals: Signals, text: str, profile: LoadedProfile, *, context_expected: bool = True,
     registry: Registry | None = None, possible_prompt_injection: bool = False,
+    unresolved_refinement: bool = False,
 ) -> Decision:
     attention = profile.profile.attention
     matched = []
@@ -36,6 +37,8 @@ def decide(
 
     if possible_prompt_injection:
         return Decision("review", "possible_prompt_injection", matched, stop_words)
+    if unresolved_refinement:
+        return Decision("review", "unresolved_refinement", matched, stop_words)
     if signals.needs_context and context_expected:
         return Decision("review", "missing_context", matched, stop_words)
     if stop_words:

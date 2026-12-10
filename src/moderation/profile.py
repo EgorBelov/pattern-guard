@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Mapping
 
-from pydantic import AfterValidator, Field, create_model, model_validator
+from pydantic import AfterValidator, ConfigDict, Field, create_model, model_validator
 
-from contracts.models import Contract, nonblank
+from contracts.models import Contract, ExternalId, MessageText, nonblank
 from registry import Registry, get_registry
+from utils.domains import canonical_domain
 
 
 class UnknownProfile(Exception):
@@ -53,9 +54,42 @@ def build_attention_model(registry: Registry) -> type[Contract]:
 
 Attention = build_attention_model(get_registry())
 
+
+def normalize_template(value: str) -> str:
+    return nonblank(normalize(value))
+
+
+class BlockedDomain(Contract):
+    domain: Annotated[str, Field(min_length=1, max_length=254), AfterValidator(canonical_domain)]
+    include_subdomains: Annotated[bool, Field(strict=True)] = False
+
+
+class SpamTemplate(Contract):
+    id: ExternalId
+    text: Annotated[MessageText, AfterValidator(normalize_template)]
+
+
+class LevelZeroRules(Contract):
+    enabled: Annotated[bool, Field(strict=True)] = False
+    blocked_domains: list[BlockedDomain] = Field(default_factory=list, max_length=500)
+    spam_templates: list[SpamTemplate] = Field(default_factory=list, max_length=500)
+
+    @model_validator(mode="after")
+    def unique_rules(self):
+        if len({rule.domain for rule in self.blocked_domains}) != len(self.blocked_domains):
+            raise ValueError("duplicate blocked domain")
+        if len({rule.id for rule in self.spam_templates}) != len(self.spam_templates):
+            raise ValueError("duplicate spam template ID")
+        if len({rule.text for rule in self.spam_templates}) != len(self.spam_templates):
+            raise ValueError("duplicate normalized spam template")
+        return self
+
+
 class Profile(Contract):
+    model_config = ConfigDict(hide_input_in_errors=True)
     attention: Attention = Field(default_factory=Attention)
     stop_words: list[StopWord] = Field(default_factory=list, max_length=500)
+    level_zero: LevelZeroRules | None = None
 
     @model_validator(mode="after")
     def unique_stop_words(self):
@@ -89,7 +123,7 @@ def match_stop_word(text: str, word: str) -> bool:
 
 def digest(profile: Profile) -> str:
     document = json.dumps(
-        profile.model_dump(mode="json"), ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        profile.model_dump(mode="json", exclude_none=True), ensure_ascii=False, sort_keys=True, separators=(",", ":"),
     )
     return hashlib.sha256(document.encode("utf-8")).hexdigest()[:12]
 

@@ -2,20 +2,23 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from functools import lru_cache
 
 import httpx
 from pydantic import ValidationError
 
-from contracts.models import ContextMessage, MessageWithContext, Signals, Usage
+from contracts.models import (
+    ContextMessage, MessageWithContext, RoutingSignals, Signals, SignalsBase, Usage, build_signals_model,
+)
 from observability.stats import Stats
 from registry import Registry, get_registry
 from utils.masking import mask_texts
 
 from .config import LLMSettings
-from .prompts import load_prompts
+from .prompts import Prompts, load_prompts, with_routing
 from .usage import CallMetrics, read_usage
 
 
@@ -24,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ModelResult:
-    signals: Signals
+    signals: SignalsBase
     usage: Usage | None = None
     latency_ms: int | None = None
 
@@ -72,10 +75,12 @@ def completion_content(payload: object) -> str:
     return content
 
 
-def parse_signals(payload: object, message: ContextMessage) -> Signals:
+def parse_signals(
+    payload: object, message: ContextMessage, signal_model: type[SignalsBase] = Signals,
+) -> SignalsBase:
     content = completion_content(payload)
     try:
-        return Signals.model_validate_json(content, context={"message": message})
+        return signal_model.model_validate_json(content, context={"message": message})
     except ValidationError as exc:
         first = exc.errors(include_url=False, include_context=False, include_input=False)[0]["type"]
         reason = {
@@ -84,14 +89,27 @@ def parse_signals(payload: object, message: ContextMessage) -> Signals:
         raise InvalidModelOutput(reason) from None
 
 
-def response_format(settings: LLMSettings) -> dict:
+def response_format(settings: LLMSettings, signal_model: type[SignalsBase] = Signals) -> dict:
     if settings.structured_output == "json_object":
         return {"type": "json_object"}
     # The contract already requires every property and forbids extras on both objects.
     return {
         "type": "json_schema",
-        "json_schema": {"name": "signals", "strict": True, "schema": Signals.model_json_schema()},
+        "json_schema": {"name": "signals", "strict": True, "schema": signal_model.model_json_schema()},
     }
+
+
+@lru_cache(maxsize=32)
+def refinement_contract(
+    registry: Registry, codes: tuple[str, ...], guarded: bool,
+) -> tuple[Prompts, type[SignalsBase]]:
+    selected = set(codes)
+    sections = [(item, fragment) for item, fragment in zip(registry.classes, registry.fragments, strict=True)
+                if item.code in selected]
+    classes, fragments = zip(*sections)
+    subset = replace(registry, classes=classes, fragments=fragments)
+    base = load_prompts(subset, prompt_injection_guard=guarded)
+    return with_routing(base, guarded=guarded, refinement=True), build_signals_model(subset, track_uncertainty=True)
 
 
 def warn_provider_data(settings: LLMSettings) -> None:
@@ -111,7 +129,11 @@ class Gateway:
         self.semaphore = asyncio.Semaphore(settings.max_concurrency)
         self.cooldown_until = 0.0
         self.prompts = load_prompts(self.registry, prompt_injection_guard=settings.prompt_injection_guard)
-        self.response_format = response_format(settings)
+        self.refinement_enabled = settings.refinement_enabled and settings.provider != "mock"
+        self.signal_model = RoutingSignals if self.refinement_enabled else Signals
+        if self.refinement_enabled:
+            self.prompts = with_routing(self.prompts, guarded=settings.prompt_injection_guard)
+        self.response_format = response_format(settings, self.signal_model)
 
     def cooldown_remaining(self) -> float:
         return max(0.0, self.cooldown_until - time.monotonic())
@@ -124,8 +146,27 @@ class Gateway:
                 target=None, evidence=[], needs_context=False,
             ))
 
-        has_context = bool(message.context)
-        system = self.prompts.for_request(has_context, retry_format)
+        system = self.prompts.for_request(bool(message.context), retry_format)
+        return await self._classify(message, system=system, model=settings.model,
+                                    signal_model=self.signal_model, format_spec=self.response_format,
+                                    retry_format=retry_format)
+
+    async def refine(self, message: MessageWithContext, classes: tuple[str, ...]) -> ModelResult:
+        settings = self.settings
+        prompts, signal_model = refinement_contract(self.registry, classes, settings.prompt_injection_guard)
+        return await self._classify(message, system=prompts.for_request(bool(message.context)),
+                                    model=self.refinement_model, signal_model=signal_model,
+                                    format_spec=response_format(settings, signal_model))
+
+    @property
+    def refinement_model(self) -> str:
+        return self.settings.refinement_model or self.settings.model
+
+    async def _classify(
+        self, message: MessageWithContext, *, system: str, model: str, signal_model: type[SignalsBase],
+        format_spec: dict, retry_format: bool = False,
+    ) -> ModelResult:
+        settings = self.settings
         try:
             masked, *masked_context = mask_texts([message.text, *(entry.text for entry in message.context)])
         except Exception:
@@ -134,24 +175,24 @@ class Gateway:
         # This generated view may grow slightly beyond the public input limit.
         local_message = ContextMessage.model_construct(message_id="message", text=masked.text)
         data = {"message": local_message.model_dump(mode="json")}
-        if has_context:
+        if message.context:
             data["context"] = [
                 {"message_id": f"context-{index}", "text": entry.text}
                 for index, entry in enumerate(masked_context, start=1)
             ]
         body = {
-            "model": settings.model,
+            "model": model,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
             ],
-            "response_format": self.response_format,
+            "response_format": format_spec,
         }
         if settings.reasoning_effort is not None:
             body["reasoning_effort"] = settings.reasoning_effort
         elif settings.provider == "deepseek":
             body["thinking"] = {"type": "disabled"}
-        elif settings.model.startswith("openai/gpt-oss-"):
+        elif model.startswith("openai/gpt-oss-"):
             body["reasoning_effort"] = "low"
         if settings.temperature is not None:
             body["temperature"] = settings.temperature
@@ -163,7 +204,7 @@ class Gateway:
 
         payload, metrics = await self._complete(body, retry_format=retry_format)
         try:
-            signals = parse_signals(payload, local_message)
+            signals = parse_signals(payload, local_message, signal_model)
             for entry in signals.evidence:
                 quote = masked.original_quote(entry.quote, message.text, max_length=300)
                 if quote is None:
@@ -173,7 +214,7 @@ class Gateway:
         except InvalidModelOutput as exc:
             self.stats.invalid_output[exc.reason] += 1
             logger.warning("invalid_model_output reason=%s provider=%s model=%s attempt=%d",
-                           exc.reason, settings.provider, settings.model, 2 if retry_format else 1)
+                           exc.reason, settings.provider, model, 2 if retry_format else 1)
             exc.metrics = metrics
             raise
         return ModelResult(signals, metrics.usage, metrics.latency_ms)

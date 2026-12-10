@@ -26,7 +26,7 @@ def read_usage(payload: object, provider: str) -> Usage | None:
 
 
 def combine_metrics(calls: list[CallMetrics]) -> CallMetrics:
-    # A missing value on either attempt makes the total unknowable.
+    # A missing value on any attempt makes the total unknowable.
     def total(values: list[int | None]) -> int | None:
         return sum(values) if values and all(value is not None for value in values) else None
 

@@ -3,11 +3,14 @@ import unittest
 from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
+import httpx
+
 from review_xlsx import write_review
-from run_review import Case, SOURCES, select_cases
+from run_review import Case, SOURCES, collect, select_cases
 
 
 class ReviewTests(unittest.TestCase):
@@ -43,7 +46,9 @@ class ReviewTests(unittest.TestCase):
                  Case("CASE-002", "toxic_comments", 2, "https://example.test"),
                  Case("CASE-003", "sensitive_topics", 3, "{=1+2}")]
         results = {"CASE-001": {"state": "ok", "http": 200, "verdict": {"signals": {"profanity": 0, "politics": 2}}},
-                   "CASE-002": {"state": "invalid_model_output", "http": 502}}
+                   "CASE-002": {"state": "invalid_model_output", "http": 502},
+                   "CASE-003": {"state": "local_rule", "http": 200,
+                                "verdict": {"signals": None, "reason": "local_rule", "recommendation": "review"}}}
         with TemporaryDirectory() as folder:
             path = Path(folder) / "review.xlsx"
             write_review(path, cases, results, seed=42, provider="deepseek", source_hashes={})
@@ -70,9 +75,27 @@ class ReviewTests(unittest.TestCase):
                                  if texts[int(cell.find("x:v", ns).text)] == "Система · politics")
                 self.assertEqual(compare.find(f".//x:c[@r='{model_col}2']/x:v", ns).text, "2")
                 self.assertIsNone(compare.find(f".//x:c[@r='{model_col}3']/x:v", ns))
+                self.assertIsNone(compare.find(f".//x:c[@r='{model_col}4']/x:v", ns))
                 topic_rule = next(rule for rule in human.findall(".//x:dataValidation", ns)
                                   if rule.find("x:formula2", ns) is not None
                                   and rule.find("x:formula2", ns).text == "2")
                 self.assertEqual(topic_rule.find("x:formula1", ns).text, "0")
             with self.assertRaises(FileExistsError):
                 write_review(path, cases, results, seed=42, provider="deepseek", source_hashes={})
+
+
+class CollectTests(unittest.IsolatedAsyncioTestCase):
+    async def test_collect_keeps_local_review_distinct_from_provider_error(self):
+        case = Case("CASE-001", "spam_classification", 1, "Тестовая реплика")
+        verdict = {"signals": None, "recommendation": "review", "reason": "local_rule", "model_calls": 0}
+
+        def handler(request):
+            if request.url.path == "/v1/stats":
+                return httpx.Response(200, json={})
+            self.assertEqual(request.url.path, "/v1/classify")
+            return httpx.Response(200, json=verdict)
+
+        client = httpx.AsyncClient(base_url="http://127.0.0.1:8000", transport=httpx.MockTransport(handler))
+        with patch("run_review.httpx.AsyncClient", return_value=client):
+            results = await collect([case], "http://127.0.0.1:8000", "test-key", "deepseek", 1)
+        self.assertEqual(results, {case.key: {"http": 200, "state": "local_rule", "verdict": verdict}})

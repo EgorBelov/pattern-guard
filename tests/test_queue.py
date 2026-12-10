@@ -11,6 +11,7 @@ import httpx
 from psycopg.types.json import Jsonb
 
 from llm.prompts import PROMPT_VERSION
+from moderation.profile import Profile, ProfileStore
 from main import app, lifespan
 
 
@@ -53,6 +54,35 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                         break
                     await asyncio.sleep(0.1)
             self.assertEqual(job["verdict"]["provider"], "mock")
+
+    async def test_level_zero_verdict_round_trip_with_deduplication(self):
+        profile = Profile.model_validate({"stop_words": ["промокод*"], "level_zero": {"enabled": True}})
+        profiles = ProfileStore({"local": profile})
+        event = {"message_id": "m1", "version": 1, "text": "Наш промокод", "profile_id": "local"}
+        with patch("main.ProfileStore.from_env", return_value=profiles):
+            async with queue_client() as client:
+                accepted = await client.post("/v1/messages", headers=AUTHORIZATION, json={**event, "event_id": "e1"})
+                self.assertEqual(accepted.status_code, 202)
+                path = accepted.headers["Location"]
+                async with asyncio.timeout(5):
+                    while True:
+                        result = await client.get(path, headers=AUTHORIZATION)
+                        self.assertEqual(result.status_code, 200)
+                        job = result.json()
+                        if job["status"] == "completed":
+                            break
+                        await asyncio.sleep(0.1)
+                verdict = job["verdict"]
+                self.assertEqual(verdict["reason"], "local_rule")
+                self.assertEqual(verdict["model_calls"], 0)
+                self.assertIsNone(verdict["signals"])
+                direct = await client.post("/v1/classify", headers=AUTHORIZATION, json={
+                    "message_id": event["message_id"], "text": event["text"], "profile_id": "local",
+                })
+                self.assertEqual(direct.json(), verdict)
+                duplicate = await client.post("/v1/messages", headers=AUTHORIZATION, json={**event, "event_id": "e1"})
+                self.assertEqual(duplicate.status_code, 202)
+                self.assertEqual(duplicate.json(), accepted.json())
 
     async def test_historical_verdict_and_redelivery_after_politics_is_added(self):
         event = {"message_id": "m1", "event_id": "original", "version": 1, "text": "Спасибо!"}

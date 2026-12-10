@@ -3,11 +3,16 @@ from uuid import UUID
 
 from cache.keys import signals_cache_key
 from cache.memo import SignalMemo
-from contracts.models import MessageWithContext, Signals, Verdict
+from contracts.models import (
+    CASCADE_VERDICT_SCHEMA_VERSION, VERDICT_SCHEMA_VERSION, LocalVerdict, MessageWithContext,
+    Signals, SignalsBase, Verdict,
+)
 from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure
 from llm.usage import CallMetrics, combine_metrics, estimate_cost
 from moderation.attention import decide
+from moderation.level_zero import match_local_rules
 from moderation.profile import ProfileStore
+from moderation.refinement import refine_signals, refinement_classes
 from utils.prompt_injection import looks_like_prompt_injection
 
 
@@ -18,18 +23,18 @@ logger = logging.getLogger("uvicorn.error.pattern_guard.classifier")
 async def classify_message(
     gateway: Gateway, message: MessageWithContext, profiles: ProfileStore, *,
     job_id: UUID | None = None, memo: SignalMemo | None = None,
-) -> Verdict:
+) -> Verdict | LocalVerdict:
     calls: list[CallMetrics] = []
     settings = gateway.settings
     cache_hit = None
 
-    async def fetch() -> Signals:
+    async def fetch() -> SignalsBase:
         try:
             return await call_model(retry_format=False)
         except InvalidModelOutput:
             return await call_model(retry_format=True)
 
-    async def call_model(*, retry_format: bool) -> Signals:
+    async def call_model(*, retry_format: bool) -> SignalsBase:
         try:
             result = await (gateway.classify(message, retry_format=True) if retry_format else gateway.classify(message))
         except (InvalidModelOutput, ProviderFailure) as exc:
@@ -40,21 +45,44 @@ async def classify_message(
 
     try:
         profile = profiles.resolve(message.profile_id)
+        metadata = dict(
+            profile_id=profile.id, profile_digest=profile.digest,
+            registry_version=gateway.registry.version, registry_digest=gateway.registry.digest,
+        )
+        matched_rules = match_local_rules(message.text, profile.profile)
+        if matched_rules:
+            gateway.stats.level_zero_reviews += 1
+            return LocalVerdict(matched_rules=matched_rules, **metadata)
+
         if memo is not None and memo.store is not None and settings.provider != "mock":
             cache_hit = False
             try:
-                signals, cache_hit = await memo.get_or_compute(signals_cache_key(message, gateway), message, fetch)
+                first, cache_hit = await memo.get_or_compute(
+                    signals_cache_key(message, gateway), message, fetch, signal_model=gateway.signal_model,
+                )
             finally:
                 gateway.stats.cache["hits" if cache_hit else "misses"] += 1
         else:
-            signals = await fetch()
-        metrics = combine_metrics(calls)
+            first = await fetch()
         possible_prompt_injection = settings.prompt_injection_guard and any(
             looks_like_prompt_injection(entry.text) for entry in (message, *message.context)
         )
+        classes = refinement_classes(gateway, message, first, possible_prompt_injection=possible_prompt_injection)
+        signals = (
+            Signals.model_validate(first.model_dump(exclude={"uncertain_signals"}))
+            if gateway.refinement_enabled else first
+        )
+        refinement = None
+        if classes:
+            signals, refinement, refinement_metrics = await refine_signals(gateway, message, signals, classes)
+            if refinement.model_calls:
+                calls.append(refinement_metrics)
+        metrics = combine_metrics(calls)
+        mixed_models = refinement and refinement.model_calls and refinement.model != settings.model
         decision = decide(
             signals, message.text, profile, context_expected=message.context_expected, registry=gateway.registry,
             possible_prompt_injection=possible_prompt_injection,
+            unresolved_refinement=bool(refinement and refinement.status != "resolved"),
         )
         return Verdict(
             signals=signals,
@@ -62,18 +90,17 @@ async def classify_message(
             reason=decision.reason,
             matched_signals=decision.matched_signals,
             matched_stop_words=decision.matched_stop_words,
-            profile_id=profile.id,
-            profile_digest=profile.digest,
             provider=settings.provider,
             model=settings.model,
+            schema_version=CASCADE_VERDICT_SCHEMA_VERSION if gateway.refinement_enabled else VERDICT_SCHEMA_VERSION,
             prompt_version=gateway.prompts.version,
-            registry_version=gateway.registry.version,
-            registry_digest=gateway.registry.digest,
             usage=metrics.usage,
             latency_ms=metrics.latency_ms,
             model_calls=len(calls),
-            estimated_cost_usd=estimate_cost(settings, metrics.usage),
+            estimated_cost_usd=None if mixed_models else estimate_cost(settings, metrics.usage),
             cache_hit=cache_hit,
+            refinement=refinement,
+            **metadata,
         )
     finally:
         metrics = combine_metrics(calls)

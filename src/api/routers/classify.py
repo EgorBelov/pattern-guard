@@ -2,7 +2,7 @@ from math import ceil
 
 from fastapi import APIRouter, HTTPException, Request
 
-from contracts.models import ClassifyRequest, Verdict
+from contracts.models import ClassifyRequest, LocalVerdict, Verdict
 from llm.gateway import InvalidModelOutput, ProviderFailure
 from moderation.classifier import classify_message
 from moderation.profile import UnknownProfile
@@ -12,7 +12,7 @@ router = APIRouter()
 
 
 @router.post("/classify")
-async def classify(message: ClassifyRequest, request: Request) -> Verdict:
+async def classify(message: ClassifyRequest, request: Request) -> Verdict | LocalVerdict:
     state = request.app.state
     try:
         return await classify_message(state.gateway, message, state.profiles, memo=state.signal_memo)

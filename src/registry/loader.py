@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 DEFAULT_REGISTRY_PATH = Path(__file__).with_name('classes.json')
 PROMPTS_ROOT = Path(__file__).resolve().parents[1] / 'llm' / 'prompts'
-RESERVED_CODES = {'target', 'evidence', 'needs_context', 'stop_words', 'verify_quotes'}
+RESERVED_CODES = {'target', 'evidence', 'needs_context', 'uncertain_signals', 'stop_words', 'verify_quotes'}
 
 
 class Rule(BaseModel):
@@ -82,12 +82,9 @@ def load_registry(path: Path) -> Registry:
             raise ValueError('only one active class can have has_target')
         fragments = []
         for item in active:
-            current = PROMPTS_ROOT / 'v4' / 'classes' / item.prompt_file
-            original = PROMPTS_ROOT / 'v2' / 'classes' / item.prompt_file
-            candidates = (path.parent / item.prompt_file, current, original)
-            fragment = next((p for p in candidates if p.is_file()), current).read_text(
-                encoding='utf-8',
-            ).rstrip('\n')
+            local = path.parent / item.prompt_file
+            bundled = PROMPTS_ROOT / 'classes' / item.prompt_file
+            fragment = (local if local.is_file() else bundled).read_text(encoding='utf-8').rstrip('\n')
             if not fragment:
                 raise ValueError(f'{item.code}: empty prompt fragment')
             fragments.append(fragment)

@@ -7,7 +7,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from contracts.models import MessageEvent
-from llm.prompts import render_system
+from llm.prompts import load_prompts, render_system
 from main import app
 from moderation.profile import Profile, ProfileStore
 from registry import get_registry
@@ -23,7 +23,7 @@ class BaselineTests(unittest.TestCase):
         profile = ProfileStore().resolve("default")
         self.assertFalse(profile.profile.attention.politics.enabled)
         self.assertEqual(profile.profile.attention.politics.from_level, 2)
-        self.assertNotEqual(profile.digest, DEFAULT_PROFILE_DIGEST)
+        self.assertEqual(profile.digest, "196a8d2cd7eb")
 
     def test_v2_prompts(self):
         registry = get_registry()
@@ -33,7 +33,7 @@ class BaselineTests(unittest.TestCase):
             if item.code in v2_codes
         ))
         original = replace(registry, classes=classes, fragments=fragments)
-        folder = FIXTURES.parents[1] / "src" / "llm" / "prompts" / "v2"
+        folder = FIXTURES.parents[1] / "src" / "llm" / "prompts" / "archive" / "v2"
 
         def read(name):
             return (folder / name).read_text(encoding="utf-8").rstrip("\n")
@@ -45,6 +45,26 @@ class BaselineTests(unittest.TestCase):
                 self.assertEqual(prompt.encode("utf-8"), (FIXTURES / f"prompt_{variant}.txt").read_bytes())
         retry = base + "\n\n" + read("without-context.md") + "\n" + read("format-retry.md")
         self.assertEqual(retry.encode("utf-8"), (FIXTURES / "prompt_retry.txt").read_bytes())
+
+    def test_active_v4_and_v5_render_like_archived_fragments(self):
+        root = FIXTURES.parents[1] / "src" / "llm" / "prompts" / "archive"
+        registry = get_registry()
+
+        def read(name):
+            return (root / name).read_text(encoding="utf-8").rstrip("\n")
+
+        fragments = tuple(read(f"{'v4' if item.code == 'politics' else 'v2'}/classes/{item.prompt_file}")
+                          for item in registry.classes)
+        archived = replace(registry, fragments=fragments)
+        system = render_system(read("v2/system.md"), archived)
+        retry = render_system(read("v4/format-retry.md"), archived)
+        for guarded, version in ((False, "4"), (True, "5")):
+            prompts = load_prompts(prompt_injection_guard=guarded)
+            self.assertEqual(prompts.version, version)
+            base = f"{system}\n\n{read('v5/injection-guard.md')}" if guarded else system
+            for has_context, variant in ((True, "with-context"), (False, "without-context")):
+                self.assertEqual(prompts.for_request(has_context, True),
+                                 f"{base}\n\n{read(f'v2/{variant}.md')}\n{retry}")
 
     def test_public_openapi_baseline(self):
         baseline = json.loads((FIXTURES / "openapi_before.json").read_text(encoding="utf-8"))
@@ -67,7 +87,21 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(schemas["Evidence"]["properties"]["signal"]["enum"].pop(), "politics")
         stored_verdict = schemas.pop("StoredVerdict")
         self.assertEqual(stored_verdict["properties"]["signals"]["$ref"], "#/components/schemas/StoredSignals")
+        local_verdict = schemas.pop("LocalVerdict")
+        self.assertEqual(local_verdict["properties"]["signals"]["type"], "null")
+        self.assertEqual(local_verdict["properties"]["schema_version"]["const"], "5")
+        self.assertEqual(local_verdict["properties"]["reason"]["const"], "local_rule")
+        self.assertIn("matched_rules", local_verdict["required"])
+        self.assertIn("kind", schemas.pop("LocalRuleMatch")["required"])
+        local_ref = {"$ref": "#/components/schemas/LocalVerdict"}
+        classify_schema = actual["paths"]["/v1/classify"]["post"]["responses"]["200"]["content"]["application/json"]
+        self.assertCountEqual(classify_schema["schema"]["anyOf"], [
+            {"$ref": "#/components/schemas/Verdict"}, local_ref,
+        ])
+        classify_schema["schema"] = {"$ref": "#/components/schemas/Verdict"}
         job_verdict = schemas["JobResult"]["properties"]["verdict"]
+        job_verdict["anyOf"].remove(local_ref)
+        self.assertEqual(job_verdict.pop("title"), "Verdict")
         self.assertIn({"$ref": "#/components/schemas/StoredVerdict"}, job_verdict["anyOf"])
         job_verdict["anyOf"][0]["$ref"] = "#/components/schemas/Verdict"
         schemas["Signals"]["required"] = baseline_signals["required"]
@@ -80,6 +114,10 @@ class BaselineTests(unittest.TestCase):
         self.assertCountEqual(verdict["required"], baseline_required)
         verdict["required"] = baseline_required
         verdict["properties"]["reason"]["enum"].remove("possible_prompt_injection")
+        verdict["properties"]["reason"]["enum"].remove("unresolved_refinement")
+        self.assertIn({"$ref": "#/components/schemas/Refinement"}, verdict["properties"].pop("refinement")["anyOf"])
+        refinement_schema = schemas.pop("Refinement")
+        self.assertEqual(refinement_schema["properties"]["status"]["enum"], ["resolved", "unresolved", "failed"])
         for name in (
             "registry_version", "registry_digest", "usage", "latency_ms", "model_calls", "estimated_cost_usd", "cache_hit",
         ):

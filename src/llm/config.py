@@ -19,6 +19,13 @@ GROQ_GPT_OSS_EFFORTS = {"low", "medium", "high"}
 GROQ_STRICT_MODELS = {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
 
 
+def env_switch(name: str) -> bool:
+    value = os.environ.get(name, "").strip().lower() or "off"
+    if value not in ("on", "off"):
+        raise ValueError(f"{name} must be on or off")
+    return value == "on"
+
+
 def optional_sampling_value(name: str, maximum: float) -> float | None:
     raw = os.environ.get(name, "").strip()
     if not raw:
@@ -62,6 +69,12 @@ class LLMSettings:
     max_tokens: int | None = None
     max_concurrency: int = 4
     prompt_injection_guard: bool = False
+    refinement_enabled: bool = False
+    refinement_model: str | None = None
+
+    @property
+    def max_calls_per_message(self) -> int:
+        return 3 if self.refinement_enabled and self.provider != "mock" else 2
 
     @classmethod
     def from_env(cls):
@@ -76,13 +89,17 @@ class LLMSettings:
         if not 1 <= timeout <= 120:
             raise ValueError("LLM_TIMEOUT_SECONDS must be between 1 and 120")
         model = os.environ.get("LLM_MODEL", "").strip() or default_model
+        refinement = env_switch("PGUARD_REFINEMENT")
+        refinement_model = os.environ.get("LLM_REFINEMENT_MODEL", "").strip() or None
+        models = {model, refinement_model} if refinement and refinement_model else {model}
         reasoning_effort = os.environ.get("LLM_REASONING_EFFORT", "").strip().lower() or None
-        allowed_efforts = DEEPSEEK_EFFORTS if provider == "deepseek" else GROQ_EFFORTS
-        if provider == "groq" and model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
-            allowed_efforts = GROQ_GPT_OSS_EFFORTS
-        if reasoning_effort is not None and reasoning_effort not in allowed_efforts:
-            choices = ", ".join(sorted(allowed_efforts))
-            raise ValueError(f"LLM_REASONING_EFFORT for {model} must be one of {choices}")
+        for candidate in sorted(models):
+            allowed_efforts = DEEPSEEK_EFFORTS if provider == "deepseek" else GROQ_EFFORTS
+            if provider == "groq" and candidate in GROQ_STRICT_MODELS:
+                allowed_efforts = GROQ_GPT_OSS_EFFORTS
+            if reasoning_effort is not None and reasoning_effort not in allowed_efforts:
+                choices = ", ".join(sorted(allowed_efforts))
+                raise ValueError(f"LLM_REASONING_EFFORT for {candidate} must be one of {choices}")
 
         temperature = optional_sampling_value("LLM_TEMPERATURE", 2)
         top_p = optional_sampling_value("LLM_TOP_P", 1)
@@ -91,11 +108,8 @@ class LLMSettings:
         structured = os.environ.get("LLM_STRUCTURED_OUTPUT", "").strip() or "json_object"
         if structured not in ("json_object", "json_schema"):
             raise ValueError("LLM_STRUCTURED_OUTPUT must be json_object or json_schema")
-        if structured == "json_schema" and (provider != "groq" or model not in GROQ_STRICT_MODELS):
-            raise ValueError("LLM_STRUCTURED_OUTPUT=json_schema requires Groq GPT-OSS 20B or 120B")
-        guard = os.environ.get("PGUARD_PROMPT_INJECTION_GUARD", "").strip().lower() or "off"
-        if guard not in ("on", "off"):
-            raise ValueError("PGUARD_PROMPT_INJECTION_GUARD must be on or off")
+        if structured == "json_schema" and (provider != "groq" or not models <= GROQ_STRICT_MODELS):
+            raise ValueError("LLM_STRUCTURED_OUTPUT=json_schema requires Groq GPT-OSS 20B or 120B for each model")
         return cls(
             provider, base_url, model, key, timeout,
             reasoning_effort=reasoning_effort, temperature=temperature, top_p=top_p,
@@ -104,5 +118,6 @@ class LLMSettings:
             price_cached_input=optional_price("LLM_PRICE_CACHED_INPUT_PER_1M"),
             structured_output=structured, max_tokens=env_int("LLM_MAX_TOKENS", None, 1),
             max_concurrency=env_int("LLM_MAX_CONCURRENCY", worker_concurrency(), 1),
-            prompt_injection_guard=guard == "on",
+            prompt_injection_guard=env_switch("PGUARD_PROMPT_INJECTION_GUARD"),
+            refinement_enabled=refinement, refinement_model=refinement_model,
         )

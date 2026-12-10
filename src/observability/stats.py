@@ -8,7 +8,10 @@ from contracts.models import Usage
 class Stats:
     def __init__(self) -> None:
         self.model_calls = 0
+        self.level_zero_reviews = 0
         self.format_retries = 0
+        self.refinement_calls = 0
+        self.refinement_outcomes: Counter[str] = Counter()
         self.invalid_output: Counter[str] = Counter()
         self.provider_failures: Counter[str] = Counter()
         self.cache: Counter[str] = Counter(hits=0, misses=0)
@@ -26,7 +29,10 @@ class Stats:
         count = len(latencies)
         return {
             "model_calls": self.model_calls,
+            "level_zero_reviews": self.level_zero_reviews,
             "format_retries": self.format_retries,
+            "refinement_calls": self.refinement_calls,
+            "refinement_outcomes": dict(self.refinement_outcomes),
             "invalid_output": dict(self.invalid_output),
             "provider_failures": dict(self.provider_failures),
             "cache": dict(self.cache),

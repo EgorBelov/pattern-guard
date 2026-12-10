@@ -110,10 +110,13 @@ async def collect(cases, base_url, key, provider, concurrency):
             except ValueError:
                 body = None
             status = response.status_code
-            if status == 200 and isinstance(body, dict) and isinstance(body.get("signals"), dict):
-                if body.get("provider") != provider:
-                    return {"http": status, "state": "provider_mismatch"}
-                return {"http": status, "state": "ok", "verdict": body}
+            if status == 200 and isinstance(body, dict):
+                if body.get("reason") == "local_rule" and "signals" in body and body["signals"] is None:
+                    return {"http": status, "state": "local_rule", "verdict": body}
+                if isinstance(body.get("signals"), dict):
+                    if body.get("provider") != provider:
+                        return {"http": status, "state": "provider_mismatch"}
+                    return {"http": status, "state": "ok", "verdict": body}
             detail = body.get("detail") if isinstance(body, dict) else None
             safe_detail = detail if isinstance(detail, str) and re.fullmatch(
                 r"invalid_model_output|provider_[a-z0-9_]{1,80}", detail) else f"HTTP_{status}"

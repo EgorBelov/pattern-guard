@@ -22,13 +22,15 @@ ExternalId = Annotated[str, Field(min_length=1, max_length=128), AfterValidator(
 MessageText = Annotated[str, Field(min_length=1, max_length=4000), AfterValidator(nonblank)]
 REGISTRY = get_registry()
 VERDICT_SCHEMA_VERSION = "4"
+LOCAL_VERDICT_SCHEMA_VERSION = "5"
+CASCADE_VERDICT_SCHEMA_VERSION = "6"
 LEGACY_VERDICT_SCHEMA_VERSIONS = {"1", "2", "3"}
 SignalName = Literal[*REGISTRY.codes]
 JobStatus = Literal["queued", "running", "completed", "needs_review", "failed"]
 Target = Literal["product_or_situation", "idea_or_decision", "person", "group", "other", "unclear"]
 VerdictReason = Literal[
     "no_violation_signal", "moderation_signal", "missing_context", "stop_word", "context_unavailable",
-    "possible_prompt_injection",
+    "possible_prompt_injection", "unresolved_refinement",
 ]
 
 
@@ -100,6 +102,8 @@ class SignalsBase(Contract):
         if has_target != (self.target is not None):
             raise ValueError("target is required exactly when the target class score is nonzero")
         indicated = {entry.signal for entry in self.evidence}
+        if indicated.difference(self._registry.codes):
+            raise ValueError("evidence refers to a class outside this request")
         for item in self._registry.classes:
             score = getattr(self, item.code)
             if score is not None and score >= item.evidence_from and item.code not in indicated:
@@ -115,20 +119,41 @@ class SignalsBase(Contract):
             )
 
 
-def build_signals_model(registry: Registry, *, for_storage: bool = False) -> type[SignalsBase]:
+class RoutingSignalsBase(SignalsBase):
+    @model_validator(mode="after")
+    def validate_uncertainty(self):
+        if len(set(self.uncertain_signals)) != len(self.uncertain_signals):
+            raise ValueError("duplicate uncertain class")
+        if self.needs_context and not self.uncertain_signals:
+            raise ValueError("needs_context requires at least one uncertain class")
+        return self
+
+
+def build_signals_model(
+    registry: Registry, *, for_storage: bool = False, track_uncertainty: bool = False,
+) -> type[SignalsBase]:
     fields = {}
     for item in registry.classes:
         score = Annotated[int, Field(strict=True, ge=0, le=item.max_score)]
         # Only stored verdicts from before the class was introduced may report it as unevaluated.
         fields[item.code] = (score | None if for_storage and item.code == "politics" else score, ...)
-    name = "StoredSignals" if for_storage else "Signals"
-    signal_model = create_model(name, __base__=SignalsBase, **fields)
+    if track_uncertainty:
+        classes = Literal[*registry.codes]
+        fields["uncertain_signals"] = (list[classes], Field(max_length=len(registry.codes)))
+        if registry.codes != REGISTRY.codes:
+            selected_evidence = create_model("RefinementEvidence", __base__=Evidence, signal=(classes, ...))
+            fields["evidence"] = (list[selected_evidence], Field(max_length=max(8, len(registry.classes))))
+        signal_model = create_model("RoutingSignals", __base__=RoutingSignalsBase, **fields)
+    else:
+        name = "StoredSignals" if for_storage else "Signals"
+        signal_model = create_model(name, __base__=SignalsBase, **fields)
     signal_model._registry = registry
     return signal_model
 
 
 Signals = build_signals_model(REGISTRY)
 StoredSignals = build_signals_model(REGISTRY, for_storage=True)
+RoutingSignals = build_signals_model(REGISTRY, track_uncertainty=True)
 
 
 TokenCount = Annotated[int, Field(strict=True, ge=0)]
@@ -141,26 +166,40 @@ class Usage(Contract):
     cached_prompt_tokens: TokenCount | None = None
 
 
-class VerdictBase(Contract):
+class VerdictMetadata(Contract):
+    profile_id: ExternalId
+    profile_digest: Annotated[str, Field(min_length=8, max_length=64)]
+    registry_version: str | None = None
+    registry_digest: str | None = None
+
+
+class Refinement(Contract):
+    status: Literal["resolved", "unresolved", "failed"]
+    classes: list[SignalName] = Field(min_length=1, max_length=len(REGISTRY.classes))
+    model: str
+    prompt_version: str
+    model_calls: Literal[0, 1]
+    usage: Usage | None = None
+    latency_ms: int | None = None
+
+
+class VerdictBase(VerdictMetadata):
     recommendation: Literal["allow", "review"]
     reason: VerdictReason
     matched_signals: list[SignalName] = Field(default_factory=list, max_length=len(REGISTRY.classes))
     matched_stop_words: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(
         default_factory=list, max_length=500,
     )
-    profile_id: ExternalId
-    profile_digest: Annotated[str, Field(min_length=8, max_length=64)]
     provider: Literal["mock", "deepseek", "groq"]
     model: str
     schema_version: str = VERDICT_SCHEMA_VERSION
     prompt_version: str = "4"
-    registry_version: str | None = None
-    registry_digest: str | None = None
     usage: Usage | None = None
     latency_ms: int | None = None
     model_calls: int | None = None
     estimated_cost_usd: float | None = None
     cache_hit: bool | None = None
+    refinement: Refinement | None = None
 
 
 class Verdict(VerdictBase):
@@ -177,6 +216,20 @@ class StoredVerdict(VerdictBase):
         return self
 
 
+class LocalRuleMatch(Contract):
+    kind: Literal["stop_word", "blocked_domain", "known_spam_template"]
+    value: Annotated[str, Field(min_length=1, max_length=253)]
+
+
+class LocalVerdict(VerdictMetadata):
+    signals: None = None
+    recommendation: Literal["review"] = "review"
+    reason: Literal["local_rule"] = "local_rule"
+    schema_version: Literal[LOCAL_VERDICT_SCHEMA_VERSION] = LOCAL_VERDICT_SCHEMA_VERSION
+    model_calls: Literal[0] = 0
+    matched_rules: list[LocalRuleMatch] = Field(min_length=1, max_length=1500)
+
+
 class Accepted(Contract):
     job_id: UUID
 
@@ -188,5 +241,5 @@ class JobResult(Contract):
     is_current: bool
     status: JobStatus
     attempts: int
-    verdict: StoredVerdict | None
+    verdict: StoredVerdict | LocalVerdict | None
     error: str | None

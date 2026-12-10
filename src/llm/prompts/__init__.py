@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from registry import Registry, get_registry
@@ -6,6 +6,10 @@ from registry import Registry, get_registry
 
 PROMPT_VERSION = "4"
 GUARDED_PROMPT_VERSION = "5"
+ROUTING_PROMPT_VERSION = "6"
+GUARDED_ROUTING_PROMPT_VERSION = "7"
+REFINEMENT_PROMPT_VERSION = "8"
+GUARDED_REFINEMENT_PROMPT_VERSION = "9"
 
 
 @dataclass(frozen=True)
@@ -61,22 +65,36 @@ def render_system(template: str, registry: Registry) -> str:
     return template
 
 
+def read_fragment(name: str) -> str:
+    return Path(__file__).with_name(name).read_text(encoding="utf-8").rstrip("\n")
+
+
 def load_prompts(registry: Registry | None = None, *, prompt_injection_guard: bool = False) -> Prompts:
-    root = Path(__file__).parent
     registry = registry if registry is not None else get_registry()
-
-    def read(version: str, name: str) -> str:
-        return (root / f"v{version}" / name).read_text(encoding="utf-8").rstrip("\n")
-
-    # The system template and context variants are unchanged from v2.
-    base = render_system(read("2", "system.md"), registry)
+    base = render_system(read_fragment("system.md"), registry)
     version = PROMPT_VERSION
     if prompt_injection_guard:
         version = GUARDED_PROMPT_VERSION
-        base = f"{base}\n\n{read(version, 'injection-guard.md')}"
+        base = f"{base}\n\n{read_fragment('injection-guard.md')}"
     return Prompts(
-        with_context=f"{base}\n\n{read('2', 'with-context.md')}",
-        without_context=f"{base}\n\n{read('2', 'without-context.md')}",
-        retry=render_system(read(PROMPT_VERSION, "format-retry.md"), registry),
+        with_context=f"{base}\n\n{read_fragment('with-context.md')}",
+        without_context=f"{base}\n\n{read_fragment('without-context.md')}",
+        retry=render_system(read_fragment("format-retry.md"), registry),
         version=version,
+    )
+
+
+def with_routing(prompts: Prompts, *, guarded: bool, refinement: bool = False) -> Prompts:
+    addendum = read_fragment("routing.md")
+    if refinement:
+        version = GUARDED_REFINEMENT_PROMPT_VERSION if guarded else REFINEMENT_PROMPT_VERSION
+        focus = read_fragment("refinement.md")
+        addendum += f"\n\n{focus}"
+    else:
+        version = GUARDED_ROUTING_PROMPT_VERSION if guarded else ROUTING_PROMPT_VERSION
+    retry = read_fragment("routing-format-retry.md")
+    return replace(
+        prompts, version=version, retry=retry,
+        with_context=f"{prompts.with_context}\n\n{addendum}",
+        without_context=f"{prompts.without_context}\n\n{addendum}",
     )
