@@ -1,7 +1,6 @@
 import json
 import os
 import unittest
-from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
@@ -10,7 +9,7 @@ import httpx
 from contracts.models import MessageVersion
 from llm.config import LLMSettings
 from llm.gateway import Gateway
-from llm.prompts import PROMPT_VERSION
+from llm.prompts import load_prompts
 from moderation.profile import Attention, AttentionRule, Profile, ProfileStore
 from storage.postgres import Storage
 from worker.runner import process_job
@@ -23,12 +22,7 @@ MESSAGE = MessageVersion(
     author_ref="internal-author",
     context=[{"message_id": "parent", "text": "Ð¯ Ð¿Ñ€Ð°Ð²Ð´Ð° ÑƒÐ¶Ð°ÑÐ½Ñ‹Ð¹?"}],
 )
-PROMPTS_DIR = Path(__file__).resolve().parents[1] / "src" / "llm" / "prompts" / f"v{PROMPT_VERSION}"
-
-
-def system_prompt(has_context: bool) -> str:
-    variant = "with_context" if has_context else "without_context"
-    return (Path(__file__).with_name("fixtures") / f"prompt_{variant}.txt").read_text(encoding="utf-8")
+PROMPTS = load_prompts()
 
 
 SIGNALS = {
@@ -36,6 +30,7 @@ SIGNALS = {
     "negative_intensity": 2,
     "spam": 0,
     "harassment": 0,
+    "politics": 0,
     "target": "product_or_situation",
     "evidence": [{"signal": "negative_intensity", "source_id": "message", "quote": "ÑƒÐ¶Ð°ÑÐ½Ñ‹Ð¹"}],
     "needs_context": False,
@@ -71,7 +66,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(body["thinking"], {"type": "disabled"})
                     else:
                         self.assertEqual(body["reasoning_effort"], "low")
-                    system = system_prompt(True)
+                    system = PROMPTS.with_context
                     self.assertEqual(body["messages"][0]["content"], system)
                     data = json.loads(body["messages"][1]["content"])
                     for value in ("author_ref", "internal-author", "profile_id", "comment-1", "parent"):
@@ -143,10 +138,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             await process_job(storage, Gateway(settings, client), PROFILES, {
                 "id": job_id, "attempts": 1, "payload": MESSAGE.model_dump(),
             })
-        retry = (PROMPTS_DIR / "format-retry.md").read_text(encoding="utf-8").rstrip("\n")
         self.assertEqual(len(prompts), 2)
-        self.assertEqual(prompts[0], system_prompt(True))
-        self.assertEqual(prompts[1], f"{prompts[0]}\n{retry}")
+        self.assertEqual(prompts[0], PROMPTS.with_context)
+        self.assertEqual(prompts[1], PROMPTS.for_request(True, retry_format=True))
         storage.finish.assert_awaited_once_with(job_id, 1, "needs_review", error="invalid_model_output")
 
     async def test_standalone_message_uses_prompt_without_context(self):
@@ -158,7 +152,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             captured["system"] = body["messages"][0]["content"]
             captured["data"] = json.loads(body["messages"][1]["content"])
             return completion({
-                "profanity": 0, "negative_intensity": 1, "spam": 0, "harassment": 0,
+                "profanity": 0, "negative_intensity": 1, "spam": 0, "harassment": 0, "politics": 0,
                 "target": "product_or_situation", "evidence": [], "needs_context": False,
             })
 
@@ -168,7 +162,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             await process_job(storage, Gateway(settings, client), PROFILES, {
                 "id": uuid4(), "attempts": 1, "payload": message.model_dump(),
             })
-        self.assertEqual(captured["system"], system_prompt(False))
+        self.assertEqual(captured["system"], PROMPTS.without_context)
         self.assertNotIn("context", captured["data"])
         self.assertEqual(captured["data"]["message"]["text"], message.text)
         storage.finish.assert_awaited_once()
@@ -179,7 +173,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             message_id="post-2", version=1, text="Это оху*нно круто работает!", profile_id="blog",
         )
         signals = {
-            "profanity": 1, "negative_intensity": 0, "spam": 0, "harassment": 0,
+            "profanity": 1, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0,
             "target": None,
             "evidence": [{"signal": "profanity", "source_id": "message", "quote": "оху*нно"}],
             "needs_context": False,
@@ -202,7 +196,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             message_id="post-3", version=1, text="Наш КОНКУРЕНТ снова демпингует", profile_id="blog",
         )
         signals = {
-            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0,
+            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0,
             "target": None, "evidence": [], "needs_context": False,
         }
         store = ProfileStore({"blog": Profile(stop_words=["конкурент"])})
@@ -228,7 +222,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         for level, expected in ((1, "allow"), (2, "review")):
             with self.subTest(level=level):
                 signals = {
-                    "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": level,
+                    "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": level, "politics": 0,
                     "target": None,
                     "evidence": [{
                         "signal": "harassment", "source_id": "message", "quote": "не разбираешься",
@@ -256,7 +250,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             negative_intensity=AttentionRule(enabled=False),
         )
         signals = {
-            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0,
+            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0,
             "target": None, "evidence": [], "needs_context": True,
         }
         store = ProfileStore({"quiet": Profile(attention=every_off)})
@@ -296,7 +290,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             context_expected=False,
         )
         signals = {
-            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0,
+            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0,
             "target": None, "evidence": [], "needs_context": True,
         }
         settings = LLMSettings("deepseek", "https://api.deepseek.com", "test-model", "test-key", 1)
@@ -315,7 +309,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             message_id="post-8", version=1, text="Ты тупой", context_expected=False,
         )
         signals = {
-            "profanity": 1, "negative_intensity": 0, "spam": 0, "harassment": 0,
+            "profanity": 1, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0,
             "target": None,
             "evidence": [{"signal": "profanity", "source_id": "message", "quote": "Ты тупой"}],
             "needs_context": True,

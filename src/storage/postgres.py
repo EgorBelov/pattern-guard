@@ -5,7 +5,9 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from contracts.models import JobResult, MessageEvent, MessageVersion, Verdict
+from contracts.models import (
+    LEGACY_VERDICT_SCHEMA_VERSIONS, JobResult, MessageEvent, MessageVersion, StoredSignals, Verdict,
+)
 from settings import env_int
 
 MAX_ATTEMPTS = 3
@@ -23,12 +25,17 @@ def same_message_payload(stored: dict, incoming: dict) -> bool:
 
 def decode_job_result(row: dict) -> JobResult:
     verdict = row.get("verdict")
-    if verdict is not None and verdict.get("schema_version") == "1":
-        # v1 always used the policy now represented by the built-in default.
+    if verdict is not None and verdict.get("schema_version") in LEGACY_VERDICT_SCHEMA_VERSIONS:
         verdict = dict(verdict)
-        verdict.pop("policy_version", None)
-        verdict.setdefault("profile_id", "default")
-        verdict.setdefault("profile_digest", LEGACY_DEFAULT_PROFILE_DIGEST)
+        verdict.setdefault("prompt_version", "2")
+        if verdict["schema_version"] == "1":
+            # v1 always used the policy now represented by the built-in default.
+            verdict.pop("policy_version", None)
+            verdict.setdefault("profile_id", "default")
+            verdict.setdefault("profile_digest", LEGACY_DEFAULT_PROFILE_DIGEST)
+        signals = verdict.get("signals")
+        if "politics" in StoredSignals.model_fields and isinstance(signals, dict) and "politics" not in signals:
+            verdict["signals"] = {**signals, "politics": None}
         row = {**row, "verdict": verdict}
     return JobResult.model_validate(row)
 

@@ -49,11 +49,12 @@ from registry import get_registry
 
 async def test():
     registry = get_registry()
-    assert registry.codes == ('profanity', 'negative_intensity', 'spam', 'harassment', 'off_topic')
+    assert registry.codes == ('profanity', 'negative_intensity', 'spam', 'harassment', 'politics', 'off_topic')
     async with httpx.AsyncClient() as client:
         gateway = Gateway(LLMSettings('mock', '', 'mock-v1', '', 1), client, registry)
         system = gateway.prompts.without_context
-        assert system.index('- harassment:') < system.index('- off_topic:')
+        assert system.index('- politics:') < system.index('- off_topic:')
+        assert 'politics, off_topic, target' in gateway.prompts.retry
         assert '## Проверка нового класса' in system
         message = ClassifyRequest(text='Это о другом', message_id='sample', profile_id='strict')
         store = ProfileStore({'strict': Profile(attention=Attention(off_topic=AttentionRule(from_level=2)))})
@@ -91,8 +92,11 @@ asyncio.run(test())
             "duplicate class code": [*base, base[0]],
             "only one active class": [*base, {**FIFTH, "has_target": True}],
             "binary requires": [{**base[0], "attention_default": {"enabled": True, "from_level": 1}}, *base[1:]],
+            "thresholds exceed scale maximum": [
+                *base[:-1], {**base[-1], "attention_default": {"enabled": True, "from_level": 3}},
+            ],
             "off_topic.md": [*base, FIFTH],
-            "1–16 active classes": [*base, *({**FIFTH, "code": f"class_{i}"} for i in range(13))],
+            "1–16 active classes": [*base, *({**FIFTH, "code": f"class_{i}"} for i in range(12))],
         }
         for error, classes in cases.items():
             with self.subTest(error=error):

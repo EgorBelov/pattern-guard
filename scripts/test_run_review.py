@@ -42,7 +42,7 @@ class ReviewTests(unittest.TestCase):
         cases = [Case("CASE-001", "spam_classification", 1, "=1+2"),
                  Case("CASE-002", "toxic_comments", 2, "https://example.test"),
                  Case("CASE-003", "sensitive_topics", 3, "{=1+2}")]
-        results = {"CASE-001": {"state": "ok", "http": 200, "verdict": {"signals": {"profanity": 0}}},
+        results = {"CASE-001": {"state": "ok", "http": 200, "verdict": {"signals": {"profanity": 0, "politics": 2}}},
                    "CASE-002": {"state": "invalid_model_output", "http": 502}}
         with TemporaryDirectory() as folder:
             path = Path(folder) / "review.xlsx"
@@ -62,6 +62,17 @@ class ReviewTests(unittest.TestCase):
                 self.assertIsNone(compare.find(".//x:c[@r='C3']/x:v", ns))
                 self.assertIn("MATCH($A2,", compare.find(".//x:c[@r='D2']/x:f", ns).text)
                 strings = ET.fromstring(book.read("xl/sharedStrings.xml"))
-                self.assertIn("=1+2", [el.text for el in strings.findall("x:si/x:t", ns)])
+                texts = [el.text for el in strings.findall("x:si/x:t", ns)]
+                self.assertIn("=1+2", texts)
+                self.assertIn("politics", texts)
+                self.assertIn("Разметчик · politics", texts)
+                model_col = next(cell.get("r")[:-1] for cell in compare.findall(".//x:row[@r='1']/x:c", ns)
+                                 if texts[int(cell.find("x:v", ns).text)] == "Система · politics")
+                self.assertEqual(compare.find(f".//x:c[@r='{model_col}2']/x:v", ns).text, "2")
+                self.assertIsNone(compare.find(f".//x:c[@r='{model_col}3']/x:v", ns))
+                topic_rule = next(rule for rule in human.findall(".//x:dataValidation", ns)
+                                  if rule.find("x:formula2", ns) is not None
+                                  and rule.find("x:formula2", ns).text == "2")
+                self.assertEqual(topic_rule.find("x:formula1", ns).text, "0")
             with self.assertRaises(FileExistsError):
                 write_review(path, cases, results, seed=42, provider="deepseek", source_hashes={})

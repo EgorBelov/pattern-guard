@@ -35,6 +35,10 @@ class AttentionRule(Contract):
     from_level: Annotated[int, Field(strict=True, ge=1, le=3)] = 1
 
 
+class TopicAttentionRule(AttentionRule):
+    from_level: Annotated[int, Field(strict=True, ge=1, le=2)] = 2
+
+
 def build_attention_model(registry: Registry) -> type[Contract]:
     fields = {}
     for item in registry.classes:
@@ -42,9 +46,8 @@ def build_attention_model(registry: Registry) -> type[Contract]:
         if item.scale == "binary":
             fields[item.code] = (bool, default.enabled)
         else:
-            fields[item.code] = (AttentionRule, Field(default_factory=lambda rule=default: AttentionRule(
-                enabled=rule.enabled, from_level=rule.from_level,
-            )))
+            rule_type = TopicAttentionRule if item.scale == "ordinal_0_2" else AttentionRule
+            fields[item.code] = (rule_type, rule_type(enabled=default.enabled, from_level=default.from_level))
     return create_model("Attention", __base__=Contract, **fields, stop_words=(bool, True))
 
 

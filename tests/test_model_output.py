@@ -68,6 +68,8 @@ class ModelOutputTests(unittest.IsolatedAsyncioTestCase):
             for obj in (schema, schema["$defs"]["Evidence"]):
                 self.assertFalse(obj["additionalProperties"])
                 self.assertCountEqual(obj["required"], obj["properties"])
+            self.assertEqual(schema["properties"]["politics"]["maximum"], 2)
+            self.assertIn("politics", schema["$defs"]["Evidence"]["properties"]["signal"]["enum"])
             return response(json.dumps(SIGNALS))
 
         async with with_provider(handler, "groq", LLM_STRUCTURED_OUTPUT="json_schema", LLM_MAX_TOKENS="512") as client:

@@ -20,10 +20,9 @@ def nonblank(value: str) -> str:
 
 ExternalId = Annotated[str, Field(min_length=1, max_length=128), AfterValidator(nonblank)]
 MessageText = Annotated[str, Field(min_length=1, max_length=4000), AfterValidator(nonblank)]
-Binary = Annotated[int, Field(strict=True, ge=0, le=1)]
-Severity = Annotated[int, Field(strict=True, ge=0, le=3)]
 REGISTRY = get_registry()
-VERDICT_SCHEMA_VERSION = "3"
+VERDICT_SCHEMA_VERSION = "4"
+LEGACY_VERDICT_SCHEMA_VERSIONS = {"1", "2", "3"}
 SignalName = Literal[*REGISTRY.codes]
 JobStatus = Literal["queued", "running", "completed", "needs_review", "failed"]
 Target = Literal["product_or_situation", "idea_or_decision", "person", "group", "other", "unclear"]
@@ -103,9 +102,9 @@ class SignalsBase(Contract):
         indicated = {entry.signal for entry in self.evidence}
         for item in self._registry.classes:
             score = getattr(self, item.code)
-            if score >= item.evidence_from and item.code not in indicated:
+            if score is not None and score >= item.evidence_from and item.code not in indicated:
                 raise ValueError(f"missing evidence for {item.code}")
-            if score == 0 and item.code in indicated:
+            if not score and item.code in indicated:
                 raise ValueError(f"unexpected evidence for {item.code}")
         return self
 
@@ -116,14 +115,20 @@ class SignalsBase(Contract):
             )
 
 
-def build_signals_model(registry: Registry) -> type[SignalsBase]:
-    fields = {item.code: (Binary if item.scale == "binary" else Severity, ...) for item in registry.classes}
-    signal_model = create_model("Signals", __base__=SignalsBase, **fields)
+def build_signals_model(registry: Registry, *, for_storage: bool = False) -> type[SignalsBase]:
+    fields = {}
+    for item in registry.classes:
+        score = Annotated[int, Field(strict=True, ge=0, le=item.max_score)]
+        # Only stored verdicts from before the class was introduced may report it as unevaluated.
+        fields[item.code] = (score | None if for_storage and item.code == "politics" else score, ...)
+    name = "StoredSignals" if for_storage else "Signals"
+    signal_model = create_model(name, __base__=SignalsBase, **fields)
     signal_model._registry = registry
     return signal_model
 
 
 Signals = build_signals_model(REGISTRY)
+StoredSignals = build_signals_model(REGISTRY, for_storage=True)
 
 
 TokenCount = Annotated[int, Field(strict=True, ge=0)]
@@ -136,8 +141,7 @@ class Usage(Contract):
     cached_prompt_tokens: TokenCount | None = None
 
 
-class Verdict(Contract):
-    signals: Signals
+class VerdictBase(Contract):
     recommendation: Literal["allow", "review"]
     reason: VerdictReason
     matched_signals: list[SignalName] = Field(default_factory=list, max_length=len(REGISTRY.classes))
@@ -149,7 +153,7 @@ class Verdict(Contract):
     provider: Literal["mock", "deepseek", "groq"]
     model: str
     schema_version: str = VERDICT_SCHEMA_VERSION
-    prompt_version: str = "2"
+    prompt_version: str = "4"
     registry_version: str | None = None
     registry_digest: str | None = None
     usage: Usage | None = None
@@ -157,6 +161,20 @@ class Verdict(Contract):
     model_calls: int | None = None
     estimated_cost_usd: float | None = None
     cache_hit: bool | None = None
+
+
+class Verdict(VerdictBase):
+    signals: Signals
+
+
+class StoredVerdict(VerdictBase):
+    signals: StoredSignals
+
+    @model_validator(mode="after")
+    def require_current_politics_score(self):
+        if self.schema_version not in LEGACY_VERDICT_SCHEMA_VERSIONS and getattr(self.signals, "politics", 0) is None:
+            raise ValueError("politics score is required for new verdicts")
+        return self
 
 
 class Accepted(Contract):
@@ -170,5 +188,5 @@ class JobResult(Contract):
     is_current: bool
     status: JobStatus
     attempts: int
-    verdict: Verdict | None
+    verdict: StoredVerdict | None
     error: str | None

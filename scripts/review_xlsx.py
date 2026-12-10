@@ -6,9 +6,10 @@ from datetime import datetime, timezone
 from xlsxwriter import Workbook
 from xlsxwriter.utility import xl_col_to_name
 
-GUIDE_VERSION = "0.2"
+GUIDE_VERSION = "0.3"
 BINARY = ("0", "1")
-LEVELS = ("0", "1", "2", "3")
+TOPIC_LEVELS = ("0", "1", "2")
+LEVELS = (*TOPIC_LEVELS, "3")
 YES_NO = ("да", "нет")
 HUMAN = (
     ("profanity", 14, BINARY),
@@ -18,15 +19,16 @@ HUMAN = (
     ("spam", 12, BINARY),
     ("spam_reason", 17, ("ad", "mass_mailing", "scam", "self_promo", "other")),
     ("harassment", 15, LEVELS),
+    ("politics", 14, TOPIC_LEVELS),
     ("evidence", 48, ()),
     ("needs_context", 16, YES_NO),
     ("uncertain", 14, YES_NO),
-    ("other_concern", 18, ("none", "hate", "threat", "self_harm", "politics", "religion", "other")),
+    ("other_concern", 18, ("none", "hate", "threat", "self_harm", "religion", "other")),
     ("skip_reason", 17, ("not_russian", "unreadable", "empty", "duplicate")),
     ("note", 45, ()),
     ("annotator", 14, ()),
 )
-SYSTEM = frozenset(("profanity", "negative_intensity", "target", "spam", "harassment", "evidence", "needs_context"))
+SYSTEM = frozenset(("profanity", "negative_intensity", "target", "spam", "harassment", "politics", "evidence", "needs_context"))
 
 
 def system_value(signals, key):
@@ -64,7 +66,7 @@ def write_review(path, cases, outcomes, *, seed, provider, source_hashes):
         shared = [("ID", 14, False), ("Текст реплики", 65, False)]
         setup(human, shared + [(key, width, True) for key, width, _ in HUMAN], len(cases))
         for col, (_, _, values) in enumerate(HUMAN, 2):
-            if values in (BINARY, LEVELS):
+            if values in (BINARY, TOPIC_LEVELS, LEVELS):
                 human.data_validation(1, col, len(cases), col, {
                     "validate": "integer", "criteria": "between", "minimum": 0, "maximum": int(values[-1]),
                     "error_message": "Введите целое число в пределах шкалы.",
@@ -115,9 +117,9 @@ def write_review(path, cases, outcomes, *, seed, provider, source_hashes):
              "В наборе возможны грубые или тяжёлые по содержанию сообщения."),
             ("Сверка", "После сохранения независимых оценок отобразите скрытый лист «Сверка» через меню вкладок. "
              "Он подтягивает оценки по ID; повторно вводить их не нужно."),
-            ("Инструкция и шкалы", f"docs/labeling-guide.md, версия {GUIDE_VERSION}. Мат / спам: 0–1; негатив / травля: 0–3. "
+            ("Инструкция и шкалы", f"docs/labeling-guide.md, версия {GUIDE_VERSION}. Мат / спам: 0–1; негатив / травля: 0–3; политика: 0–2. "
              "Ноль — проверенное отсутствие признака, пустое поле — нет оценки."),
-            ("Дословная цитата", "Обязательна при травле от 1 или негативе от 2. При сомнении отметьте uncertain "
+            ("Дословная цитата", "Обязательна при травле или политике от 1, негативе от 2. При сомнении отметьте uncertain "
              "и объясните в note. При other_concern, отличном от none, поясните его в note."),
             ("Нет родительской реплики", "Родительских сообщений в CSV нет. Для API context_expected=false: "
              "одна лишь нехватка контекста не ведёт к review. Человек всё равно отмечает needs_context по смыслу."),

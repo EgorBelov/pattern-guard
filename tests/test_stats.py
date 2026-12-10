@@ -11,7 +11,7 @@ from observability.stats import Stats
 
 
 AUTH = {"Authorization": "Bearer stats-key"}
-SIGNALS = dict(profanity=0, negative_intensity=0, spam=0, harassment=0,
+SIGNALS = dict(profanity=0, negative_intensity=0, spam=0, harassment=0, politics=0,
                target=None, evidence=[], needs_context=False)
 
 

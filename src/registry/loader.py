@@ -24,13 +24,17 @@ class ClassDefinition(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True, strict=True)
     code: Annotated[str, Field(pattern=r'^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$')]
     title: Annotated[str, Field(min_length=1)]
-    scale: Literal['binary', 'ordinal_0_3']
+    scale: Literal['binary', 'ordinal_0_2', 'ordinal_0_3']
     status: Literal['mvp', 'planned']
     key_line: Annotated[str, Field(min_length=1)]
     prompt_file: Annotated[str, Field(pattern=r'^[A-Za-z0-9_][A-Za-z0-9_.-]*\.md$')]
     evidence_from: Annotated[int, Field(ge=1, le=3)]
     has_target: bool = False
     attention_default: Rule
+
+    @property
+    def max_score(self) -> int:
+        return {'binary': 1, 'ordinal_0_2': 2, 'ordinal_0_3': 3}[self.scale]
 
     @model_validator(mode='after')
     def validate_scale(self):
@@ -41,6 +45,8 @@ class ClassDefinition(BaseModel):
                 raise ValueError(f'{self.code}: binary requires evidence_from=1 and no from_level')
         elif self.attention_default.from_level is None:
             raise ValueError(f'{self.code}: ordinal requires from_level')
+        elif max(self.evidence_from, self.attention_default.from_level) > self.max_score:
+            raise ValueError(f'{self.code}: thresholds exceed scale maximum')
         return self
 
 
@@ -76,9 +82,12 @@ def load_registry(path: Path) -> Registry:
             raise ValueError('only one active class can have has_target')
         fragments = []
         for item in active:
-            local = path.parent / item.prompt_file
-            bundled = PROMPTS_ROOT / 'v2' / 'classes' / item.prompt_file
-            fragment = (local if local.is_file() else bundled).read_text(encoding='utf-8').rstrip('\n')
+            current = PROMPTS_ROOT / 'v4' / 'classes' / item.prompt_file
+            original = PROMPTS_ROOT / 'v2' / 'classes' / item.prompt_file
+            candidates = (path.parent / item.prompt_file, current, original)
+            fragment = next((p for p in candidates if p.is_file()), current).read_text(
+                encoding='utf-8',
+            ).rstrip('\n')
             if not fragment:
                 raise ValueError(f'{item.code}: empty prompt fragment')
             fragments.append(fragment)

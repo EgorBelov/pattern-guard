@@ -4,8 +4,8 @@ from pathlib import Path
 from registry import Registry, get_registry
 
 
-PROMPT_VERSION = "2"
-GUARDED_PROMPT_VERSION = "3"
+PROMPT_VERSION = "4"
+GUARDED_PROMPT_VERSION = "5"
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,7 @@ def render_system(template: str, registry: Registry) -> str:
     classes = registry.classes
     target = next((item.code for item in classes if item.has_target), None)
     immediately = [item.code for item in classes if item.evidence_from == 1]
-    higher = [f'{item.code} {item.evidence_from}–3' for item in classes if item.evidence_from > 1]
+    higher = [f'{item.code} {item.evidence_from}–{item.max_score}' for item in classes if item.evidence_from > 1]
     rules = []
     if immediately:
         rules.append('каждого ненулевого ' + join_ru(immediately))
@@ -41,10 +41,12 @@ def render_system(template: str, registry: Registry) -> str:
         f'{item.title.lower().removeprefix("уровень ")} уровня 0–{item.evidence_from - 1}'
         for item in classes if item.evidence_from > 1
     ]
+    class_count = {4: "четырём", 5: "пяти"}.get(len(classes), len(classes))
     values = {
-        'CLASS_INTRO': f'{"четырём" if len(classes) == 4 else len(classes)} сигналам: '
+        'CLASS_INTRO': f'{class_count} сигналам: '
                        + join_ru([item.title.lower() for item in classes]),
         'CLASS_KEYS': '\n'.join(f'- {item.code}: {item.key_line};' for item in classes),
+        'CLASS_NAMES': ', '.join(registry.codes),
         'CLASS_SECTIONS': '\n\n'.join(registry.fragments),
         'TARGET_REQUIREMENT': (
             f'null, если {target} = 0, и только в этом случае. Иначе одно из:'
@@ -60,20 +62,21 @@ def render_system(template: str, registry: Registry) -> str:
 
 
 def load_prompts(registry: Registry | None = None, *, prompt_injection_guard: bool = False) -> Prompts:
-    folder = Path(__file__).with_name(f"v{PROMPT_VERSION}")
+    root = Path(__file__).parent
+    registry = registry if registry is not None else get_registry()
 
-    def read(name: str) -> str:
-        return (folder / name).read_text(encoding="utf-8").rstrip("\n")
+    def read(version: str, name: str) -> str:
+        return (root / f"v{version}" / name).read_text(encoding="utf-8").rstrip("\n")
 
-    base = render_system(read("system.md"), registry if registry is not None else get_registry())
+    # The system template and context variants are unchanged from v2.
+    base = render_system(read("2", "system.md"), registry)
     version = PROMPT_VERSION
     if prompt_injection_guard:
         version = GUARDED_PROMPT_VERSION
-        guard = folder.with_name(f"v{version}") / "injection-guard.md"
-        base = f"{base}\n\n{guard.read_text(encoding='utf-8').rstrip()}"
+        base = f"{base}\n\n{read(version, 'injection-guard.md')}"
     return Prompts(
-        with_context=f"{base}\n\n{read('with-context.md')}",
-        without_context=f"{base}\n\n{read('without-context.md')}",
-        retry=read("format-retry.md"),
+        with_context=f"{base}\n\n{read('2', 'with-context.md')}",
+        without_context=f"{base}\n\n{read('2', 'without-context.md')}",
+        retry=render_system(read(PROMPT_VERSION, "format-retry.md"), registry),
         version=version,
     )

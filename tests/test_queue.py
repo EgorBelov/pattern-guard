@@ -8,6 +8,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import httpx
+from psycopg.types.json import Jsonb
 
 from llm.prompts import PROMPT_VERSION
 from main import app, lifespan
@@ -52,6 +53,35 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                         break
                     await asyncio.sleep(0.1)
             self.assertEqual(job["verdict"]["provider"], "mock")
+
+    async def test_historical_verdict_and_redelivery_after_politics_is_added(self):
+        event = {"message_id": "m1", "event_id": "original", "version": 1, "text": "Спасибо!"}
+        async with queue_client() as client:
+            accepted = await client.post("/v1/messages", headers=AUTHORIZATION, json=event)
+            self.assertEqual(accepted.status_code, 202)
+            path = accepted.headers["Location"]
+            job_id = accepted.json()["job_id"]
+            async with asyncio.timeout(5):
+                while True:
+                    job = (await client.get(path, headers=AUTHORIZATION)).json()
+                    if job["status"] == "completed":
+                        break
+                    await asyncio.sleep(0.1)
+            verdict = job["verdict"]
+            self.assertEqual(verdict["signals"].pop("politics"), 0)
+            verdict.update(schema_version="3", prompt_version="2")
+            async with app.state.storage.pool.connection() as conn:
+                await conn.execute("UPDATE pg_jobs SET verdict = %s WHERE id = %s", (Jsonb(verdict), UUID(job_id)))
+                await conn.execute("""
+                    UPDATE pg_message_versions SET payload = payload - 'profile_id' - 'context_expected'
+                    WHERE id = (SELECT message_version_id FROM pg_jobs WHERE id = %s)
+                """, (UUID(job_id),))
+            duplicate = await client.post("/v1/messages", headers=AUTHORIZATION, json=event)
+            self.assertEqual(duplicate.status_code, 202)
+            self.assertEqual(duplicate.json()["job_id"], job_id)
+            result = await client.get(path, headers=AUTHORIZATION)
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.json()["verdict"], {**verdict, "signals": {**verdict["signals"], "politics": None}})
 
     async def test_polling_deduplication_priority_and_expired_lease(self):
         with patch("main.background_worker", return_value=nullcontext()):
