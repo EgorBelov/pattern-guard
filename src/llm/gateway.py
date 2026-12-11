@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
+from typing import Literal
 
 import httpx
 from pydantic import ValidationError
@@ -35,12 +36,14 @@ class ModelResult:
 class ProviderFailure(Exception):
     def __init__(
         self, code: str, *, temporary: bool, retry_after: float = 0, metrics: CallMetrics = CallMetrics(),
+        timeout_source: Literal["deadline", "httpx"] | None = None,
     ) -> None:
         super().__init__(code)
         self.code = code
         self.temporary = temporary
         self.retry_after = retry_after
         self.metrics = metrics
+        self.timeout_source = timeout_source
 
 
 class InvalidModelOutput(Exception):
@@ -239,8 +242,10 @@ class Gateway:
                         )
                     finally:
                         latency_ms = round((time.monotonic() - started) * 1000)
-        except (TimeoutError, httpx.TimeoutException):
-            failure = ProviderFailure("provider_timeout", temporary=True)
+        except httpx.TimeoutException:
+            failure = ProviderFailure("provider_timeout", temporary=True, timeout_source="httpx")
+        except TimeoutError:
+            failure = ProviderFailure("provider_timeout", temporary=True, timeout_source="deadline")
         except httpx.RequestError:
             failure = ProviderFailure("provider_connection", temporary=True)
         else:

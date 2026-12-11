@@ -48,6 +48,7 @@ class ProviderConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ProviderFailure) as caught:
                     await gateway.classify(MESSAGE)
         self.assertEqual(caught.exception.code, "provider_timeout")
+        self.assertEqual(caught.exception.timeout_source, "deadline")
         self.assertEqual(gateway.stats.model_calls, 0)
 
     async def test_retry_after_prevents_new_claims_until_cooldown_expires(self):

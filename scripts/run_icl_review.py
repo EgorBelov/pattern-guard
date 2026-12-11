@@ -95,7 +95,8 @@ async def collect(rows: list[PilotRow], variants: tuple[Gateway, Gateway], concu
             except InvalidModelOutput:
                 outcomes[variant] = Outcome('invalid_model_output')
             except ProviderFailure as exc:
-                outcomes[variant] = Outcome(exc.code)
+                status = f'{exc.code}_{exc.timeout_source}' if exc.timeout_source is not None else exc.code
+                outcomes[variant] = Outcome(status)
                 if exc.code in FATAL:
                     stop.set()
             else:
@@ -110,6 +111,15 @@ async def collect(rows: list[PilotRow], variants: tuple[Gateway, Gateway], concu
         if stop.is_set():
             break
     return results
+
+
+async def run_comparison(
+    rows: list[PilotRow], settings: LLMSettings, seed: str, *, transport: httpx.AsyncBaseTransport | None = None,
+):
+    async with httpx.AsyncClient(timeout=settings.timeout, trust_env=False, transport=transport) as client:
+        variants = gateways(settings, client, seed)
+        outcomes = await collect(rows, variants)
+        return outcomes, tuple(item.stats.snapshot() for item in variants)
 
 
 def tables(rows, results, stats, metadata) -> dict[str, list[list]]:
@@ -202,15 +212,10 @@ def main():
                          'Reasoning effort': settings.reasoning_effort, 'Температура': settings.temperature,
                          'Top P': settings.top_p, 'Максимум токенов': settings.max_tokens,
                          'Формат вывода': settings.structured_output, 'Режим': 'без каскада, без контекста, без кэша',
-                         'Защита от инъекций': 'off в обоих вариантах', 'Профиль': 'встроенный default'})
+                         'Защита от инъекций': 'off в обоих вариантах', 'Профиль': 'встроенный default',
+                         'Таймаут HTTPX и шлюза, с': settings.timeout})
 
-        async def run():
-            async with httpx.AsyncClient(trust_env=False) as client:
-                variants = gateways(settings, client, seed)
-                outcomes = await collect(rows, variants)
-                return outcomes, tuple(item.stats.snapshot() for item in variants)
-
-        results, stats = asyncio.run(run())
+        results, stats = asyncio.run(run_comparison(rows, settings, seed))
     append_sheets(args.input, args.output, result_sheets(tables(rows, results, stats, metadata), detail=DETAIL))
     print(args.output)
     return int(args.run and any(
