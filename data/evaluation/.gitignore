@@ -1,2 +1,5 @@
 # Generated review books contain example messages and annotation data.
 *.xlsx
+# Private evaluation samples and local reports
+*.jsonl
+*.json

@@ -80,6 +80,13 @@ def _table(book: ZipFile, path: str, shared: list[str]) -> dict[str, dict[str, s
 
 
 def load_pilot(path: Path, *, allow_ellipsis_variant: bool = False) -> list[PilotRow]:
+    rows, _ = load_review(path, allow_ellipsis_variant=allow_ellipsis_variant)
+    return rows
+
+
+def load_review(
+    path: Path, *, allow_ellipsis_variant: bool = False,
+) -> tuple[list[PilotRow], dict[str, dict[str, str]]]:
     with ZipFile(path) as book:
         targets = {item.attrib['Id']: item.attrib['Target'] for item in ET.fromstring(book.read(RELS))}
         sheets = {sheet.attrib['name']: targets[sheet.attrib[f'{{{DOC_REL}}}id']]
@@ -118,7 +125,7 @@ def load_pilot(path: Path, *, allow_ellipsis_variant: bool = False) -> list[Pilo
         else:
             excluded = None
         result.append(PilotRow(key, text, labels, excluded))
-    return result
+    return result, compared
 
 
 def result_sheets(tables: dict[str, list[list]], *, detail: str) -> dict[str, bytes]:

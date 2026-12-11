@@ -1,0 +1,4 @@
+{"message_id":"s1","text":"Спасибо за помощь","labels":{"spam":0,"harassment":0},"prediction":{"spam":0,"harassment":0},"recommendation":"allow"}
+{"message_id":"s2","text":"Срочно подпишись на мой магазин!","labels":{"spam":1,"harassment":0},"prediction":{"spam":1,"harassment":0},"recommendation":"review"}
+{"message_id":"s3","text":"Вот адрес магазина","context":[{"message_id":"parent","text":"Где можно купить?"}],"labels":{"spam":0,"harassment":null},"prediction":{"spam":1,"harassment":0},"recommendation":"review"}
+{"message_id":"s4","text":"Рассылка без запроса, заходите за скидкой","labels":{"spam":1},"prediction":{"spam":0},"recommendation":"allow"}
