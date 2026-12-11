@@ -4,8 +4,22 @@ from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg import OperationalError
-from storage.postgres import Expired, QueueFull
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException
+
+from storage.postgres import Expired, QueueFull
+
+
+class ErrorInfo(BaseModel):
+    code: str
+    message: str
+    retryable: bool
+    request_id: str
+
+
+class ErrorResponse(BaseModel):
+    detail: str
+    error: ErrorInfo
 
 
 CODES = {

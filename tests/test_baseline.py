@@ -75,6 +75,19 @@ class BaselineTests(unittest.TestCase):
         baseline = json.loads((FIXTURES / "openapi_before.json").read_text(encoding="utf-8"))
         actual = json.loads(json.dumps(app.openapi()))
         schemas = actual["components"]["schemas"]
+        for methods in actual["paths"].values():
+            for operation in methods.values():
+                error = operation["responses"].pop("default")
+                self.assertEqual(error["content"]["application/json"]["schema"]["$ref"],
+                                 "#/components/schemas/ErrorResponse")
+                self.assertNotIn("422", operation["responses"])
+        for methods in baseline["paths"].values():
+            for operation in methods.values():
+                operation["responses"].pop("422", None)
+        for name in ("HTTPValidationError", "ValidationError"):
+            baseline["components"]["schemas"].pop(name)
+        self.assertIn("error", schemas.pop("ErrorResponse")["required"])
+        self.assertEqual(set(schemas.pop("ErrorInfo")["required"]), {"code", "message", "request_id", "retryable"})
         message_id = schemas["ClassifyRequest"]["properties"]["message_id"]
         self.assertNotIn("default", message_id)
         self.assertNotIn("message_id", schemas["ClassifyRequest"]["required"])
