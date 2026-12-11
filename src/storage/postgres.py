@@ -249,7 +249,7 @@ class Storage:
                     lease_until = now() + make_interval(secs => %s), error = NULL
                 FROM ready, pg_message_versions AS msg
                 WHERE job.id = ready.id AND msg.id = job.message_version_id
-                RETURNING job.id, job.attempts, job.retry_base, msg.payload
+                RETURNING job.id, job.attempts, job.retry_base, msg.payload, msg.tenant_id, msg.integration_id, job.queue
                 """,
                 (MAX_ATTEMPTS, lease_seconds),
             )

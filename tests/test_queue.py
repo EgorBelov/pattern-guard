@@ -350,3 +350,28 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                 results = await asyncio.gather(submit(), submit())
                 self.assertEqual([r.status_code for r in results], [200, 200])
                 self.assertEqual((await submit(reason="other")).status_code, 409)
+
+    async def test_persistent_analytics(self):
+        from contracts.models import Usage
+        from observability.economics import Economics
+        from observability.history import History, observed_classification
+        from contracts.models import ClassifyRequest
+
+        async def sample(*args):
+            Economics().record("gigachat", "test", "first", Usage(prompt_tokens=5), 0.003)
+            return None
+
+        async with queue_client() as client:
+            state = app.state
+            for tenant in ("other", state.tenant_id):
+                history = History(state.storage, tenant, state.integration_id, "audit")
+                await observed_classification(sample, None, ClassifyRequest(text="test"), None, history=history)
+            await client.post("/v1/classify", headers=AUTHORIZATION, json={"text": "test"})
+        async with queue_client() as client:
+            async def query(path):
+                return (await client.get("/v1/analytics/" + path, headers=AUTHORIZATION)).json()
+            self.assertEqual((await query("summary"))["classifications"], 2)
+            self.assertEqual((await query("summary?source=direct"))["allowed"], 1)
+            self.assertEqual((await query("usage?model=test"))["estimated_cost_usd"], 0.003)
+            self.assertEqual((await query("usage?source=direct"))["calls"], 0)
+            self.assertEqual(await query("signals"), {})

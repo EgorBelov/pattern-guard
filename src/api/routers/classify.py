@@ -6,6 +6,7 @@ from contracts.models import ClassifyRequest, LocalVerdict, Verdict
 from llm.gateway import InvalidModelOutput, ProviderFailure
 from moderation.classifier import classify_message
 from moderation.profile import UnknownProfile
+from observability.history import History, observed_classification
 
 
 router = APIRouter()
@@ -15,7 +16,9 @@ router = APIRouter()
 async def classify(message: ClassifyRequest, request: Request) -> Verdict | LocalVerdict:
     state = request.app.state
     try:
-        return await classify_message(state.gateway, message, state.profiles, memo=state.signal_memo)
+        history = History(state.storage, state.tenant_id, state.integration_id, "direct") if state.storage else None
+        return await observed_classification(classify_message, state.gateway, message, state.profiles,
+                                             history=history, memo=state.signal_memo)
     except UnknownProfile as exc:
         raise HTTPException(422, f"unknown profile: {exc}") from exc
     except InvalidModelOutput as exc:

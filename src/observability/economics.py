@@ -1,7 +1,11 @@
+from contextvars import ContextVar
 from collections import Counter
 from dataclasses import dataclass, field
 
 from contracts.models import Usage
+
+
+current_calls: ContextVar[list | None] = ContextVar("current_calls", default=None)
 
 
 @dataclass
@@ -36,6 +40,9 @@ class Economics:
         self.models: dict[tuple[str, str], CallTotals] = {}
 
     def record(self, provider: str, model: str, stage: str, usage: Usage | None, cost: float | None) -> None:
+        if (calls := current_calls.get()) is not None:
+            calls.append(dict(provider=provider, model=model, stage=stage, cost=cost,
+                              **(usage.model_dump(exclude_none=True) if usage else {})))
         self.total.add(stage, usage, cost)
         self.stages.setdefault(stage, CallTotals()).add(stage, usage, cost)
         self.models.setdefault((provider, model), CallTotals()).add(stage, usage, cost)

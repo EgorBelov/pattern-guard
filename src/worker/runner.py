@@ -15,6 +15,7 @@ from llm.config import LLMSettings
 from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure, warn_provider_data
 from moderation.classifier import classify_message
 from moderation.profile import ProfileStore, UnknownProfile
+from observability.history import History, observed_classification
 from settings import worker_concurrency
 from storage.postgres import MAX_ATTEMPTS, Storage
 
@@ -28,7 +29,10 @@ async def process_job(
     job_id, attempt = job["id"], job["attempts"]
     message = MessageVersion.model_validate(job["payload"])
     try:
-        verdict = await classify_message(gateway, message, profiles, job_id=job_id, memo=memo)
+        history = (History(storage, job["tenant_id"], job["integration_id"], job["queue"])
+                   if "tenant_id" in job else None)
+        verdict = await observed_classification(classify_message, gateway, message, profiles,
+                                                history=history, job_id=job_id, memo=memo)
     except UnknownProfile:
         logger.warning("job=%s attempt=%s error=unknown_profile", job_id, attempt)
         await storage.finish(job_id, attempt, "failed", error="unknown_profile")
