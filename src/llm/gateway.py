@@ -20,7 +20,7 @@ from utils.masking import mask_texts
 
 from .config import LLMSettings
 from .prompts import Prompts, load_prompts, with_routing
-from .usage import CallMetrics, read_usage
+from .usage import CallMetrics, estimate_cost, read_usage
 
 
 logger = logging.getLogger(__name__)
@@ -159,7 +159,7 @@ class Gateway:
         prompts, signal_model = refinement_contract(self.registry, classes, settings.prompt_injection_guard)
         return await self._classify(message, system=prompts.for_request(bool(message.context)),
                                     model=self.refinement_model, signal_model=signal_model,
-                                    format_spec=response_format(settings, signal_model))
+                                    format_spec=response_format(settings, signal_model), refinement=True)
 
     @property
     def refinement_model(self) -> str:
@@ -167,7 +167,7 @@ class Gateway:
 
     async def _classify(
         self, message: MessageWithContext, *, system: str, model: str, signal_model: type[SignalsBase],
-        format_spec: dict, retry_format: bool = False,
+        format_spec: dict, retry_format: bool = False, refinement: bool = False,
     ) -> ModelResult:
         settings = self.settings
         try:
@@ -205,7 +205,7 @@ class Gateway:
         if settings.max_tokens is not None:
             body["max_tokens"] = settings.max_tokens
 
-        payload, metrics = await self._complete(body, retry_format=retry_format)
+        payload, metrics = await self._complete(body, retry_format=retry_format, refinement=refinement)
         try:
             signals = parse_signals(payload, local_message, signal_model)
             for entry in signals.evidence:
@@ -222,7 +222,7 @@ class Gateway:
             raise
         return ModelResult(signals, metrics.usage, metrics.latency_ms)
 
-    async def _complete(self, body: dict, *, retry_format: bool) -> tuple[object, CallMetrics]:
+    async def _complete(self, body: dict, *, retry_format: bool, refinement: bool) -> tuple[object, CallMetrics]:
         settings = self.settings
         latency_ms = None
         failure = None
@@ -267,6 +267,9 @@ class Gateway:
         finally:
             if latency_ms is not None:
                 self.stats.record_call(latency_ms, usage)
+                stage = "refinement" if refinement else "format_retry" if retry_format else "first"
+                self.stats.economics.record(settings.provider, body["model"], stage, usage,
+                                            estimate_cost(settings, usage, body["model"]))
         metrics = CallMetrics(usage, latency_ms)
         if failure is not None:
             self.stats.provider_failures[failure.code] += 1

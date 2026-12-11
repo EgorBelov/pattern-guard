@@ -71,6 +71,9 @@ class LLMSettings:
     prompt_injection_guard: bool = False
     refinement_enabled: bool = False
     refinement_model: str | None = None
+    refinement_price_input: float | None = None
+    refinement_price_output: float | None = None
+    refinement_price_cached_input: float | None = None
 
     @property
     def max_calls_per_message(self) -> int:
@@ -116,6 +119,9 @@ class LLMSettings:
             price_input=optional_price("LLM_PRICE_INPUT_PER_1M"),
             price_output=optional_price("LLM_PRICE_OUTPUT_PER_1M"),
             price_cached_input=optional_price("LLM_PRICE_CACHED_INPUT_PER_1M"),
+            refinement_price_input=optional_price("LLM_REFINEMENT_PRICE_INPUT_PER_1M"),
+            refinement_price_output=optional_price("LLM_REFINEMENT_PRICE_OUTPUT_PER_1M"),
+            refinement_price_cached_input=optional_price("LLM_REFINEMENT_PRICE_CACHED_INPUT_PER_1M"),
             structured_output=structured, max_tokens=env_int("LLM_MAX_TOKENS", None, 1),
             max_concurrency=env_int("LLM_MAX_CONCURRENCY", worker_concurrency(), 1),
             prompt_injection_guard=env_switch("PGUARD_PROMPT_INJECTION_GUARD"),

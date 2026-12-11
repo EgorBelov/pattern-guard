@@ -38,14 +38,21 @@ def combine_metrics(calls: list[CallMetrics]) -> CallMetrics:
     return CallMetrics(usage, total([call.latency_ms for call in calls]))
 
 
-def estimate_cost(settings: LLMSettings, usage: Usage | None) -> float | None:
-    prices = settings.price_input, settings.price_output
+def estimate_cost(settings: LLMSettings, usage: Usage | None, model: str | None = None) -> float | None:
+    if model is not None and model != settings.model:
+        prices = settings.refinement_price_input, settings.refinement_price_output
+        cached_price = settings.refinement_price_cached_input
+    else:
+        prices = settings.price_input, settings.price_output
+        cached_price = settings.price_cached_input
     if usage is None or None in prices or usage.prompt_tokens is None or usage.completion_tokens is None:
         return None
     cached = min(usage.cached_prompt_tokens or 0, usage.prompt_tokens)
-    cached_price = settings.price_cached_input if settings.price_cached_input is not None else settings.price_input
+    input_price, output_price = prices
+    if cached_price is None:
+        cached_price = input_price
     return (
-        (usage.prompt_tokens - cached) / 1_000_000 * settings.price_input
+        (usage.prompt_tokens - cached) / 1_000_000 * input_price
         + cached / 1_000_000 * cached_price
-        + usage.completion_tokens / 1_000_000 * settings.price_output
+        + usage.completion_tokens / 1_000_000 * output_price
     )

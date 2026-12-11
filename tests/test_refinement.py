@@ -94,6 +94,9 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(verdict['usage']['total_tokens'], 50)
         self.assertEqual(verdict['refinement']['usage']['total_tokens'], 25)
         self.assertIsNone(verdict['estimated_cost_usd'])
+        self.assertEqual(stats["economics"]["unpriced_calls"], 2)
+        self.assertIsNone(stats["economics"]["cost_per_1000_usd"])
+        self.assertAlmostEqual(stats["economics"]["known_cost_usd"], 0.000050)
         self.assertEqual(verdict['matched_signals'], ['spam', 'harassment'])
         self.assertEqual(verdict['signals']['evidence'], [
             {**other, 'source_id': 'secret-current'},
@@ -208,3 +211,17 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {'PGUARD_REFINEMENT': 'true'}, clear=True):
             with self.assertRaisesRegex(ValueError, 'PGUARD_REFINEMENT'):
                 LLMSettings.from_env()
+
+    async def test_separate_refinement_tariff(self):
+        replies = iter([first("harassment"), focused()])
+        async with with_provider(
+            lambda _: complete(next(replies)), PGUARD_REFINEMENT="on", LLM_REFINEMENT_MODEL="second",
+            LLM_PRICE_INPUT_PER_1M="1", LLM_PRICE_OUTPUT_PER_1M="1",
+            LLM_REFINEMENT_PRICE_INPUT_PER_1M="2", LLM_REFINEMENT_PRICE_OUTPUT_PER_1M="2",
+        ) as client:
+            verdict = await self.direct(client)
+            economy = (await client.get("/v1/stats", headers=AUTH)).json()["economics"]
+        self.assertAlmostEqual(verdict["estimated_cost_usd"], 0.000075)
+        self.assertAlmostEqual(economy["estimated_cost_usd"], 0.000075)
+        self.assertEqual(economy["stages"], {"first": 1, "refinement": 1})
+        self.assertEqual(len(economy["models"]), 2)

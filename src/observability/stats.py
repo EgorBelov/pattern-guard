@@ -4,9 +4,12 @@ from statistics import mean
 
 from contracts.models import Usage
 
+from .economics import Economics
+
 
 class Stats:
     def __init__(self) -> None:
+        self.economics = Economics()
         self.model_calls = 0
         self.level_zero_reviews = 0
         self.format_retries = 0
@@ -28,6 +31,7 @@ class Stats:
         latencies = sorted(self.latencies)
         count = len(latencies)
         return {
+            "economics": self.economics.snapshot(),
             "model_calls": self.model_calls,
             "level_zero_reviews": self.level_zero_reviews,
             "format_retries": self.format_retries,

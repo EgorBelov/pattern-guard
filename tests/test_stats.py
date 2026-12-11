@@ -59,6 +59,10 @@ class StatsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(verdict["usage"], expected)
         self.assertEqual(verdict["model_calls"], 2)
         self.assertAlmostEqual(verdict["estimated_cost_usd"], 0.000235)
+        economy = stats["economics"]
+        self.assertEqual(economy["stages"], {"first": 1, "format_retry": 1})
+        self.assertAlmostEqual(economy["cost_per_1000_usd"], 0.235)
+        self.assertEqual(economy["models"][0]["known_tokens"], expected)
         self.assertEqual(stats["model_calls"], 2)
         self.assertEqual(stats["format_retries"], 1)
         self.assertEqual(stats["tokens"], expected)
@@ -98,6 +102,8 @@ class StatsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status_code, 503)
         self.assertEqual(stats["model_calls"], 1)
         self.assertEqual(stats["provider_failures"], {"provider_http_429": 1})
+        self.assertIsNone(stats["economics"]["estimated_cost_usd"])
+        self.assertEqual(stats["economics"]["unpriced_calls"], 1)
 
     def test_latency_window_uses_only_last_1000_calls(self):
         stats = Stats()
@@ -106,3 +112,26 @@ class StatsTests(unittest.IsolatedAsyncioTestCase):
         snapshot = stats.snapshot()
         self.assertEqual(snapshot["model_calls"], 1001)
         self.assertEqual(snapshot["latency_ms"], dict(count=1000, mean=500.5, p50=500, p95=950))
+
+
+class EconomicsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_partial_cache_usage_and_cached_classification(self):
+        replies = iter([
+            response("bad format", dict(prompt_tokens=20, completion_tokens=5, prompt_cache_hit_tokens=10)),
+            response(json.dumps(SIGNALS), dict(prompt_tokens=20, completion_tokens=5)),
+        ])
+        async with with_provider(
+            lambda _: next(replies), LLM_PRICE_INPUT_PER_1M="1", LLM_PRICE_OUTPUT_PER_1M="2",
+            LLM_PRICE_CACHED_INPUT_PER_1M="0.5", PGUARD_CACHE="memory",
+        ) as client:
+            first = await client.post("/v1/classify", json={"text": "test"}, headers=AUTH)
+            cached = await client.post("/v1/classify", json={"text": "test"}, headers=AUTH)
+            stats = (await client.get("/v1/stats", headers=AUTH)).json()
+        self.assertTrue(cached.json()["cache_hit"])
+        econ = stats["economics"]
+        self.assertAlmostEqual(first.json()["estimated_cost_usd"], 0.000055)
+        self.assertAlmostEqual(econ["estimated_cost_usd"], 0.000055)
+        self.assertAlmostEqual(econ["by_stage"]["format_retry"]["estimated_cost_usd"], 0.000030)
+        self.assertEqual(econ["classifications"], 2)
+        self.assertEqual(econ["calls"], 2)
+        self.assertAlmostEqual(econ["cost_per_1000_usd"], 0.0275)

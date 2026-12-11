@@ -45,6 +45,7 @@ async def classify_message(
 
     try:
         profile = profiles.resolve(message.profile_id)
+        gateway.stats.economics.classifications += 1
         metadata = dict(
             profile_id=profile.id, profile_digest=profile.digest,
             registry_version=gateway.registry.version, registry_digest=gateway.registry.digest,
@@ -78,7 +79,13 @@ async def classify_message(
             if refinement.model_calls:
                 calls.append(refinement_metrics)
         metrics = combine_metrics(calls)
-        mixed_models = refinement and refinement.model_calls and refinement.model != settings.model
+        # Price each HTTP attempt separately: cache usage may be missing on just one response.
+        prices = [
+            estimate_cost(settings, call.usage, refinement.model
+                          if refinement and refinement.model_calls and i == len(calls) - 1 else settings.model)
+            for i, call in enumerate(calls)
+        ]
+        cost = sum(prices) if prices and None not in prices else None
         decision = decide(
             signals, message.text, profile, context_expected=message.context_expected, registry=gateway.registry,
             possible_prompt_injection=possible_prompt_injection,
@@ -97,7 +104,7 @@ async def classify_message(
             usage=metrics.usage,
             latency_ms=metrics.latency_ms,
             model_calls=len(calls),
-            estimated_cost_usd=None if mixed_models else estimate_cost(settings, metrics.usage),
+            estimated_cost_usd=cost,
             cache_hit=cache_hit,
             refinement=refinement,
             **metadata,
