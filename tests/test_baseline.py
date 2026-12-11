@@ -121,6 +121,13 @@ class BaselineTests(unittest.TestCase):
         self.assertIn({"$ref": "#/components/schemas/StoredVerdict"}, job_verdict["anyOf"])
         job_verdict["anyOf"][0]["$ref"] = "#/components/schemas/Verdict"
         schemas["Signals"]["required"] = baseline_signals["required"]
+        for path in ("/live", "/ready"):
+            self.assertNotIn("security", actual["paths"].pop(path)["get"])
+        queue = actual["paths"].pop("/v1/queue/stats")["get"]
+        self.assertIn({"HTTPBearer": []}, queue["security"])
+        self.assertEqual(set(schemas.pop("QueueStats")["properties"]), {"live", "audit", "workers"})
+        self.assertIn("oldest_queued_seconds", schemas.pop("QueueCounts")["properties"])
+        self.assertEqual(set(schemas.pop("WorkerCounts")["properties"]), {"active", "paused"})
         stats = actual["paths"].pop("/v1/stats")["get"]
         self.assertIn({"HTTPBearer": []}, stats["security"])
         self.assertIn("200", stats["responses"])

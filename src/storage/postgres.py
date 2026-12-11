@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 
 from contracts.models import (
     LEGACY_SIGNAL_SCHEMA_VERSIONS, LEGACY_VERDICT_SCHEMA_VERSIONS,
-    JobResult, LocalVerdict, MessageEvent, MessageVersion, StoredSignals, Verdict,
+    JobResult, LocalVerdict, MessageEvent, MessageVersion, QueueCounts, QueueStats, WorkerCounts, StoredSignals, Verdict,
 )
 from settings import env_int
 
@@ -262,3 +262,58 @@ class Storage:
                 """,
                 (key, Jsonb(signals)),
             )
+
+    async def heartbeat(self, worker_id: UUID, cooldown: float) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute("""
+                INSERT INTO pg_worker_heartbeats (id, expires_at, paused_until)
+                VALUES (%s, now() + interval '15 seconds', now() + make_interval(secs => %s))
+                ON CONFLICT (id) DO UPDATE SET expires_at = excluded.expires_at,
+                    paused_until = excluded.paused_until
+            """, (worker_id, cooldown))
+            await conn.execute("DELETE FROM pg_worker_heartbeats WHERE expires_at <= now()")
+
+    async def unregister(self, worker_id: UUID) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute("DELETE FROM pg_worker_heartbeats WHERE id = %s", (worker_id,))
+
+    async def worker_counts(self) -> WorkerCounts:
+        # All consumers claim from the same pool across tenants and integrations.
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("""
+                SELECT count(*) FILTER (WHERE paused_until <= now()) AS active,
+                       count(*) FILTER (WHERE paused_until > now()) AS paused
+                FROM pg_worker_heartbeats WHERE expires_at > now()
+            """)
+            return WorkerCounts(**await cur.fetchone())
+
+    async def queue_stats(self, tenant_id: str, integration_id: str) -> QueueStats:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("""
+                SELECT q.name,
+                       count(*) FILTER (WHERE status = 'queued') AS queued,
+                       count(*) FILTER (WHERE status = 'running') AS running,
+                       extract(epoch FROM now() - min(created_at)
+                           FILTER (WHERE status = 'queued')) AS oldest_queued_seconds,
+                       count(*) FILTER (WHERE status = 'completed') AS completed_1h,
+                       count(*) FILTER (WHERE status = 'failed') AS failed_1h,
+                       count(*) FILTER (WHERE status = 'needs_review') AS needs_review_1h,
+                       (SELECT j.finished_at FROM pg_jobs j
+                        JOIN pg_message_versions m ON m.id = j.message_version_id
+                        WHERE j.queue = q.name AND j.status = 'completed' AND j.finished_at IS NOT NULL
+                          AND (m.tenant_id, m.integration_id) = (%s, %s)
+                        ORDER BY j.finished_at DESC LIMIT 1) AS last_completed_at
+                FROM (VALUES ('live'), ('audit')) AS q(name)
+                LEFT JOIN (
+                    SELECT queue, status, created_at FROM pg_jobs j
+                    JOIN pg_message_versions m ON m.id = j.message_version_id
+                    WHERE (m.tenant_id, m.integration_id) = (%s, %s)
+                      AND (status IN ('queued', 'running') OR finished_at >= now() - interval '1 hour')
+                ) AS recent ON recent.queue = q.name
+                GROUP BY q.name
+            """, (tenant_id, integration_id, tenant_id, integration_id))
+            queues = {}
+            for row in await cur.fetchall():
+                name = row.pop("name")
+                queues[name] = QueueCounts(**row)
+        return QueueStats(**queues, workers=await self.worker_counts())

@@ -84,6 +84,8 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
         payload = {"text": "Спасибо!"}
         async with api_client() as client:
             self.assertEqual((await client.get("/health")).status_code, 200)
+            self.assertEqual((await client.get("/live")).status_code, 200)
+            self.assertEqual((await client.get("/ready")).status_code, 200)
             self.assertEqual((await client.post("/v1/classify", json=payload)).status_code, 401)
             result = await client.post("/v1/classify", json=payload, headers=AUTHORIZATION)
             self.assertEqual(result.status_code, 200, result.text)

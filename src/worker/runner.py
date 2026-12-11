@@ -2,7 +2,8 @@ import asyncio
 import logging
 import random
 import signal
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+from uuid import uuid4
 
 import httpx
 from psycopg import OperationalError
@@ -47,19 +48,46 @@ async def process_job(
     await storage.finish(job_id, attempt, "completed", verdict=verdict)
 
 
+async def connect_storage(storage: Storage) -> Storage | None:
+    try:
+        await storage.open()
+        await storage.initialize()
+    except OperationalError:
+        await storage.close()
+        logger.warning("PostgreSQL unavailable, retrying connection")
+        return None
+    except BaseException:
+        await storage.close()
+        raise
+    return storage
+
+
+async def reconnect(stopping: asyncio.Event) -> Storage | None:
+    delay = 1
+    while not stopping.is_set():
+        await wait_or_stop(stopping, delay)
+        if stopping.is_set():
+            break
+        storage = await connect_storage(Storage())
+        if storage is not None:
+            return storage
+        delay = min(delay * 2, 30)
+    return None
+
+
 async def run_worker() -> None:
     settings = LLMSettings.from_env()
     cache_settings = CacheSettings()
-    storage = Storage()
     profiles = ProfileStore.from_env()
     stopping = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, stopping.set)
 
+    storage = await connect_storage(Storage()) or await reconnect(stopping)
+    if storage is None:
+        return
     try:
-        await storage.open()
-        await storage.initialize()
         warn_provider_data(settings)
         async with httpx.AsyncClient(timeout=settings.timeout) as client:
             gateway = Gateway(settings, client)
@@ -92,8 +120,23 @@ async def consume_queue(
     logger.info("Worker started provider=%s model=%s concurrency=%d",
                 gateway.settings.provider, gateway.settings.model, concurrency)
     async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(_heartbeat(storage, gateway, stopping), name="worker-heartbeat")
         for index in range(concurrency):
             tasks.create_task(_consume(storage, gateway, profiles, stopping, memo), name=f"consumer-{index + 1}")
+
+
+async def _heartbeat(storage: Storage, gateway: Gateway, stopping: asyncio.Event) -> None:
+    worker_id = uuid4()
+    try:
+        while not stopping.is_set():
+            try:
+                await storage.heartbeat(worker_id, gateway.cooldown_remaining())
+            except OperationalError:
+                logger.warning("Cannot record worker heartbeat")
+            await wait_or_stop(stopping, 5)
+    finally:
+        with suppress(OperationalError):
+            await storage.unregister(worker_id)
 
 
 async def _consume(

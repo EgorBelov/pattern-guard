@@ -1,7 +1,7 @@
-import logging
+import asyncio
 import os
 import sys
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 if __name__ == "__main__":
@@ -20,33 +20,37 @@ from llm.config import LLMSettings
 from llm.gateway import Gateway, warn_provider_data
 from moderation.profile import ProfileStore
 from storage.postgres import Storage
-from worker.runner import background_worker
+from worker.runner import background_worker, connect_storage, reconnect
 
 
-logger = logging.getLogger(__name__)
+async def recover_queue(app: FastAPI, cache_settings: CacheSettings, stopping: asyncio.Event) -> None:
+    storage = await reconnect(stopping)
+    if storage is None:
+        return
+    state = app.state
+    state.storage = storage
+    if cache_settings.mode == "postgres":
+        state.signal_memo.store = cache_settings.create(storage)
+    async with background_worker(storage, state.gateway, state.profiles, state.signal_memo):
+        await stopping.wait()
 
 
 @asynccontextmanager
-async def optional_storage(configured: bool):
-    if not configured:
-        yield None
-        return
-    storage = Storage()
-    try:
-        await storage.open()
-        await storage.initialize()
-    except OperationalError:
-        await storage.close()
-        logger.warning("PostgreSQL unavailable. Starting without the queue worker")
-        yield None
-    except BaseException:
-        await storage.close()
-        raise
+async def queue_worker(app: FastAPI, cache_settings: CacheSettings):
+    state = app.state
+    if state.storage is not None:
+        async with background_worker(state.storage, state.gateway, state.profiles, state.signal_memo):
+            yield
+    elif state.database_configured:
+        stopping = asyncio.Event()
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(recover_queue(app, cache_settings, stopping))
+            try:
+                yield
+            finally:
+                stopping.set()
     else:
-        try:
-            yield storage
-        finally:
-            await storage.close()
+        yield
 
 
 @asynccontextmanager
@@ -63,17 +67,20 @@ async def lifespan(app: FastAPI):
     cache_settings = CacheSettings()
     app.state.database_configured = bool(os.environ.get("DATABASE_URL"))
     settings = LLMSettings.from_env()
-    async with optional_storage(app.state.database_configured) as storage:
-        app.state.storage = storage
+    storage = await connect_storage(Storage()) if app.state.database_configured else None
+    app.state.storage = storage
+    try:
         warn_provider_data(settings)
         async with httpx.AsyncClient(timeout=settings.timeout) as client:
             gateway = Gateway(settings, client)
             app.state.gateway = gateway
             async with SignalMemo(cache_settings.create(storage)) as memo:
                 app.state.signal_memo = memo
-                worker = background_worker(storage, gateway, app.state.profiles, memo) if storage else nullcontext()
-                async with worker:
+                async with queue_worker(app, cache_settings):
                     yield
+    finally:
+        if app.state.storage is not None:
+            await app.state.storage.close()
 
 
 async def database_unavailable(_request: Request, _error: OperationalError) -> JSONResponse:

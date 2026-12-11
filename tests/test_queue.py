@@ -154,6 +154,15 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         conflict = await client.post("/v1/messages", headers=headers, json={**edit, "event_id": "e1"})
         self.assertEqual(conflict.status_code, 409)
 
+        self.assertEqual((await client.get("/ready")).status_code, 503)
+
+        async def live_stats():
+            response = await client.get("/v1/queue/stats", headers=headers)
+            return response.json()["live"]
+
+        age = (await live_stats())["oldest_queued_seconds"]
+        await asyncio.sleep(0.02)
+        self.assertGreater((await live_stats())["oldest_queued_seconds"], age)
         worker = await asyncio.create_subprocess_exec(
             sys.executable, "-B", "-m", "worker",
             cwd=PROJECT_ROOT, env={**os.environ, "PYTHONPATH": str(PROJECT_ROOT / "src")},
@@ -166,6 +175,8 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                     if all(result["status"] == "completed" for result in results):
                         break
                     await asyncio.sleep(0.1)
+            self.assertEqual((await client.get("/ready")).status_code, 200)
+            self.assertIsNone((await live_stats())["oldest_queued_seconds"])
             recovered, latest, _ = results
             self.assertEqual(recovered["attempts"], 2)
             self.assertFalse(recovered["is_current"])
@@ -180,3 +191,67 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
             if worker.returncode is None:
                 worker.terminate()
                 await asyncio.wait_for(worker.wait(), timeout=5)
+        self.assertEqual((await client.get("/ready")).status_code, 503)
+
+    async def test_queue_health_isolation_and_expired_worker(self):
+        with patch("main.background_worker", return_value=nullcontext()):
+            async with queue_client() as client:
+                storage = app.state.storage
+                path = "/v1/queue/stats"
+                self.assertEqual((await client.get(path)).status_code, 401)
+                self.assertEqual((await client.get("/live")).status_code, 200)
+                self.assertEqual((await client.get("/ready")).status_code, 503)
+                worker = uuid4()
+                await storage.heartbeat(worker, 60)
+                self.assertEqual((await client.get("/ready")).status_code, 503)
+                stats = (await client.get(path, headers=AUTHORIZATION)).json()
+                self.assertEqual(stats["workers"], {"active": 0, "paused": 1})
+                self.assertIsNone(stats["audit"]["oldest_queued_seconds"])
+                await storage.heartbeat(worker, 0)
+                self.assertEqual((await client.get("/ready")).status_code, 200)
+                event = dict(message_id="m", event_id="e", version=1, text="Спасибо!", queue="audit")
+                accepted = await client.post("/v1/messages", headers=AUTHORIZATION, json=event)
+                self.assertEqual(accepted.status_code, 202)
+                stats = (await client.get(path, headers=AUTHORIZATION)).json()
+                self.assertEqual(stats["live"]["queued"], 0)
+                self.assertEqual(stats["audit"]["queued"], 1)
+                self.assertGreaterEqual(stats["audit"]["oldest_queued_seconds"], 0)
+                self.assertEqual((await storage.queue_stats("other", app.state.integration_id)).audit.queued, 0)
+                self.assertEqual((await storage.queue_stats(app.state.tenant_id, "other")).audit.queued, 0)
+                job = await storage.claim(10)
+                stats = (await client.get(path, headers=AUTHORIZATION)).json()
+                self.assertEqual(stats["audit"]["running"], 1)
+                await storage.finish(job["id"], 1, "failed", error="test")
+                async with storage.pool.connection() as conn:
+                    await conn.execute("UPDATE pg_worker_heartbeats SET expires_at = now() WHERE id = %s", (worker,))
+                self.assertEqual((await client.get("/ready")).status_code, 503)
+                stats = (await client.get(path, headers=AUTHORIZATION)).json()
+                self.assertEqual(stats["audit"]["failed_1h"], 1)
+                self.assertEqual(stats["workers"]["active"], 0)
+
+    async def test_recovers_once_after_initial_database_error(self):
+        from psycopg import OperationalError
+        from cache.store import PostgresSignalCache
+        from storage.postgres import Storage
+
+        with patch.dict(os.environ, PGUARD_CACHE="postgres"), patch("main.Storage", autospec=True) as initial:
+            initial.return_value.open.side_effect = OperationalError("offline")
+            async with queue_client() as client:
+                self.assertEqual((await client.get("/ready")).status_code, 503)
+                async with asyncio.timeout(6):
+                    while (await client.get("/ready")).status_code != 200:
+                        await asyncio.sleep(0.05)
+                self.assertIsInstance(app.state.signal_memo.store, PostgresSignalCache)
+                self.assertIsInstance(app.state.storage, Storage)
+                event = dict(message_id="m", event_id="e", version=1, text="Спасибо!")
+                result = await client.post("/v1/messages", headers=AUTHORIZATION, json=event)
+                self.assertEqual(result.status_code, 202)
+                async with asyncio.timeout(5):
+                    while True:
+                        stats = (await client.get("/v1/queue/stats", headers=AUTHORIZATION)).json()
+                        if stats["live"]["completed_1h"]:
+                            break
+                        await asyncio.sleep(0.05)
+                self.assertIsNotNone(stats["live"]["last_completed_at"])
+                self.assertEqual(stats["workers"]["active"], 1)
+                initial.return_value.close.assert_awaited_once()

@@ -254,3 +254,24 @@ class JobResult(Contract):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     updated_at: datetime | None = None
+
+
+class QueueCounts(Contract):
+    queued: int = 0
+    running: int = 0
+    oldest_queued_seconds: float | None = None
+    last_completed_at: datetime | None = None
+    completed_1h: int = 0
+    failed_1h: int = 0
+    needs_review_1h: int = 0
+
+
+class WorkerCounts(Contract):
+    active: int
+    paused: int
+
+
+class QueueStats(Contract):
+    live: QueueCounts
+    audit: QueueCounts
+    workers: WorkerCounts
