@@ -6,6 +6,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from llm.prompts import PROMPT_VERSION
 from registry import Registry, get_registry
 
 from .quotes import QuoteMismatch, restore_quote
@@ -21,10 +22,14 @@ def nonblank(value: str) -> str:
 ExternalId = Annotated[str, Field(min_length=1, max_length=128), AfterValidator(nonblank)]
 MessageText = Annotated[str, Field(min_length=1, max_length=4000), AfterValidator(nonblank)]
 REGISTRY = get_registry()
-VERDICT_SCHEMA_VERSION = "4"
+VERDICT_SCHEMA_VERSION = "7"
 LOCAL_VERDICT_SCHEMA_VERSION = "5"
-CASCADE_VERDICT_SCHEMA_VERSION = "6"
+CASCADE_VERDICT_SCHEMA_VERSION = "8"
 LEGACY_VERDICT_SCHEMA_VERSIONS = {"1", "2", "3"}
+LEGACY_SIGNAL_SCHEMA_VERSIONS = {
+    "politics": LEGACY_VERDICT_SCHEMA_VERSIONS,
+    "identity_attack": LEGACY_VERDICT_SCHEMA_VERSIONS | {"4", "6"},
+}
 SignalName = Literal[*REGISTRY.codes]
 JobStatus = Literal["queued", "running", "completed", "needs_review", "failed"]
 Target = Literal["product_or_situation", "idea_or_decision", "person", "group", "other", "unclear"]
@@ -136,7 +141,7 @@ def build_signals_model(
     for item in registry.classes:
         score = Annotated[int, Field(strict=True, ge=0, le=item.max_score)]
         # Only stored verdicts from before the class was introduced may report it as unevaluated.
-        fields[item.code] = (score | None if for_storage and item.code == "politics" else score, ...)
+        fields[item.code] = (score | None if for_storage and item.code in LEGACY_SIGNAL_SCHEMA_VERSIONS else score, ...)
     if track_uncertainty:
         classes = Literal[*registry.codes]
         fields["uncertain_signals"] = (list[classes], Field(max_length=len(registry.codes)))
@@ -193,7 +198,7 @@ class VerdictBase(VerdictMetadata):
     provider: Literal["mock", "deepseek", "groq"]
     model: str
     schema_version: str = VERDICT_SCHEMA_VERSION
-    prompt_version: str = "4"
+    prompt_version: str = PROMPT_VERSION
     usage: Usage | None = None
     latency_ms: int | None = None
     model_calls: int | None = None
@@ -210,9 +215,10 @@ class StoredVerdict(VerdictBase):
     signals: StoredSignals
 
     @model_validator(mode="after")
-    def require_current_politics_score(self):
-        if self.schema_version not in LEGACY_VERDICT_SCHEMA_VERSIONS and getattr(self.signals, "politics", 0) is None:
-            raise ValueError("politics score is required for new verdicts")
+    def require_current_scores(self):
+        for code, legacy_versions in LEGACY_SIGNAL_SCHEMA_VERSIONS.items():
+            if self.schema_version not in legacy_versions and getattr(self.signals, code, 0) is None:
+                raise ValueError(f"{code} score is required for new verdicts")
         return self
 
 

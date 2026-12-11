@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,9 +9,16 @@ from zipfile import ZipFile
 import httpx
 from xlsxwriter import Workbook
 
-from icl_workbook import WORKBOOK, PilotRow, append_sheets, load_pilot, result_sheets
+from contracts.models import ContextMessage, Signals
+from icl_workbook import SCORES, WORKBOOK, PilotRow, append_sheets, load_pilot, result_sheets
 from llm.config import LLMSettings
-from run_icl_review import DETAIL, SUMMARY, run_comparison, tables
+from llm.prompts import load_prompts
+from registry import get_registry
+from run_icl_review import DETAIL, SUMMARY, run_comparison, select_small_pilot, tables
+
+
+FIVE_CLASS = tuple(get_registry().codes) == tuple(SCORES)
+FIVE_CLASS_ONLY = unittest.skipUnless(FIVE_CLASS, 'requires the archived five-class registry')
 
 
 class WorkbookTests(unittest.TestCase):
@@ -46,6 +54,53 @@ class WorkbookTests(unittest.TestCase):
                 append_sheets(source, output, sheets)
 
 
+class SeedAndSampleTests(unittest.TestCase):
+    @FIVE_CLASS_ONLY
+    def test_expanded_examples_use_valid_full_signals_and_literal_quotes(self):
+        seed = Path(__file__).with_name('icl-v11.md').read_text(encoding='utf-8')
+        pairs = re.findall(r'^- «([^»]+)»\n  → (\{[^\n]+\})$', seed, re.M)
+        self.assertEqual(len(pairs), 8)
+        supported = set()
+        for text, payload in pairs:
+            with self.subTest(text=text):
+                message = ContextMessage(message_id='message', text=text)
+                verdict = Signals.model_validate_json(payload, context={'message': message})
+                supported.update(key for key in SCORES if getattr(verdict, key) > 0)
+        self.assertEqual(supported, set(SCORES))
+
+    @FIVE_CLASS_ONLY
+    def test_politics_examples_validate_and_cover_the_boundary(self):
+        seed = Path(__file__).with_name('icl-v13.md').read_text(encoding='utf-8')
+        pairs = re.findall(r'^- «([^»]+)»\n  → (\{[^\n]+\})$', seed, re.M)
+        self.assertEqual(len(pairs), 4)
+        levels = []
+        for text, payload in pairs:
+            message = ContextMessage(message_id='message', text=text)
+            result = Signals.model_validate_json(payload, context={'message': message})
+            levels.append(result.politics)
+            self.assertTrue(all(getattr(result, field) == 0 for field in SCORES if field != 'politics'))
+        self.assertEqual(levels, [0, 1, 1, 2])
+
+    def test_small_pilot_preserves_quotas_and_ignores_invalid_rows(self):
+        groups = [
+            (1, 2, 0, 0, 6), (2, 3, 0, 0, 6), (0, 3, 0, 0, 4),
+            (0, 0, 0, 0, 4), (0, 0, 1, 0, 2), (0, 0, 0, 1, 2),
+        ]
+        fields = ('harassment', 'negative_intensity', 'spam', 'profanity')
+        rows = [PilotRow(f'{group}-{i}', 'Синтетическое сообщение', dict(zip(fields, scores[:4], strict=True)))
+                for group, scores in enumerate(groups) for i in range(scores[4] + 1)]
+        extra = [PilotRow('excluded', 'Пропуск', rows[0].labels, 'пропуск'),
+                 PilotRow('partial', 'Неполная разметка', {'harassment': 1})]
+        selected = select_small_pilot(rows + extra)
+        self.assertEqual(selected, select_small_pilot(list(reversed(rows))))
+        self.assertEqual(len(selected), 24)
+        for group, scores in enumerate(groups):
+            self.assertEqual(sum(row.id.startswith(f'{group}-') for row in selected), scores[4])
+        with self.assertRaisesRegex(ValueError, 'недостаточно строк'):
+            select_small_pilot(rows[:5] + extra)
+
+
+@FIVE_CLASS_ONLY
 class PilotTests(unittest.IsolatedAsyncioTestCase):
     async def test_paired_arms_send_same_masked_message_without_human_labels(self):
         seen = []
@@ -64,16 +119,74 @@ class PilotTests(unittest.IsolatedAsyncioTestCase):
                                                          'message': {'content': json.dumps(signals)}}]})
 
         settings = LLMSettings('deepseek', 'https://provider.test', 'test-model', 'fake-key', 30)
-        results, stats = await run_comparison([row], settings, 'Тестовый пример ICL',
+        results, stats = await run_comparison([row], settings, 'Тестовый пример ICL', icl_version='11',
                                               transport=httpx.MockTransport(provider))
         self.assertEqual(len(seen), 2)
         self.assertEqual(seen[1][0], seen[0][0] + '\n\nТестовый пример ICL')
         self.assertEqual(seen[0][1], seen[1][1])
         self.assertEqual(json.loads(seen[0][1]), {'message': {'message_id': 'message', 'text': '<PERSON_1>, спасибо!'}})
-        self.assertEqual([item.verdict.prompt_version for item in results[row.id]], ['4', '10'])
+        self.assertEqual([item.verdict.prompt_version for item in results[row.id]], ['4', '11'])
         self.assertEqual(results[row.id][1].verdict.signals.evidence[0].quote, 'Иванов Иван Иванович')
         report = tables([row], results, stats, {})
         self.assertIn(['harassment', 1, 0, 1, 1, 0, 0, 0, 1, 0], report[SUMMARY])
+
+    async def test_revised_politics_changes_only_shared_fragment_and_optional_icl(self):
+        paths = Path(__file__).parent
+        seed = (paths / 'icl-v13.md').read_text(encoding='utf-8').strip()
+        row = PilotRow('test-case', 'Синтетическая реплика', {'politics': 0})
+        seen = []
+
+        def provider(request):
+            body = json.loads(request.content)
+            system, user = [m['content'] for m in body.pop('messages')]
+            seen.append((system, user, body))
+            signals = dict(dict.fromkeys(SCORES, 0), target=None, needs_context=False, evidence=[])
+            return httpx.Response(200, json={'choices': [{'finish_reason': 'stop',
+                                                          'message': {'content': json.dumps(signals)}}]})
+
+        settings = LLMSettings('deepseek', 'https://provider.test', 'test-model', 'fake-key', 30)
+        registry = get_registry()
+        original = registry.fragments[registry.codes.index('politics')]
+        baseline = load_prompts(registry).without_context
+        self.assertEqual(baseline.count(original), 1)
+        for control, icl in (('14', '15'), ('16', '17')):
+            with self.subTest(control=control):
+                revised = (paths / f'politics-v{control}.md').read_text(encoding='utf-8').strip()
+                seen.clear()
+                results, _ = await run_comparison([row], settings, seed, icl_version='13', revised_politics=revised,
+                                                  politics_version=control, transport=httpx.MockTransport(provider))
+                self.assertEqual(seen[0][0], baseline.replace(original, revised))
+                self.assertEqual(seen[1][0], seen[0][0] + '\n\n' + seed)
+                self.assertEqual(seen[0][1:], seen[1][1:])
+                self.assertEqual([arm.verdict.prompt_version for arm in results[row.id]], [control, icl])
+                self.assertEqual(load_prompts().without_context, baseline)
+
+    async def test_politics_summary_separates_levels_on_complete_labelled_pairs(self):
+        rows = [PilotRow('a', 'Синтетическая реплика A', {'politics': 1}),
+                PilotRow('b', 'Синтетическая реплика B', {'politics': 1}),
+                PilotRow('c', 'Синтетическая реплика C', {})]
+        seed = Path(__file__).with_name('icl-v13.md').read_text(encoding='utf-8').strip()
+
+        def provider(request):
+            system, user = (entry['content'] for entry in json.loads(request.content)['messages'])
+            text = json.loads(user)['message']['text']
+            is_icl = system.endswith(seed)
+            if is_icl and text == rows[1].text:
+                raise httpx.ReadTimeout('mock timeout', request=request)
+            grades = dict(profanity=0, negative_intensity=0, spam=0, harassment=0, politics=int(is_icl),
+                          target=None, needs_context=False, evidence=[dict(signal='politics', source_id='message',
+                                                                         quote='реплика')] if is_icl else [])
+            return httpx.Response(200, json={'choices': [{'finish_reason': 'stop',
+                                                          'message': {'content': json.dumps(grades)}}]})
+
+        settings = LLMSettings('deepseek', 'https://provider.test', 'test-model', 'fake-key', 30)
+        results, stats = await run_comparison(rows, settings, seed, icl_version='13',
+                                              transport=httpx.MockTransport(provider))
+        self.assertEqual(results['a'][1].verdict.prompt_version, '13')
+        report = tables(rows, results, stats, {})[SUMMARY]
+        self.assertIn(['politics', 1, 0, 1, 1, 0, 0, 0, 1, 0], report)
+        self.assertIn(['1 → 0', 1, 0], report)
+        self.assertIn(['1 → 1', 0, 1], report)
 
     async def test_timeout_sources_are_reported_separately_and_not_scored(self):
         row = PilotRow('test-case', 'Обычная реплика', {'harassment': 0})

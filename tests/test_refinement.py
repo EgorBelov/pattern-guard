@@ -86,9 +86,9 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
             stats = (await client.get('/v1/stats', headers=AUTH)).json()
         self.assertEqual(len(calls), 4)
         self.assertEqual(verdict['model_calls'], 2)
-        self.assertEqual(verdict['schema_version'], '6')
-        self.assertEqual(verdict['prompt_version'], '7')
-        self.assertEqual(verdict['refinement']['prompt_version'], '9')
+        self.assertEqual(verdict['schema_version'], '8')
+        self.assertEqual(verdict['prompt_version'], '21')
+        self.assertEqual(verdict['refinement']['prompt_version'], '23')
         self.assertEqual(verdict['refinement']['status'], 'resolved')
         self.assertEqual(verdict['refinement']['classes'], ['harassment'])
         self.assertEqual(verdict['usage']['total_tokens'], 50)
@@ -116,7 +116,7 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(verdict['reason'], expected)
                 self.assertEqual(verdict['model_calls'], 1)
                 self.assertIsNone(verdict['refinement'])
-                self.assertEqual(verdict['prompt_version'], {'on': '6', 'off': '4'}[mode])
+                self.assertEqual(verdict['prompt_version'], {'on': '20', 'off': '18'}[mode])
                 self.assertNotIn('uncertain_signals', verdict['signals'])
 
     async def test_first_pass_can_retry_but_failed_refinement_keeps_first_and_requests_review(self):
@@ -189,7 +189,7 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
             stored = storage.finish.await_args.kwargs['verdict']
         self.assertEqual(calls, 3)
         self.assertTrue(stored.cache_hit)
-        self.assertEqual(stored.refinement.prompt_version, '8')
+        self.assertEqual(stored.refinement.prompt_version, '22')
         self.assertEqual(stored.reason, 'no_violation_signal')
         self.assertEqual(stored.model_calls, 1)
 

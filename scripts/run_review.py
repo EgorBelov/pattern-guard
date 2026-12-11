@@ -29,7 +29,7 @@ SOURCES = (
 class Case:
     key: str
     source: str
-    record: int
+    record: int | None
     text: str
 
 

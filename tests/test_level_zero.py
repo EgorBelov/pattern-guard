@@ -152,7 +152,7 @@ class LevelZeroTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(verdict["reason"], reason)
                     self.assertEqual(verdict["signals"], SIGNALS)
                     self.assertEqual(verdict["model_calls"], 1)
-                    self.assertEqual(verdict["schema_version"], "4")
+                    self.assertEqual(verdict["schema_version"], "7")
                     storage = AsyncMock(spec=Storage)
                     await process_job(storage, app.state.gateway, self.profiles, {
                         "id": uuid4(), "attempts": 1, "payload": {**message, "version": 1},

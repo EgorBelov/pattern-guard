@@ -1,5 +1,5 @@
 {
-  "version": "2",
+  "version": "3",
   "classes": [
     {
       "code": "profanity",
@@ -62,6 +62,20 @@
       "status": "mvp",
       "key_line": "целое 0–2 — отсутствует, упоминается вскользь или составляет основное содержание",
       "prompt_file": "politics.md",
+      "evidence_from": 1,
+      "has_target": false,
+      "attention_default": {
+        "enabled": false,
+        "from_level": 2
+      }
+    },
+    {
+      "code": "identity_attack",
+      "title": "Нападка по групповому признаку",
+      "scale": "ordinal_0_3",
+      "status": "mvp",
+      "key_line": "целое 0–3 — есть ли выпад против людей из-за принадлежности к группе",
+      "prompt_file": "identity_attack.md",
       "evidence_from": 1,
       "has_target": false,
       "attention_default": {

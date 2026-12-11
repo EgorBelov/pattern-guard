@@ -4,12 +4,12 @@ from pathlib import Path
 from registry import Registry, get_registry
 
 
-PROMPT_VERSION = "4"
-GUARDED_PROMPT_VERSION = "5"
-ROUTING_PROMPT_VERSION = "6"
-GUARDED_ROUTING_PROMPT_VERSION = "7"
-REFINEMENT_PROMPT_VERSION = "8"
-GUARDED_REFINEMENT_PROMPT_VERSION = "9"
+PROMPT_VERSION = "18"
+GUARDED_PROMPT_VERSION = "19"
+ROUTING_PROMPT_VERSION = "20"
+GUARDED_ROUTING_PROMPT_VERSION = "21"
+REFINEMENT_PROMPT_VERSION = "22"
+GUARDED_REFINEMENT_PROMPT_VERSION = "23"
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,7 @@ def render_system(template: str, registry: Registry) -> str:
         f'{item.title.lower().removeprefix("уровень ")} уровня 0–{item.evidence_from - 1}'
         for item in classes if item.evidence_from > 1
     ]
-    class_count = {4: "четырём", 5: "пяти"}.get(len(classes), len(classes))
+    class_count = {4: "четырём", 5: "пяти", 6: "шести"}.get(len(classes), len(classes))
     values = {
         'CLASS_INTRO': f'{class_count} сигналам: '
                        + join_ru([item.title.lower() for item in classes]),

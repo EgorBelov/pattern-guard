@@ -37,15 +37,15 @@ class PoliticsTests(unittest.IsolatedAsyncioTestCase):
             Profile.model_validate({"attention": {"politics": {"enabled": True, "from_level": 3}}})
 
     def test_politics_is_described_in_both_prompt_variants_and_retries(self):
-        for guard, version in ((False, "4"), (True, "5")):
+        for guard, version in ((False, "18"), (True, "19")):
             prompts = load_prompts(prompt_injection_guard=guard)
             self.assertEqual(prompts.version, version)
             for has_context in (False, True):
                 system = prompts.system(has_context)
                 self.assertIn("## Политическая тематика (politics)", system)
                 self.assertIn("- politics: целое 0–2", system)
-                self.assertIn("ненулевого profanity, spam, harassment и politics", system)
-                self.assertIn("harassment, politics, target", prompts.retry)
+                self.assertIn("ненулевого profanity, spam, harassment, politics и identity_attack", system)
+                self.assertIn("harassment, politics, identity_attack, target", prompts.retry)
 
     async def test_direct_and_worker_keep_topic_separate_from_profile_decision(self):
         profiles = ProfileStore({

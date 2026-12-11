@@ -23,7 +23,9 @@ class BaselineTests(unittest.TestCase):
         profile = ProfileStore().resolve("default")
         self.assertFalse(profile.profile.attention.politics.enabled)
         self.assertEqual(profile.profile.attention.politics.from_level, 2)
-        self.assertEqual(profile.digest, "196a8d2cd7eb")
+        self.assertFalse(profile.profile.attention.identity_attack.enabled)
+        self.assertEqual(profile.profile.attention.identity_attack.from_level, 2)
+        self.assertEqual(profile.digest, "58624d5503f6")
 
     def test_v2_prompts(self):
         registry = get_registry()
@@ -46,19 +48,22 @@ class BaselineTests(unittest.TestCase):
         retry = base + "\n\n" + read("without-context.md") + "\n" + read("format-retry.md")
         self.assertEqual(retry.encode("utf-8"), (FIXTURES / "prompt_retry.txt").read_bytes())
 
-    def test_active_v4_and_v5_render_like_archived_fragments(self):
+    def test_active_v18_and_v19_keep_previous_fragments_and_add_identity_attack(self):
         root = FIXTURES.parents[1] / "src" / "llm" / "prompts" / "archive"
         registry = get_registry()
 
         def read(name):
             return (root / name).read_text(encoding="utf-8").rstrip("\n")
 
-        fragments = tuple(read(f"{'v4' if item.code == 'politics' else 'v2'}/classes/{item.prompt_file}")
-                          for item in registry.classes)
+        fragments = tuple(
+            (root.parent / 'classes' / item.prompt_file).read_text(encoding='utf-8').rstrip('\n')
+            if item.code == 'identity_attack' else read(f"{'v4' if item.code == 'politics' else 'v2'}/classes/{item.prompt_file}")
+            for item in registry.classes
+        )
         archived = replace(registry, fragments=fragments)
         system = render_system(read("v2/system.md"), archived)
         retry = render_system(read("v4/format-retry.md"), archived)
-        for guarded, version in ((False, "4"), (True, "5")):
+        for guarded, version in ((False, "18"), (True, "19")):
             prompts = load_prompts(prompt_injection_guard=guarded)
             self.assertEqual(prompts.version, version)
             base = f"{system}\n\n{read('v5/injection-guard.md')}" if guarded else system
@@ -79,11 +84,18 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(signals["properties"].pop("politics"), {
             "type": "integer", "minimum": 0, "maximum": 2, "title": "Politics",
         })
+        self.assertEqual(signals["properties"].pop("identity_attack"), {
+            "type": "integer", "minimum": 0, "maximum": 3, "title": "Identity Attack",
+        })
+        signals["required"].remove("identity_attack")
         signals["required"].remove("politics")
         self.assertCountEqual(signals["required"], baseline_signals["required"])
         stored_signals = schemas.pop("StoredSignals")
         self.assertIn("politics", stored_signals["required"])
         self.assertIn({"type": "null"}, stored_signals["properties"]["politics"]["anyOf"])
+        self.assertIn("identity_attack", stored_signals["required"])
+        self.assertIn({"type": "null"}, stored_signals["properties"]["identity_attack"]["anyOf"])
+        self.assertEqual(schemas["Evidence"]["properties"]["signal"]["enum"].pop(), "identity_attack")
         self.assertEqual(schemas["Evidence"]["properties"]["signal"]["enum"].pop(), "politics")
         stored_verdict = schemas.pop("StoredVerdict")
         self.assertEqual(stored_verdict["properties"]["signals"]["$ref"], "#/components/schemas/StoredSignals")
@@ -123,14 +135,15 @@ class BaselineTests(unittest.TestCase):
         ):
             self.assertNotIn(name, verdict["required"])
             self.assertIn({"type": "null"}, verdict["properties"].pop(name)["anyOf"])
+        self.assertEqual(verdict["properties"]["matched_signals"]["items"]["enum"].pop(), "identity_attack")
         self.assertEqual(verdict["properties"]["matched_signals"]["items"]["enum"].pop(), "politics")
-        self.assertEqual(verdict["properties"]["matched_signals"]["maxItems"], 5)
+        self.assertEqual(verdict["properties"]["matched_signals"]["maxItems"], 6)
         verdict["properties"]["matched_signals"]["maxItems"] = 4
         prompt_version = verdict["properties"]["prompt_version"]
-        self.assertEqual(prompt_version["default"], "4")
+        self.assertEqual(prompt_version["default"], "18")
         prompt_version["default"] = "2"
         schema_version = verdict["properties"]["schema_version"]
-        self.assertEqual(schema_version["default"], "4")
+        self.assertEqual(schema_version["default"], "7")
         schema_version["default"] = "2"
         self.assertEqual(actual, baseline)
 
@@ -147,7 +160,7 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(job.verdict.profile_digest, DEFAULT_PROFILE_DIGEST)
         for name in ("registry_digest", "usage", "latency_ms", "model_calls", "estimated_cost_usd", "cache_hit"):
             self.assertIsNone(getattr(job.verdict, name))
-        self.assertEqual(job.verdict.signals.model_dump(), {**signals, "politics": None})
+        self.assertEqual(job.verdict.signals.model_dump(), {**signals, "politics": None, "identity_attack": None})
 
         for version in ("2", "3"):
             with self.subTest(version=version):
@@ -157,15 +170,32 @@ class BaselineTests(unittest.TestCase):
                 row = dict(job_id=uuid4(), message_id="old", version=1, is_current=True,
                            status="completed", attempts=1, verdict=stored, error=None)
                 decoded = decode_job_result(row).verdict
-                self.assertEqual(decoded.signals.model_dump(), {**signals, "politics": None})
+                self.assertEqual(decoded.signals.model_dump(), {**signals, "politics": None, "identity_attack": None})
                 self.assertEqual(decoded.profile_digest, "0123456789ab")
                 self.assertEqual(decoded.prompt_version, version)
                 self.assertNotIn("politics", stored["signals"])
-                for invalid_signals in (signals, {**signals, "politics": None}):
+                for invalid_signals in (signals, {**signals, "politics": None, "identity_attack": None}):
                     with self.assertRaises(ValidationError):
                         decode_job_result({**row, "verdict": {
                             **stored, "schema_version": "4", "signals": invalid_signals,
                         }})
+
+        for version in ("4", "6"):
+            with self.subTest(version=version):
+                legacy = {key: value for key, value in verdict.items() if key != "policy_version"}
+                legacy.update(schema_version=version, profile_id="custom", profile_digest="0123456789ab",
+                              signals={**signals, "politics": 0})
+                row = dict(job_id=uuid4(), message_id="old", version=1, is_current=True, status="completed",
+                           attempts=1, verdict=legacy, error=None)
+                self.assertEqual(decode_job_result(row).verdict.signals.model_dump(),
+                                 {**legacy["signals"], "identity_attack": None})
+                self.assertNotIn("identity_attack", legacy["signals"])
+                for new_version in ("7", "8"):
+                    for new_signals in (legacy["signals"], {**legacy["signals"], "identity_attack": None}):
+                        with self.assertRaises(ValidationError):
+                            decode_job_result({**row, "verdict": {
+                                **legacy, "schema_version": new_version, "signals": new_signals,
+                            }})
 
     def test_historical_payload_can_be_redelivered_without_allowing_changes(self):
         old = dict(message_id="old", version=1, text="Спасибо!", context=[],

@@ -42,8 +42,8 @@ class PromptInjectionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_direct_mode_guards_outgoing_request_and_format_retry(self):
         for mode, version, recommendation, reason in (
-            ("off", "4", "allow", "no_violation_signal"),
-            ("on", "5", "review", "possible_prompt_injection"),
+            ("off", "18", "allow", "no_violation_signal"),
+            ("on", "19", "review", "possible_prompt_injection"),
         ):
             with self.subTest(mode=mode):
                 systems = []
@@ -91,4 +91,4 @@ class PromptInjectionTests(unittest.IsolatedAsyncioTestCase):
         verdict = storage.finish.await_args.kwargs["verdict"]
         self.assertEqual(verdict.reason, "possible_prompt_injection")
         self.assertEqual(verdict.recommendation, "review")
-        self.assertEqual(verdict.prompt_version, "5")
+        self.assertEqual(verdict.prompt_version, "19")

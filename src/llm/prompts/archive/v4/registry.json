@@ -1,0 +1,73 @@
+{
+  "version": "2",
+  "classes": [
+    {
+      "code": "profanity",
+      "title": "Мат",
+      "scale": "binary",
+      "status": "mvp",
+      "key_line": "целое 0 или 1 — есть ли в реплике мат",
+      "prompt_file": "profanity.md",
+      "evidence_from": 1,
+      "has_target": false,
+      "attention_default": {
+        "enabled": true
+      }
+    },
+    {
+      "code": "negative_intensity",
+      "title": "Уровень негатива",
+      "scale": "ordinal_0_3",
+      "status": "mvp",
+      "key_line": "целое 0–3 — насколько резко выражен негатив",
+      "prompt_file": "negative_intensity.md",
+      "evidence_from": 2,
+      "has_target": true,
+      "attention_default": {
+        "enabled": false,
+        "from_level": 3
+      }
+    },
+    {
+      "code": "spam",
+      "title": "Спам",
+      "scale": "binary",
+      "status": "mvp",
+      "key_line": "целое 0 или 1 — является ли реплика спамом",
+      "prompt_file": "spam.md",
+      "evidence_from": 1,
+      "has_target": false,
+      "attention_default": {
+        "enabled": true
+      }
+    },
+    {
+      "code": "harassment",
+      "title": "Травля",
+      "scale": "ordinal_0_3",
+      "status": "mvp",
+      "key_line": "целое 0–3 — есть ли адресная травля",
+      "prompt_file": "harassment.md",
+      "evidence_from": 1,
+      "has_target": false,
+      "attention_default": {
+        "enabled": true,
+        "from_level": 1
+      }
+    },
+    {
+      "code": "politics",
+      "title": "Политическая тематика",
+      "scale": "ordinal_0_2",
+      "status": "mvp",
+      "key_line": "целое 0–2 — отсутствует, упоминается вскользь или составляет основное содержание",
+      "prompt_file": "politics.md",
+      "evidence_from": 1,
+      "has_target": false,
+      "attention_default": {
+        "enabled": false,
+        "from_level": 2
+      }
+    }
+  ]
+}

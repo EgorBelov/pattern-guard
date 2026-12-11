@@ -8,6 +8,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
+from itertools import permutations
 from pathlib import Path
 
 import httpx
@@ -16,7 +17,7 @@ from dotenv import load_dotenv
 from contracts.models import ClassifyRequest, Verdict
 from llm.config import LLMSettings
 from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure
-from llm.prompts import PROMPT_VERSION
+from llm.prompts import load_prompts
 from moderation.classifier import classify_message
 from moderation.profile import ProfileStore, normalize
 
@@ -24,8 +25,15 @@ from icl_workbook import SCORES, PilotRow, append_sheets, load_pilot, preflight,
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SEED = Path(__file__).with_name('icl-v10.md')
+FIVE_CLASS_PROMPT_VERSION = '4'
 ICL_VERSION = '10'
+ICL_VERSIONS = (ICL_VERSION, '11', '13')
+POLITICS_ICL_VERSION = '13'
+REVISED_POLITICS_VERSIONS = {'14': '15', '16': '17'}
+SMALL_PILOT = (
+    ('Травля 1', 6), ('Травля 2+', 6), ('Негатив 2–3 без остальных нарушений', 4),
+    ('Все четыре оценки 0', 4), ('Спам без травли', 2), ('Мат без травли и спама', 2),
+)
 RUNS = ('Без ICL', 'С ICL')
 DETAIL = 'ICL — сравнение'
 SUMMARY = 'ICL — итог'
@@ -67,27 +75,74 @@ def delta(truth, a, b) -> str:
     return 'исправлено' if b == truth else 'ошибка в обоих'
 
 
-def gateways(settings: LLMSettings, client: httpx.AsyncClient, seed: str) -> tuple[Gateway, Gateway]:
+def select_small_pilot(rows: list[PilotRow]) -> list[PilotRow]:
+    groups = [[] for _ in SMALL_PILOT]
+    ranked = sorted(rows, key=lambda row: hashlib.sha256(f'icl-small-v1:{row.id}'.encode()).digest())
+    for row in ranked:
+        labels = row.labels
+        if row.excluded is not None or not {'harassment', 'negative_intensity', 'spam', 'profanity'} <= labels.keys():
+            continue
+        harassment, negative, spam, profanity = (labels[k] for k in ('harassment', 'negative_intensity', 'spam', 'profanity'))
+        if harassment == 1:
+            groups[0].append(row)
+        elif harassment >= 2:
+            groups[1].append(row)
+        elif spam:
+            groups[4].append(row)
+        elif profanity:
+            groups[5].append(row)
+        elif negative >= 2:
+            groups[2].append(row)
+        elif negative == 0:
+            groups[3].append(row)
+    selected = []
+    for group, (title, count) in zip(groups, SMALL_PILOT, strict=True):
+        if len(group) < count:
+            raise ValueError(f'В группе «{title}» недостаточно строк: {len(group)} из {count}')
+        selected.extend(group[:count])
+    selected_ids = {row.id for row in selected}
+    return [row for row in ranked if row.id in selected_ids]
+
+
+def with_examples(variant: Gateway, base: Gateway, seed: str, version: str) -> Gateway:
+    variant.prompts = replace(variant.prompts, version=version,
+                              with_context=f'{base.prompts.with_context}\n\n{seed}',
+                              without_context=f'{base.prompts.without_context}\n\n{seed}')
+    return variant
+
+
+def gateways(
+    settings: LLMSettings, client: httpx.AsyncClient, seed: str, *, icl_version: str = ICL_VERSION,
+    revised_politics: str | None = None, politics_version: str = '14',
+) -> tuple[Gateway, Gateway]:
     base, icl = Gateway(settings, client), Gateway(settings, client)
-    if base.prompts.version != PROMPT_VERSION or PROMPT_VERSION != '4' or tuple(base.registry.codes) != tuple(SCORES):
-        raise ValueError('Этот эксперимент рассчитан на обычный промпт v4 и встроенную таксономию')
-    icl.prompts = replace(icl.prompts, version=ICL_VERSION,
-                          with_context=f'{base.prompts.with_context}\n\n{seed}',
-                          without_context=f'{base.prompts.without_context}\n\n{seed}')
-    return base, icl
+    if (settings.prompt_injection_guard or settings.refinement_enabled
+            or base.registry.version != '2' or tuple(base.registry.codes) != tuple(SCORES)):
+        raise ValueError('Для старого эксперимента задайте PGUARD_REGISTRY_PATH=src/llm/prompts/archive/v4/registry.json')
+    base.prompts = replace(base.prompts, version=FIVE_CLASS_PROMPT_VERSION)
+    if revised_politics is not None:
+        if icl_version != POLITICS_ICL_VERSION:
+            raise ValueError('Уточнённая инструкция рассчитана на набор примеров v13')
+        fragments = tuple(revised_politics if item.code == 'politics' else fragment for item, fragment in
+                          zip(base.registry.classes, base.registry.fragments, strict=True))
+        experimental_registry = replace(base.registry, fragments=fragments)
+        base.prompts = replace(load_prompts(experimental_registry), version=politics_version)
+        icl_version = REVISED_POLITICS_VERSIONS[politics_version]
+    return base, with_examples(icl, base, seed, icl_version)
 
 
-async def collect(rows: list[PilotRow], variants: tuple[Gateway, Gateway], concurrency: int = 4) -> dict:
+async def collect(rows: list[PilotRow], variants: tuple[Gateway, ...], concurrency: int = 4) -> dict:
     profiles = ProfileStore()  # Built-in default: level 0 off, no stop lists.
     eligible = [row for row in rows if row.excluded is None]
     stop = asyncio.Event()
     results = {}
+    orders = tuple(permutations(range(len(variants))))
 
-    async def pair(index, row):
+    async def process_row(index, row):
         message = ClassifyRequest(message_id=row.id, text=row.text, context_expected=False)
-        outcomes = [Outcome('не запускался'), Outcome('не запускался')]
-        # Alternate order to avoid giving one arm every first request in a pair.
-        for variant in (0, 1) if index % 2 == 0 else (1, 0):
+        outcomes = [Outcome('не запускался') for _ in variants]
+        # Cycle all orders so each arm appears equally often in each position.
+        for variant in orders[index % len(orders)]:
             if stop.is_set():
                 break
             try:
@@ -105,20 +160,22 @@ async def collect(rows: list[PilotRow], variants: tuple[Gateway, Gateway], concu
 
     for start in range(0, len(eligible), concurrency):
         batch = eligible[start:start + concurrency]
-        results.update(await asyncio.gather(*(pair(start + i, row) for i, row in enumerate(batch))))
+        results.update(await asyncio.gather(*(process_row(start + i, row) for i, row in enumerate(batch))))
         if stop.is_set() or len(results) % 40 < concurrency or len(results) == len(eligible):
-            print(f'Обработано пар: {len(results)} / {len(eligible)}', flush=True)
+            print(f'Обработано строк: {len(results)} / {len(eligible)}', flush=True)
         if stop.is_set():
             break
     return results
 
 
 async def run_comparison(
-    rows: list[PilotRow], settings: LLMSettings, seed: str, *, transport: httpx.AsyncBaseTransport | None = None,
+    rows: list[PilotRow], settings: LLMSettings, seed: str, *, icl_version: str = ICL_VERSION,
+    revised_politics: str | None = None, politics_version: str = '14', transport: httpx.AsyncBaseTransport | None = None,
 ):
     async with httpx.AsyncClient(timeout=settings.timeout, trust_env=False, transport=transport) as client:
-        variants = gateways(settings, client, seed)
-        outcomes = await collect(rows, variants)
+        variants = gateways(settings, client, seed, icl_version=icl_version,
+                            revised_politics=revised_politics, politics_version=politics_version)
+        outcomes = await collect(rows, variants, concurrency=min(4, settings.max_concurrency))
         return outcomes, tuple(item.stats.snapshot() for item in variants)
 
 
@@ -130,6 +187,7 @@ def tables(rows, results, stats, metadata) -> dict[str, list[list]]:
     summary = [['Критерий', 'Значение / A', 'B'], *[[k, v] for k, v in metadata.items()]]
     paired_status = [Counter(), Counter()]
     metric = {name: Counter() for name in LABEL_FIELDS}
+    politics_matrix = [Counter(), Counter()]
     for row in rows:
         a, b = results.get(row.id, (Outcome('не запускался'), Outcome('не запускался')))
         if row.excluded is None:
@@ -145,13 +203,16 @@ def tables(rows, results, stats, metadata) -> dict[str, list[list]]:
                 count = metric[field]
                 count['n'] += 1
                 count[change] += 1
+                if field == 'politics':
+                    politics_matrix[0][truth, left] += 1
+                    politics_matrix[1][truth, right] += 1
                 for label, score in (('A', left), ('B', right)):
                     count[f'{label} exact'] += int(score == truth)
                     count[f'{label} fp'] += int(score > 0 and truth == 0)
                     count[f'{label} fn'] += int(score == 0 and truth > 0)
         detail.append(values)
     counts = preflight(rows)
-    summary.extend([['Строк в исходнике', counts['rows']], ['Допущено к сравнению', counts['eligible']],
+    summary.extend([['Строк на листе сравнения', counts['rows']], ['Допущено к сравнению', counts['eligible']],
                     *[[f'Исключено: {k}', v] for k, v in counts['excluded'].items()],
                     ['Проверочная выборка', 'Ручные значения из обоих листов по ID; формулы не считаются разметкой'],
                     ['Рекомендация', '0 = allow, 1 = review; эталон по мату, спаму и травле для default'],
@@ -176,6 +237,11 @@ def tables(rows, results, stats, metadata) -> dict[str, list[list]]:
         summary.append([name, c['n'], *[c[key] if c['n'] else None for key in (
             'A exact', 'B exact', 'исправлено', 'новая ошибка', 'A fp', 'B fp', 'A fn', 'B fn',
         )]])
+    if metric['politics']['n']:
+        levels = range(SCORES['politics'] + 1)
+        summary.extend([[], ['Политика: ручная оценка → оценка модели', 'A', 'B']])
+        summary.extend([f'{human} → {predicted}', *[matrix[human, predicted] for matrix in politics_matrix]]
+                       for human in levels for predicted in levels)
     return {DETAIL: detail, SUMMARY: summary}
 
 
@@ -183,12 +249,30 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True, help='новый XLSX; исходник не меняется')
+    parser.add_argument('--icl-version', choices=ICL_VERSIONS,
+                        help='набор примеров B: 10 — травля (по умолчанию); 11 — все классы; 13 — политика')
+    parser.add_argument('--revise-politics', nargs='?', const='14', choices=REVISED_POLITICS_VERSIONS,
+                        metavar='{14,16}', help='инструкция politics для обоих вариантов; без номера — v14')
+    parser.add_argument('--allow-ellipsis-variant', action='store_true',
+                        help='на листах допускается отличие только между … и ...')
+    parser.add_argument('--small-pilot', action='store_true', help='выбрать 24 строки по ручным меткам')
     parser.add_argument('--run', action='store_true', help='отправить реплики внешнему провайдеру; без флага только шаблон')
     args = parser.parse_args()
     if args.output.suffix.lower() != '.xlsx' or args.output.exists() or not args.output.parent.is_dir():
         parser.error('--output должен указывать на новый XLSX в существующем каталоге')
-    rows = load_pilot(args.input)
-    seed = SEED.read_text(encoding='utf-8').strip()
+    rows = load_pilot(args.input, allow_ellipsis_variant=args.allow_ellipsis_variant)
+    source_row_count = len(rows)
+    if args.small_pilot:
+        try:
+            rows = select_small_pilot(rows)
+        except ValueError as exc:
+            parser.error(str(exc))
+    icl_version = args.icl_version or (POLITICS_ICL_VERSION if args.revise_politics else ICL_VERSION)
+    if args.revise_politics and icl_version != POLITICS_ICL_VERSION:
+        parser.error('--revise-politics требует примеры v13')
+    revised_politics = (Path(__file__).with_name(f'politics-v{args.revise_politics}.md').read_text(encoding='utf-8').strip()
+                        if args.revise_politics else None)
+    seed = Path(__file__).with_name(f'icl-v{icl_version}.md').read_text(encoding='utf-8').strip()
     examples = {normalize(text) for text in re.findall(r'^- «([^»]+)»', seed, re.M)}
     if not examples:
         raise ValueError('Не найдены размеченные примеры в файле ICL')
@@ -200,9 +284,20 @@ def main():
     counts = preflight(rows)
     print(json.dumps(counts, ensure_ascii=False))
     results, stats = {}, ({}, {})
-    metadata = {'Статус': 'шаблон: модель не запускалась', 'Версия промпта A': PROMPT_VERSION,
-                'Версия промпта B': ICL_VERSION, 'SHA-256 примеров': hashlib.sha256(seed.encode()).hexdigest(),
+    metadata = {'Статус': 'шаблон: модель не запускалась',
+                'Версия промпта A': args.revise_politics or FIVE_CLASS_PROMPT_VERSION,
+                'Версия промпта B': REVISED_POLITICS_VERSIONS[args.revise_politics] if args.revise_politics else icl_version,
+                'Число примеров B': len(examples),
+                'SHA-256 примеров': hashlib.sha256(seed.encode()).hexdigest(),
                 'SHA-256 исходной книги': hashlib.sha256(args.input.read_bytes()).hexdigest()}
+    if revised_politics is not None:
+        metadata['SHA-256 инструкции politics'] = hashlib.sha256(revised_politics.encode()).hexdigest()
+    if args.allow_ellipsis_variant:
+        metadata['Допущенное отличие текста'] = 'только … ↔ ...'
+    if args.small_pilot:
+        metadata.update({'Выборка': 'малый пилот v1: фиксированный отбор по ручным меткам, не реальный поток',
+                         'Строк в исходнике': source_row_count,
+                         **{f'Страта: {title}': amount for title, amount in SMALL_PILOT}})
     if args.run:
         load_dotenv(ROOT / '.env')
         settings = replace(LLMSettings.from_env(), prompt_injection_guard=False, refinement_enabled=False)
@@ -215,7 +310,9 @@ def main():
                          'Защита от инъекций': 'off в обоих вариантах', 'Профиль': 'встроенный default',
                          'Таймаут HTTPX и шлюза, с': settings.timeout})
 
-        results, stats = asyncio.run(run_comparison(rows, settings, seed))
+        results, stats = asyncio.run(run_comparison(rows, settings, seed, icl_version=icl_version,
+                                                   revised_politics=revised_politics,
+                                                   politics_version=args.revise_politics or '14'))
     append_sheets(args.input, args.output, result_sheets(tables(rows, results, stats, metadata), detail=DETAIL))
     print(args.output)
     return int(args.run and any(

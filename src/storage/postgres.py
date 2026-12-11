@@ -6,7 +6,8 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from contracts.models import (
-    LEGACY_VERDICT_SCHEMA_VERSIONS, JobResult, LocalVerdict, MessageEvent, MessageVersion, StoredSignals, Verdict,
+    LEGACY_SIGNAL_SCHEMA_VERSIONS, LEGACY_VERDICT_SCHEMA_VERSIONS,
+    JobResult, LocalVerdict, MessageEvent, MessageVersion, StoredSignals, Verdict,
 )
 from settings import env_int
 
@@ -25,18 +26,24 @@ def same_message_payload(stored: dict, incoming: dict) -> bool:
 
 def decode_job_result(row: dict) -> JobResult:
     verdict = row.get("verdict")
-    if verdict is not None and verdict.get("schema_version") in LEGACY_VERDICT_SCHEMA_VERSIONS:
-        verdict = dict(verdict)
-        verdict.setdefault("prompt_version", "2")
-        if verdict["schema_version"] == "1":
-            # v1 always used the policy now represented by the built-in default.
-            verdict.pop("policy_version", None)
-            verdict.setdefault("profile_id", "default")
-            verdict.setdefault("profile_digest", LEGACY_DEFAULT_PROFILE_DIGEST)
+    if verdict is not None:
+        version = verdict.get("schema_version")
         signals = verdict.get("signals")
-        if "politics" in StoredSignals.model_fields and isinstance(signals, dict) and "politics" not in signals:
-            verdict["signals"] = {**signals, "politics": None}
-        row = {**row, "verdict": verdict}
+        missing = {code: None for code, old_versions in LEGACY_SIGNAL_SCHEMA_VERSIONS.items()
+                   if isinstance(signals, dict) and code in StoredSignals.model_fields
+                   and version in old_versions and code not in signals}
+        if version in LEGACY_VERDICT_SCHEMA_VERSIONS or missing:
+            verdict = dict(verdict)
+            if version in LEGACY_VERDICT_SCHEMA_VERSIONS:
+                verdict.setdefault("prompt_version", "2")
+            if version == "1":
+                # v1 always used the policy now represented by the built-in default.
+                verdict.pop("policy_version", None)
+                verdict.setdefault("profile_id", "default")
+                verdict.setdefault("profile_digest", LEGACY_DEFAULT_PROFILE_DIGEST)
+            if missing:
+                verdict["signals"] = {**signals, **missing}
+            row = {**row, "verdict": verdict}
     return JobResult.model_validate(row)
 
 

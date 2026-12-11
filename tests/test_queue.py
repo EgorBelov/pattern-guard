@@ -99,6 +99,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.sleep(0.1)
             verdict = job["verdict"]
             self.assertEqual(verdict["signals"].pop("politics"), 0)
+            self.assertEqual(verdict["signals"].pop("identity_attack"), 0)
             verdict.update(schema_version="3", prompt_version="2")
             async with app.state.storage.pool.connection() as conn:
                 await conn.execute("UPDATE pg_jobs SET verdict = %s WHERE id = %s", (Jsonb(verdict), UUID(job_id)))
@@ -111,7 +112,9 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(duplicate.json()["job_id"], job_id)
             result = await client.get(path, headers=AUTHORIZATION)
             self.assertEqual(result.status_code, 200)
-            self.assertEqual(result.json()["verdict"], {**verdict, "signals": {**verdict["signals"], "politics": None}})
+            self.assertEqual(result.json()["verdict"], {
+                **verdict, "signals": {**verdict["signals"], "politics": None, "identity_attack": None},
+            })
 
     async def test_polling_deduplication_priority_and_expired_lease(self):
         with patch("main.background_worker", return_value=nullcontext()):

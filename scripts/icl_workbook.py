@@ -21,7 +21,9 @@ TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-types'
 WORKBOOK = 'xl/workbook.xml'
 RELS = 'xl/_rels/workbook.xml.rels'
 TYPES = '[Content_Types].xml'
+# Keep the old ICL comparisons on their original five scales. The workbook reader also accepts the new class.
 SCORES = {'profanity': 1, 'negative_intensity': 3, 'spam': 1, 'harassment': 3, 'politics': 2}
+REVIEW_SCORES = {**SCORES, 'identity_attack': 3}
 
 
 @dataclass(frozen=True)
@@ -77,7 +79,7 @@ def _table(book: ZipFile, path: str, shared: list[str]) -> dict[str, dict[str, s
     return result
 
 
-def load_pilot(path: Path) -> list[PilotRow]:
+def load_pilot(path: Path, *, allow_ellipsis_variant: bool = False) -> list[PilotRow]:
     with ZipFile(path) as book:
         targets = {item.attrib['Id']: item.attrib['Target'] for item in ET.fromstring(book.read(RELS))}
         sheets = {sheet.attrib['name']: targets[sheet.attrib[f'{{{DOC_REL}}}id']]
@@ -97,13 +99,17 @@ def load_pilot(path: Path) -> list[PilotRow]:
         comparison = compared.get(key, {})
         text = manual.get('Текст реплики', '')
         labels = {}
-        for name, maximum in SCORES.items():
+        for name, maximum in REVIEW_SCORES.items():
             a = manual.get(name, '').strip()
             b = comparison.get(f'Разметчик · {name}', '').strip()
             label = a or b
             if (not a or not b or a == b) and label in {str(n) for n in range(maximum + 1)}:
                 labels[name] = int(label)
-        if not text or text != comparison.get('Текст реплики'):
+        comparison_text = comparison.get('Текст реплики', '')
+        same_text = text == comparison_text or (
+            allow_ellipsis_variant and text.replace('…', '...') == comparison_text.replace('…', '...')
+        )
+        if not text or not same_text:
             excluded = 'тексты листов не совпадают'
         elif manual.get('skip_reason', '').strip() or comparison.get('Разметчик · skip_reason', '').strip():
             excluded = 'помечено к пропуску'

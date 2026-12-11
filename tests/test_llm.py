@@ -30,7 +30,7 @@ SIGNALS = {
     "negative_intensity": 2,
     "spam": 0,
     "harassment": 0,
-    "politics": 0,
+    "politics": 0, "identity_attack": 0,
     "target": "product_or_situation",
     "evidence": [{"signal": "negative_intensity", "source_id": "message", "quote": "ÑƒÐ¶Ð°ÑÐ½Ñ‹Ð¹"}],
     "needs_context": False,
@@ -152,7 +152,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             captured["system"] = body["messages"][0]["content"]
             captured["data"] = json.loads(body["messages"][1]["content"])
             return completion({
-                "profanity": 0, "negative_intensity": 1, "spam": 0, "harassment": 0, "politics": 0,
+                "profanity": 0, "negative_intensity": 1, "spam": 0, "harassment": 0, "politics": 0, "identity_attack": 0,
                 "target": "product_or_situation", "evidence": [], "needs_context": False,
             })
 
@@ -173,7 +173,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             message_id="post-2", version=1, text="Это оху*нно круто работает!", profile_id="blog",
         )
         signals = {
-            "profanity": 1, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0,
+            "profanity": 1, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0, "identity_attack": 0,
             "target": None,
             "evidence": [{"signal": "profanity", "source_id": "message", "quote": "оху*нно"}],
             "needs_context": False,
@@ -196,7 +196,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             message_id="post-3", version=1, text="Наш КОНКУРЕНТ снова демпингует", profile_id="blog",
         )
         signals = {
-            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0,
+            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0, "identity_attack": 0,
             "target": None, "evidence": [], "needs_context": False,
         }
         store = ProfileStore({"blog": Profile(stop_words=["конкурент"])})
@@ -222,7 +222,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         for level, expected in ((1, "allow"), (2, "review")):
             with self.subTest(level=level):
                 signals = {
-                    "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": level, "politics": 0,
+                    "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": level, "politics": 0, "identity_attack": 0,
                     "target": None,
                     "evidence": [{
                         "signal": "harassment", "source_id": "message", "quote": "не разбираешься",
@@ -250,7 +250,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             negative_intensity=AttentionRule(enabled=False),
         )
         signals = {
-            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0,
+            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0, "identity_attack": 0,
             "target": None, "evidence": [], "needs_context": True,
         }
         store = ProfileStore({"quiet": Profile(attention=every_off)})
@@ -290,7 +290,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             context_expected=False,
         )
         signals = {
-            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0,
+            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0, "identity_attack": 0,
             "target": None, "evidence": [], "needs_context": True,
         }
         settings = LLMSettings("deepseek", "https://api.deepseek.com", "test-model", "test-key", 1)
@@ -309,7 +309,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             message_id="post-8", version=1, text="Ты тупой", context_expected=False,
         )
         signals = {
-            "profanity": 1, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0,
+            "profanity": 1, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0, "identity_attack": 0,
             "target": None,
             "evidence": [{"signal": "profanity", "source_id": "message", "quote": "Ты тупой"}],
             "needs_context": True,

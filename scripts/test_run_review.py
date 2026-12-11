@@ -68,6 +68,12 @@ class ReviewTests(unittest.TestCase):
                 self.assertIn("MATCH($A2,", compare.find(".//x:c[@r='D2']/x:f", ns).text)
                 strings = ET.fromstring(book.read("xl/sharedStrings.xml"))
                 texts = [el.text for el in strings.findall("x:si/x:t", ns)]
+                headings = [texts[int(c.find('x:v', ns).text)] for c in human.findall(".//x:row[@r='1']/x:c", ns)]
+                self.assertEqual(headings, ['ID', 'Текст реплики', 'profanity', 'negative_intensity', 'spam',
+                                            'harassment', 'politics', 'identity_attack', 'note'])
+                self.assertEqual(len(human.findall('.//x:dataValidation', ns)), 6)
+                self.assertFalse(any(c.find('x:v', ns) is not None for c in human.findall(".//x:row[@r='2']/x:c", ns)[2:]))
+                self.assertEqual(path.stat().st_mode & 0o077, 0)
                 self.assertIn("=1+2", texts)
                 self.assertIn("politics", texts)
                 self.assertIn("Разметчик · politics", texts)
