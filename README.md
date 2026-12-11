@@ -105,13 +105,21 @@ Swagger UI доступен по [`/docs`](http://127.0.0.1:8000/docs), схем
 
 GigaChat 4 вызывается через `https://foundation-models.api.cloud.ru/v1/chat/completions`. При пустых настройках используем max_tokens 2500, temperature 0.5 и top_p 0.95. Передаём presence_penalty 0 и provider.sort=price. JSON запрашиваем в промпте и проверяем по схеме локально, без response_format и reasoning_effort. Уберите настройки другой модели перед переключением. Наличие ключа само по себе не включает платные вызовы.
 
+Пример запуска с ключом, уже переданным через окружение:
+
+```bash
+LLM_PROVIDER=gigachat LLM_MODEL=GigaChat/GigaChat-4-708B-A41 .venv/bin/python main.py
+```
+
+Эту же конфигурацию передавайте отдельному воркеру. Не вставляйте секрет в командную строку или Git. При ответе Cloud.ru «invalid api key secret» проверьте секрет доступа к Foundation Models. Доступность списка моделей не подтверждает право на генерацию.
+
 Параметры модели в `.env`:
 
 | Переменная | Значение |
 | --- | --- |
 | `LLM_REASONING_EFFORT` | DeepSeek принимает `none`, `low`, `high`, `max`; по [документации DeepSeek](https://api-docs.deepseek.com/guides/thinking_mode/) `minimal` соответствует `low`, а `medium` и `xhigh` — `high`. Groq GPT-OSS принимает `low`, `medium`, `high`. При пустом значении DeepSeek работает с отключённым рассуждением, а Groq GPT-OSS использует `low`. |
-| `LLM_TEMPERATURE` | Число от `0` до `2`. При пустом значении используется настройка провайдера. |
-| `LLM_TOP_P` | Число от `0` до `1`. Для DeepSeek нижняя граница исключена. При пустом значении используется настройка провайдера. |
+| `LLM_TEMPERATURE` | Число от `0` до `2`. Для GigaChat по умолчанию 0.5, иначе настройка провайдера. |
+| `LLM_TOP_P` | Число от `0` до `1`. Для DeepSeek нижняя граница исключена. Для GigaChat по умолчанию 0.95, иначе настройка провайдера. |
 
 Поддержка параметров зависит от модели. Например, у `deepseek-flash` температура фиксирована. [Параметры DeepSeek](https://api-docs.deepseek.com/api/create-chat-completion/) · [Параметры Groq](https://console.groq.com/docs/api-reference#chat)
 
@@ -303,7 +311,7 @@ PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 
 В `GET /v1/jobs/{job_id}` время в ISO 8601 с часовым поясом. `created_at` — приём, `started_at` — первый захват, `updated_at` — последнее изменение, `finished_at` — переход в completed, failed или needs_review. Неизвестные даты старых записей и ещё не наступившие события дают null. Разность started_at и created_at показывает первое ожидание, finished_at и started_at включает задержки повторных попыток.
 
-### Возможности API
+## Возможности API
 
 `GET /v1/capabilities` работает без PostgreSQL. Возвращает версию и отпечаток реестра, активные сигналы с названиями, шкалами от нуля и порогами обязательной цитаты. В limits указаны длины текста и ID в символах и число сообщений контекста. Авторизация общая для v1.
 
