@@ -279,3 +279,15 @@ class QueueStats(Contract):
     live: QueueCounts
     audit: QueueCounts
     workers: WorkerCounts
+
+
+MAX_BATCH = 100
+
+
+class JobBatch(Contract):
+    job_ids: list[UUID] = Field(min_length=1, max_length=MAX_BATCH)
+
+
+class MissingJob(Contract):
+    job_id: UUID
+    error: Literal["not_found"] = "not_found"

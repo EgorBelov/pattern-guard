@@ -154,6 +154,9 @@ class Storage:
             return job["id"]
 
     async def result(self, tenant_id: str, integration_id: str, job_id: UUID) -> JobResult | None:
+        return (await self.results(tenant_id, integration_id, [job_id])).get(job_id)
+
+    async def results(self, tenant_id: str, integration_id: str, job_ids: list[UUID]) -> dict[UUID, JobResult]:
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 """
@@ -167,12 +170,11 @@ class Storage:
                              AND newer.version > msg.version
                        ) AS is_current
                 FROM pg_jobs AS job JOIN pg_message_versions AS msg ON msg.id = job.message_version_id
-                WHERE job.id = %s AND (msg.tenant_id, msg.integration_id) = (%s, %s)
+                WHERE job.id = ANY(%s) AND (msg.tenant_id, msg.integration_id) = (%s, %s)
                 """,
-                (job_id, tenant_id, integration_id),
+                (job_ids, tenant_id, integration_id),
             )
-            row = await cur.fetchone()
-            return decode_job_result(row) if row is not None else None
+            return {row["job_id"]: decode_job_result(row) for row in await cur.fetchall()}
 
     async def claim(self, lease_seconds: int):
         async with self.pool.connection() as conn:

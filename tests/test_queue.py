@@ -255,3 +255,23 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNotNone(stats["live"]["last_completed_at"])
                 self.assertEqual(stats["workers"]["active"], 1)
                 initial.return_value.close.assert_awaited_once()
+
+    async def test_batch_in_order_with_duplicates_and_hidden_ids(self):
+        with patch("main.background_worker", return_value=nullcontext()):
+            async with queue_client() as client:
+                event = dict(message_id="m", event_id="e", version=1, text="Спасибо!")
+                result = await client.post("/v1/messages", headers=AUTHORIZATION, json=event)
+                job_id = result.json()["job_id"]
+                path = "/v1/jobs/batch"
+                ids = [str(uuid4()), job_id, job_id]
+                self.assertEqual((await client.post(path, json={"job_ids": ids})).status_code, 401)
+                for invalid in ([], ids * 34, ["bad"]):
+                    response = await client.post(path, headers=AUTHORIZATION, json={"job_ids": invalid})
+                    self.assertEqual(response.status_code, 422)
+                rows = (await client.post(path, headers=AUTHORIZATION, json={"job_ids": ids})).json()
+                self.assertEqual(rows[0], {"job_id": ids[0], "error": "not_found"})
+                single = await client.get(result.headers["Location"], headers=AUTHORIZATION)
+                self.assertEqual(rows[1:], [single.json()] * 2)
+                self.assertFalse(await app.state.storage.results("other", "test-integration", [UUID(job_id)]))
+                await app.state.storage.claim(30)
+                await app.state.storage.finish(UUID(job_id), 1, "failed", error="test")

@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from contracts.models import MAX_CONTEXT, MAX_ID, MAX_TEXT, REGISTRY, Contract
+from contracts.models import MAX_BATCH, MAX_CONTEXT, MAX_ID, MAX_TEXT, REGISTRY, Contract
 
 
 router = APIRouter()
@@ -31,5 +31,5 @@ async def capabilities() -> Capabilities:
                        max_score=item.max_score, evidence_from=item.evidence_from)
             for item in REGISTRY.classes
         ],
-        limits={"text": MAX_TEXT, "external_id": MAX_ID, "context": MAX_CONTEXT},
+        limits={"text": MAX_TEXT, "external_id": MAX_ID, "context": MAX_CONTEXT, "job_ids": MAX_BATCH},
     )
