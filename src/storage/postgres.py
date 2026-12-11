@@ -176,6 +176,26 @@ class Storage:
             )
             return {row["job_id"]: decode_job_result(row) for row in await cur.fetchall()}
 
+    async def retry(self, tenant_id: str, integration_id: str, job_id: UUID, expected: int) -> bool:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("""
+                SELECT j.status, j.attempts FROM pg_jobs j
+                JOIN pg_message_versions m ON m.id = j.message_version_id
+                WHERE j.id = %s AND (m.tenant_id, m.integration_id) = (%s, %s)
+                FOR UPDATE OF j
+            """, (job_id, tenant_id, integration_id))
+            row = await cur.fetchone()
+            if row is None:
+                return False
+            if row["status"] != "failed" or row["attempts"] != expected:
+                raise EventConflict("Expected the current failed attempt")
+            await conn.execute("""
+                UPDATE pg_jobs SET status = 'queued', retry_base = attempts, error = NULL,
+                    finished_at = NULL, available_at = statement_timestamp(), updated_at = statement_timestamp()
+                WHERE id = %s
+            """, (job_id,))
+            return True
+
     async def claim(self, lease_seconds: int):
         async with self.pool.connection() as conn:
             await conn.execute(
@@ -184,7 +204,7 @@ class Storage:
                     updated_at = statement_timestamp(), finished_at = statement_timestamp()
                 WHERE id IN (
                     SELECT id FROM pg_jobs
-                    WHERE status = 'running' AND lease_until <= now() AND attempts >= %s
+                    WHERE status = 'running' AND lease_until <= now() AND attempts - retry_base >= %s
                     FOR UPDATE SKIP LOCKED
                 )
                 """,
@@ -194,7 +214,7 @@ class Storage:
                 """
                 WITH ready AS (
                     SELECT id FROM pg_jobs
-                    WHERE attempts < %s AND (
+                    WHERE attempts - retry_base < %s AND (
                         (status = 'queued' AND available_at <= now())
                         OR (status = 'running' AND lease_until <= now())
                     )
@@ -208,7 +228,7 @@ class Storage:
                     lease_until = now() + make_interval(secs => %s), error = NULL
                 FROM ready, pg_message_versions AS msg
                 WHERE job.id = ready.id AND msg.id = job.message_version_id
-                RETURNING job.id, job.attempts, msg.payload
+                RETURNING job.id, job.attempts, job.retry_base, msg.payload
                 """,
                 (MAX_ATTEMPTS, lease_seconds),
             )

@@ -136,6 +136,9 @@ class BaselineTests(unittest.TestCase):
         self.assertIn({"HTTPBearer": []}, batch["security"])
         self.assertEqual(schemas.pop("JobBatch")["properties"]["job_ids"]["maxItems"], 100)
         self.assertIn("error", schemas.pop("MissingJob")["properties"])
+        retry = actual["paths"].pop("/v1/jobs/{job_id}/retry")["post"]
+        self.assertIn({"HTTPBearer": []}, retry["security"])
+        self.assertIn("expected_attempts", schemas.pop("RetryRequest")["required"])
         stats = actual["paths"].pop("/v1/stats")["get"]
         self.assertIn({"HTTPBearer": []}, stats["security"])
         self.assertIn("200", stats["responses"])

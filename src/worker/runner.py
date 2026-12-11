@@ -38,8 +38,9 @@ async def process_job(
         return
     except ProviderFailure as exc:
         logger.warning("job=%s attempt=%s error=%s", job_id, attempt, exc.code)
-        if exc.temporary and attempt < MAX_ATTEMPTS:
-            delay = max(exc.retry_after, 2**attempt + random.uniform(0, 1))
+        cycle_attempt = attempt - job.get("retry_base", 0)
+        if exc.temporary and cycle_attempt < MAX_ATTEMPTS:
+            delay = max(exc.retry_after, 2**cycle_attempt + random.uniform(0, 1))
             await storage.finish(job_id, attempt, "queued", error=exc.code, retry_delay=delay)
         else:
             await storage.finish(job_id, attempt, "failed", error=exc.code)

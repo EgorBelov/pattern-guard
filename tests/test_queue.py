@@ -275,3 +275,33 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(await app.state.storage.results("other", "test-integration", [UUID(job_id)]))
                 await app.state.storage.claim(30)
                 await app.state.storage.finish(UUID(job_id), 1, "failed", error="test")
+
+    async def test_retry_is_atomic_and_fences_old_workers(self):
+        with patch("main.background_worker", return_value=nullcontext()):
+            async with queue_client() as client:
+                event = dict(message_id="m", event_id="e", version=1, text="Спасибо!")
+                result = await client.post("/v1/messages", headers=AUTHORIZATION, json=event)
+                job_id = UUID(result.json()["job_id"])
+                path = result.headers["Location"] + "/retry"
+                db = app.state.storage
+
+                async def retry():
+                    return await client.post(path, headers=AUTHORIZATION, json={"expected_attempts": 3})
+
+                self.assertEqual((await retry()).status_code, 409)
+                for attempt in range(1, 4):
+                    self.assertEqual((await db.claim(10))["id"], job_id)
+                    await db.finish(job_id, attempt, "queued" if attempt < 3 else "failed", error="timeout")
+                self.assertFalse(await db.retry("other", "test-integration", job_id, 3))
+                responses = await asyncio.gather(retry(), retry())
+                self.assertCountEqual([r.status_code for r in responses], [202, 409])
+                claimed = await db.claim(10)
+                self.assertEqual(claimed["attempts"], 4)
+                self.assertEqual(claimed["retry_base"], 3)
+                self.assertFalse(await db.finish(job_id, 1, "failed"))
+                self.assertTrue(await db.finish(job_id, 4, "failed"))
+                self.assertEqual((await retry()).status_code, 409)
+                async with db.pool.connection() as conn:
+                    cur = await conn.execute("SELECT outcome FROM pg_job_attempts WHERE job_id = %s ORDER BY attempt",
+                                             (job_id,))
+                    self.assertEqual([r["outcome"] for r in await cur.fetchall()], ["queued", "queued", "failed", "failed"])

@@ -1,8 +1,10 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import Field
 
-from contracts.models import JobBatch, JobResult, MissingJob
+from contracts.models import Accepted, Contract, JobBatch, JobResult, MissingJob
+from storage.postgres import EventConflict
 
 from ..dependencies import QueueStorage
 
@@ -24,3 +26,22 @@ async def batch_jobs(batch: JobBatch, request: Request, storage: QueueStorage) -
     state = request.app.state
     results = await storage.results(state.tenant_id, state.integration_id, batch.job_ids)
     return [results.get(job_id) or MissingJob(job_id=job_id) for job_id in batch.job_ids]
+
+
+class RetryRequest(Contract):
+    expected_attempts: int = Field(strict=True, ge=1)
+
+
+@router.post("/jobs/{job_id}/retry", status_code=202)
+async def retry_job(
+    job_id: UUID, retry: RetryRequest, request: Request, response: Response, storage: QueueStorage,
+) -> Accepted:
+    state = request.app.state
+    try:
+        found = await storage.retry(state.tenant_id, state.integration_id, job_id, retry.expected_attempts)
+    except EventConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not found:
+        raise HTTPException(404, "Job not found")
+    response.headers["Location"] = request.url_for("get_job", job_id=job_id).path
+    return Accepted(job_id=job_id)
