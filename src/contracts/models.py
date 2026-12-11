@@ -200,7 +200,7 @@ class VerdictBase(VerdictMetadata):
     matched_stop_words: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(
         default_factory=list, max_length=500,
     )
-    provider: Literal["mock", "deepseek", "groq"]
+    provider: Literal["mock", "deepseek", "groq", "gigachat"]
     model: str
     schema_version: str = VERDICT_SCHEMA_VERSION
     prompt_version: str = PROMPT_VERSION

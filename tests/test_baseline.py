@@ -144,6 +144,7 @@ class BaselineTests(unittest.TestCase):
         self.assertIn("200", stats["responses"])
         self.assertIn("cached_prompt_tokens", schemas.pop("Usage")["properties"])
         verdict = schemas["Verdict"]
+        verdict["properties"]["provider"]["enum"].remove("gigachat")
         baseline_required = baseline["components"]["schemas"]["Verdict"]["required"]
         self.assertCountEqual(verdict["required"], baseline_required)
         verdict["required"] = baseline_required

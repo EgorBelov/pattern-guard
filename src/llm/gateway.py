@@ -191,6 +191,9 @@ class Gateway:
             ],
             "response_format": format_spec,
         }
+        if settings.provider == "gigachat":
+            body.pop("response_format")  # Cloud.ru request uses the JSON instructions in the prompt.
+            body.update(presence_penalty=0, provider={"sort": "price"})
         if settings.reasoning_effort is not None:
             body["reasoning_effort"] = settings.reasoning_effort
         elif settings.provider == "deepseek":

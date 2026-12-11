@@ -7,8 +7,9 @@ from settings import env_int, worker_concurrency
 
 
 StructuredOutput = Literal["json_object", "json_schema"]
-Provider = Literal["mock", "deepseek", "groq"]
+Provider = Literal["mock", "deepseek", "groq", "gigachat"]
 PROVIDER_DEFAULTS = {
+    "gigachat": ("https://foundation-models.api.cloud.ru/v1", "GigaChat/GigaChat-4-708B-A41"),
     "mock": ("", "mock-v1"),
     "deepseek": ("https://api.deepseek.com", "deepseek-flash"),
     "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-20b"),
@@ -83,11 +84,12 @@ class LLMSettings:
     def from_env(cls):
         provider = os.environ.get("LLM_PROVIDER", "mock").strip().lower()
         if provider not in PROVIDER_DEFAULTS:
-            raise ValueError("LLM_PROVIDER must be mock, deepseek or groq")
+            raise ValueError("LLM_PROVIDER must be mock, deepseek, groq or gigachat")
         base_url, default_model = PROVIDER_DEFAULTS[provider]
-        key = os.environ.get("LLM_API_KEY", "").strip()
+        key_name = "GIGACHAT_API_KEY" if provider == "gigachat" else "LLM_API_KEY"
+        key = os.environ.get(key_name, "").strip()
         if provider != "mock" and not key:
-            raise ValueError("LLM_API_KEY is required for the selected provider")
+            raise ValueError(f"{key_name} is required for the selected provider")
         timeout = int(os.environ.get("LLM_TIMEOUT_SECONDS", "30"))
         if not 1 <= timeout <= 120:
             raise ValueError("LLM_TIMEOUT_SECONDS must be between 1 and 120")
@@ -96,6 +98,8 @@ class LLMSettings:
         refinement_model = os.environ.get("LLM_REFINEMENT_MODEL", "").strip() or None
         models = {model, refinement_model} if refinement and refinement_model else {model}
         reasoning_effort = os.environ.get("LLM_REASONING_EFFORT", "").strip().lower() or None
+        if provider == "gigachat" and reasoning_effort:
+            raise ValueError("LLM_REASONING_EFFORT is not supported for GigaChat")
         for candidate in sorted(models):
             allowed_efforts = DEEPSEEK_EFFORTS if provider == "deepseek" else GROQ_EFFORTS
             if provider == "groq" and candidate in GROQ_STRICT_MODELS:
@@ -106,6 +110,9 @@ class LLMSettings:
 
         temperature = optional_sampling_value("LLM_TEMPERATURE", 2)
         top_p = optional_sampling_value("LLM_TOP_P", 1)
+        if provider == "gigachat":
+            temperature = 0.5 if temperature is None else temperature
+            top_p = 0.95 if top_p is None else top_p
         if provider == "deepseek" and top_p == 0:
             raise ValueError("LLM_TOP_P must be greater than 0 for DeepSeek")
         structured = os.environ.get("LLM_STRUCTURED_OUTPUT", "").strip() or "json_object"
@@ -122,7 +129,7 @@ class LLMSettings:
             refinement_price_input=optional_price("LLM_REFINEMENT_PRICE_INPUT_PER_1M"),
             refinement_price_output=optional_price("LLM_REFINEMENT_PRICE_OUTPUT_PER_1M"),
             refinement_price_cached_input=optional_price("LLM_REFINEMENT_PRICE_CACHED_INPUT_PER_1M"),
-            structured_output=structured, max_tokens=env_int("LLM_MAX_TOKENS", None, 1),
+            structured_output=structured, max_tokens=env_int("LLM_MAX_TOKENS", 2500 if provider == "gigachat" else None, 1),
             max_concurrency=env_int("LLM_MAX_CONCURRENCY", worker_concurrency(), 1),
             prompt_injection_guard=env_switch("PGUARD_PROMPT_INJECTION_GUARD"),
             refinement_enabled=refinement, refinement_model=refinement_model,
