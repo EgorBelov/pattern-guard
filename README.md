@@ -359,3 +359,13 @@ PYTHONPATH=src .venv/bin/python -m evaluation run --external --dataset data/eval
 - `GET /v1/profiles` возвращает ID, `GET /v1/profiles/{profile_id}` — настройки и digest профиля API, включая стоп-слова. Не пересылайте их в открытый канал. Конфигурации отдельного воркера и API должны совпадать. Максимум для текста и каждого родителя — 4096 символов.
 - `PGUARD_MAX_LIVE_QUEUE_SIZE` и `PGUARD_MAX_AUDIT_QUEUE_SIZE` задают предел queued + running по всей БД для соответствующей очереди. Ноль отключает предел. При перегрузке для нового задания или ручного повтора возвращается 429 queue_overloaded и Retry-After в секундах. Сохраните исходный JSON. Дубликат принятой версии сохраняет job_id. Автоматический повтор остаётся в том же слоте.
 - Для ошибок HTTP читайте `error.code`, `error.retryable`, `error.message` и `error.request_id` (также X-Request-ID). Поле detail оставлено для совместимости, при ошибке валидации оно содержит безопасную строку без исходных данных. 401 invalid_api_key требует проверки ключа, 409 event_conflict или message_version_conflict — сверки идентификаторов, 422 validation_error или unknown_profile — исправления запроса, 503 database_unavailable — повтора с паузой. При сетевом сбое повторяйте неизменённое событие.
+
+### Обратная связь
+
+Отправляйте `POST /v1/feedback` с ключом интеграции после решения и получения исхода действия.
+
+```json
+{"feedback_id":"case-23","job_id":"550e8400-e29b-41d4-a716-446655440000","version":1,"decision":"delete","action_status":"succeeded","reason":"spam","source":"moderator"}
+```
+
+Метод сохраняет факт по версии completed или needs_review, включая решения о прежних версиях. Действий на площадке не выполняет. Для delete передайте succeeded, failed или unknown. Для keep и acknowledge используйте not_required. Для контрольной выборки source=control допустимы только review, allow, unsure без действий. Необязательная причина — код сигнала или other. Повтор того же тела возвращает 200 и feedback_id. Изменение тела под тем же ID, неподходящие статус или версия дают 409. Чужое или отсутствующее задание даёт 404. Права модератора проверяет адаптер. Эти отзывы не являются эталонной разметкой.

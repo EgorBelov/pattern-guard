@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import Field
 
-from contracts.models import Accepted, Contract, JobBatch, JobResult, MissingJob
+from contracts.models import Accepted, Contract, Feedback, JobBatch, JobResult, MissingJob
 from storage.postgres import EventConflict
 
 from ..dependencies import QueueStorage
@@ -45,3 +45,14 @@ async def retry_job(
         raise HTTPException(404, "Job not found")
     response.headers["Location"] = request.url_for("get_job", job_id=job_id).path
     return Accepted(job_id=job_id)
+
+
+@router.post("/feedback")
+async def feedback(item: Feedback, request: Request, storage: QueueStorage) -> dict[str, str]:
+    state = request.app.state
+    try:
+        if not await storage.feedback(state.tenant_id, state.integration_id, item):
+            raise HTTPException(404, "Job not found")
+    except EventConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"feedback_id": item.feedback_id}

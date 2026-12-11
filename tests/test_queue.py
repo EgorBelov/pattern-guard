@@ -329,3 +329,24 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(state["accepting_by_queue"], {"live": False, "audit": True})
                 job = await app.state.storage.claim(10)
                 await app.state.storage.finish(job["id"], 1, "failed")
+
+    async def test_feedback_requires_matching_job_and_decision(self):
+        with patch("main.background_worker", return_value=nullcontext()):
+            async with queue_client() as client:
+                event = dict(message_id="m", event_id="e", version=1, text="ok")
+                response = await client.post("/v1/messages", headers=AUTHORIZATION, json=event)
+                data = dict(feedback_id="f", job_id=response.json()["job_id"], version=1,
+                            decision="delete", action_status="failed", reason="spam")
+
+                async def submit(**changes):
+                    return await client.post("/v1/feedback", headers=AUTHORIZATION, json=dict(data, **changes))
+
+                self.assertEqual((await submit()).status_code, 409)
+                job = await app.state.storage.claim(10)
+                await app.state.storage.finish(job["id"], 1, "needs_review")
+                self.assertEqual((await submit(version=2)).status_code, 409)
+                self.assertEqual((await submit(job_id=str(uuid4()))).status_code, 404)
+                self.assertEqual((await submit(source="control")).status_code, 422)
+                results = await asyncio.gather(submit(), submit())
+                self.assertEqual([r.status_code for r in results], [200, 200])
+                self.assertEqual((await submit(reason="other")).status_code, 409)

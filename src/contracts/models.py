@@ -291,3 +291,21 @@ class JobBatch(Contract):
 class MissingJob(Contract):
     job_id: UUID
     error: Literal["not_found"] = "not_found"
+
+
+class Feedback(Contract):
+    feedback_id: ExternalId
+    job_id: UUID
+    version: int = Field(strict=True, ge=1, le=2_147_483_647)
+    decision: Literal["delete", "keep", "acknowledge", "review", "allow", "unsure"]
+    action_status: Literal["succeeded", "failed", "unknown", "not_required"]
+    reason: SignalName | Literal["other"] | None = None
+    source: Literal["moderator", "control"] = "moderator"
+
+    @model_validator(mode="after")
+    def consistent(self):
+        if (self.decision == "delete") == (self.action_status == "not_required"):
+            raise ValueError("Invalid action outcome")
+        if (self.source == "control") != (self.decision in {"review", "allow", "unsure"}):
+            raise ValueError("Invalid feedback source")
+        return self

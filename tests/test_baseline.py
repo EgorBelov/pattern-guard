@@ -145,6 +145,8 @@ class BaselineTests(unittest.TestCase):
             field["maxLength"] = 4000
         for path in ("/v1/profiles", "/v1/profiles/{profile_id}", "/v1/integration/status"):
             self.assertIn({"HTTPBearer": []}, actual["paths"].pop(path)["get"]["security"])
+        self.assertIn({"HTTPBearer": []}, actual["paths"].pop("/v1/feedback")["post"]["security"])
+        self.assertIn("version", schemas.pop("Feedback")["required"])
         stats = actual["paths"].pop("/v1/stats")["get"]
         self.assertIn({"HTTPBearer": []}, stats["security"])
         self.assertIn("200", stats["responses"])

@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 
 from contracts.models import (
     LEGACY_SIGNAL_SCHEMA_VERSIONS, LEGACY_VERDICT_SCHEMA_VERSIONS,
-    JobResult, LocalVerdict, MessageEvent, MessageVersion, QueueCounts, QueueStats, WorkerCounts, StoredSignals, Verdict,
+    Feedback, JobResult, LocalVerdict, MessageEvent, MessageVersion, QueueCounts, QueueStats, WorkerCounts, StoredSignals, Verdict,
 )
 from settings import env_int
 
@@ -360,3 +360,30 @@ class Storage:
                 name = row.pop("name")
                 queues[name] = QueueCounts(**row)
         return QueueStats(**queues, workers=await self.worker_counts())
+
+    async def feedback(self, tenant: str, integration: str, item: Feedback) -> bool:
+        scope = (tenant, integration, item.feedback_id)
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("""
+                SELECT j.status, m.version FROM pg_jobs j
+                JOIN pg_message_versions m ON m.id=j.message_version_id
+                WHERE j.id=%s AND m.tenant_id=%s AND m.integration_id=%s FOR SHARE OF j
+            """, (item.job_id, tenant, integration))
+            row = await cur.fetchone()
+            if row is None:
+                return False
+            if row["version"] != item.version or row["status"] not in ("completed", "needs_review"):
+                raise EventConflict("feedback_job_conflict")
+            cur = await conn.execute("""
+                INSERT INTO pg_feedback (tenant_id,integration_id,feedback_id,job_id,version,
+                                         decision,action_status,reason,source)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING
+            """, (*scope, item.job_id, item.version, item.decision, item.action_status, item.reason, item.source))
+            if not cur.rowcount:
+                cur = await conn.execute("""
+                    SELECT feedback_id,job_id,version,decision,action_status,reason,source
+                    FROM pg_feedback WHERE tenant_id=%s AND integration_id=%s AND feedback_id=%s
+                """, scope)
+                if await cur.fetchone() != item.model_dump():
+                    raise EventConflict("feedback_id_conflict")
+            return True
