@@ -1,0 +1,58 @@
+import asyncio
+import os
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+
+import psycopg
+from psycopg.conninfo import make_conninfo
+
+from contracts.models import MessageEvent
+from storage.postgres import Storage
+
+
+TEST_DSN = os.environ.get("PGUARD_TEST_DATABASE_URL")
+
+
+@unittest.skipUnless(TEST_DSN, "set PGUARD_TEST_DATABASE_URL to an empty PostgreSQL database")
+class MigrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_upgrade_with_existing_job_and_concurrent_startup(self):
+        schema = "test_" + uuid4().hex
+        async with await psycopg.AsyncConnection.connect(TEST_DSN, autocommit=True) as conn:
+            await conn.execute(f"CREATE SCHEMA {schema}")
+            try:
+                dsn = make_conninfo(TEST_DSN, options=f"-csearch_path={schema}")
+                with patch.dict(os.environ, DATABASE_URL=dsn):
+                    storage = Storage()
+                try:
+                    await storage.open()
+                    await self.exercise_upgrade(storage)
+                finally:
+                    await storage.close()
+            finally:
+                await conn.execute(f"DROP SCHEMA {schema} CASCADE")
+
+    async def exercise_upgrade(self, storage):
+        baseline = Path(__file__).resolve().parents[1] / "src/storage/schema.sql"
+        async with storage.pool.connection() as conn:
+            await conn.execute(baseline.read_text(encoding="utf-8"))
+        event = MessageEvent(message_id="m", event_id="e", version=1, text="Спасибо")
+        old = await storage.accept("t", "i", event)
+        await asyncio.gather(storage.initialize(), storage.initialize())
+        self.assertEqual(await storage.accept("t", "i", event), old)
+        self.assertIsNone((await storage.result("t", "i", old)).created_at)
+        await storage.claim(10)
+        await storage.finish(old, 1, "failed", error="test")
+        new = await storage.accept("t", "i", event.model_copy(update={"version": 2, "event_id": "e2"}))
+        await storage.claim(10)
+        await storage.finish(new, 1, "queued")
+        retry = await storage.result("t", "i", new)
+        self.assertIsNone(retry.finished_at)
+        self.assertLessEqual(retry.created_at, retry.started_at)
+        await storage.claim(10)
+        await storage.finish(new, 2, "needs_review", error="invalid_model_output")
+        done = await storage.result("t", "i", new)
+        self.assertEqual(done.started_at, retry.started_at)
+        self.assertLessEqual(retry.updated_at, done.finished_at)
+        self.assertEqual(done.updated_at, done.finished_at)

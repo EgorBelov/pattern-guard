@@ -67,10 +67,25 @@ class Storage:
         await self.pool.close()
 
     async def initialize(self) -> None:
-        sql = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+        root = Path(__file__).parent
+        migrations = [root / "schema.sql", *sorted((root / "migrations").glob("*.sql"))]
         async with self.pool.connection() as conn:
             await conn.execute("SELECT pg_advisory_xact_lock(409921317, 1)")
-            await conn.execute(sql)
+            await conn.execute("""
+                CREATE TABLE IF NOT EXISTS pg_schema_migrations (
+                    version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
+                )
+            """)
+            applied = await (await conn.execute("SELECT version FROM pg_schema_migrations")).fetchall()
+            versions = {row["version"] for row in applied}
+            if versions != set(range(1, len(versions) + 1)) or len(versions) > len(migrations):
+                raise RuntimeError("Unknown or incomplete database migration history")
+            for version, path in enumerate(migrations, 1):
+                if version > 1 and not path.name.startswith(f"{version:03d}_"):
+                    raise RuntimeError(f"Unexpected migration order: {path.name}")
+                if version not in versions:
+                    await conn.execute(path.read_text(encoding="utf-8"))
+                    await conn.execute("INSERT INTO pg_schema_migrations (version) VALUES (%s)", (version,))
 
     async def health(self) -> None:
         async with self.pool.connection() as conn:
@@ -144,6 +159,7 @@ class Storage:
                 """
                 SELECT job.id AS job_id, msg.message_id, msg.version,
                        job.status, job.attempts, job.verdict, job.error,
+                       job.created_at, job.started_at, job.finished_at, job.updated_at,
                        NOT EXISTS (
                            SELECT 1 FROM pg_message_versions AS newer
                            WHERE (newer.tenant_id, newer.integration_id, newer.message_id)
@@ -162,7 +178,8 @@ class Storage:
         async with self.pool.connection() as conn:
             await conn.execute(
                 """
-                UPDATE pg_jobs SET status = 'failed', lease_until = NULL, error = 'lease_expired'
+                UPDATE pg_jobs SET status = 'failed', lease_until = NULL, error = 'lease_expired',
+                    updated_at = statement_timestamp(), finished_at = statement_timestamp()
                 WHERE id IN (
                     SELECT id FROM pg_jobs
                     WHERE status = 'running' AND lease_until <= now() AND attempts >= %s
@@ -184,6 +201,8 @@ class Storage:
                 )
                 UPDATE pg_jobs AS job
                 SET status = 'running', attempts = job.attempts + 1,
+                    started_at = CASE WHEN job.attempts = 0 THEN statement_timestamp() ELSE job.started_at END,
+                    updated_at = statement_timestamp(),
                     lease_until = now() + make_interval(secs => %s), error = NULL
                 FROM ready, pg_message_versions AS msg
                 WHERE job.id = ready.id AND msg.id = job.message_version_id
@@ -202,10 +221,12 @@ class Storage:
             cur = await conn.execute(
                 """
                 UPDATE pg_jobs SET status = %s, verdict = %s, error = %s,
+                    updated_at = statement_timestamp(),
+                    finished_at = CASE WHEN %s THEN statement_timestamp() END,
                     lease_until = NULL, available_at = now() + make_interval(secs => %s)
                 WHERE id = %s AND status = 'running' AND attempts = %s AND lease_until > now()
                 """,
-                (status, data, error, retry_delay, job_id, attempt),
+                (status, data, error, status != "queued", retry_delay, job_id, attempt),
             )
             return cur.rowcount == 1
 

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, ClassVar, Literal
 from uuid import UUID, uuid4
 
@@ -249,3 +250,7 @@ class JobResult(Contract):
     attempts: int
     verdict: StoredVerdict | LocalVerdict | None
     error: str | None
+    created_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    updated_at: datetime | None = None

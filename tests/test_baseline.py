@@ -111,6 +111,10 @@ class BaselineTests(unittest.TestCase):
             {"$ref": "#/components/schemas/Verdict"}, local_ref,
         ])
         classify_schema["schema"] = {"$ref": "#/components/schemas/Verdict"}
+        for name in ("created_at", "started_at", "finished_at", "updated_at"):
+            field = schemas["JobResult"]["properties"].pop(name)
+            self.assertIn({"type": "string", "format": "date-time"}, field["anyOf"])
+            self.assertIn({"type": "null"}, field["anyOf"])
         job_verdict = schemas["JobResult"]["properties"]["verdict"]
         job_verdict["anyOf"].remove(local_ref)
         self.assertEqual(job_verdict.pop("title"), "Verdict")
