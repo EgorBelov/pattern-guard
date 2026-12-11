@@ -128,6 +128,10 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(set(schemas.pop("QueueStats")["properties"]), {"live", "audit", "workers"})
         self.assertIn("oldest_queued_seconds", schemas.pop("QueueCounts")["properties"])
         self.assertEqual(set(schemas.pop("WorkerCounts")["properties"]), {"active", "paused"})
+        capabilities = actual["paths"].pop("/v1/capabilities")["get"]
+        self.assertIn({"HTTPBearer": []}, capabilities["security"])
+        self.assertIn("signals", schemas.pop("Capabilities")["required"])
+        self.assertIn("max_score", schemas.pop("SignalInfo")["required"])
         stats = actual["paths"].pop("/v1/stats")["get"]
         self.assertIn({"HTTPBearer": []}, stats["security"])
         self.assertIn("200", stats["responses"])

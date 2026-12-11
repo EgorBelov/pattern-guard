@@ -163,3 +163,19 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
                 )
         self.assertEqual(result.status_code, 503)
         self.assertEqual(result.headers["Retry-After"], "12")
+
+
+class CapabilitiesTests(unittest.IsolatedAsyncioTestCase):
+    async def test_capabilities_without_db(self):
+        from registry import get_registry
+
+        async with api_client() as client:
+            path = "/v1/capabilities"
+            self.assertEqual((await client.get(path)).status_code, 401)
+            data = (await client.get(path, headers=AUTHORIZATION)).json()
+            registry = get_registry()
+            self.assertEqual(data["registry_digest"], registry.digest)
+            self.assertEqual([item["code"] for item in data["signals"]], list(registry.codes))
+            fields = ClassifyRequest.model_json_schema()["properties"]
+            self.assertEqual(data["limits"]["context"], fields["context"]["maxItems"])
+            self.assertEqual(data["limits"]["text"], fields["text"]["maxLength"])

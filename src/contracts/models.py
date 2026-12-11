@@ -20,8 +20,12 @@ def nonblank(value: str) -> str:
     return value
 
 
-ExternalId = Annotated[str, Field(min_length=1, max_length=128), AfterValidator(nonblank)]
-MessageText = Annotated[str, Field(min_length=1, max_length=4000), AfterValidator(nonblank)]
+MAX_ID = 128
+MAX_TEXT = 4000
+MAX_CONTEXT = 8
+
+ExternalId = Annotated[str, Field(min_length=1, max_length=MAX_ID), AfterValidator(nonblank)]
+MessageText = Annotated[str, Field(min_length=1, max_length=MAX_TEXT), AfterValidator(nonblank)]
 REGISTRY = get_registry()
 VERDICT_SCHEMA_VERSION = "7"
 LOCAL_VERDICT_SCHEMA_VERSION = "5"
@@ -50,7 +54,7 @@ class ContextMessage(Contract):
 
 
 class MessageWithContext(ContextMessage):
-    context: list[ContextMessage] = Field(default_factory=list, max_length=8)
+    context: list[ContextMessage] = Field(default_factory=list, max_length=MAX_CONTEXT)
     profile_id: ExternalId = "default"
     context_expected: Annotated[bool, Field(strict=True)] = True
 

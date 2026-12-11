@@ -1,0 +1,35 @@
+from fastapi import APIRouter
+
+from contracts.models import MAX_CONTEXT, MAX_ID, MAX_TEXT, REGISTRY, Contract
+
+
+router = APIRouter()
+
+
+class SignalInfo(Contract):
+    code: str
+    title: str
+    scale: str
+    max_score: int
+    evidence_from: int
+
+
+class Capabilities(Contract):
+    registry_version: str
+    registry_digest: str
+    signals: list[SignalInfo]
+    limits: dict[str, int]
+
+
+@router.get("/capabilities")
+async def capabilities() -> Capabilities:
+    return Capabilities(
+        registry_version=REGISTRY.version,
+        registry_digest=REGISTRY.digest,
+        signals=[
+            SignalInfo(code=item.code, title=item.title, scale=item.scale,
+                       max_score=item.max_score, evidence_from=item.evidence_from)
+            for item in REGISTRY.classes
+        ],
+        limits={"text": MAX_TEXT, "external_id": MAX_ID, "context": MAX_CONTEXT},
+    )
