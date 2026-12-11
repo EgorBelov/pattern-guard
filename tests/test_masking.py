@@ -115,4 +115,4 @@ class MaskingGatewayTests(unittest.IsolatedAsyncioTestCase):
             with patch("llm.gateway.mask_texts", side_effect=ValueError("synthetic private data")):
                 result = await client.post("/v1/classify", json={"text": "Пробный текст"}, headers=AUTH)
         self.assertEqual(result.status_code, 502)
-        self.assertEqual(result.json(), {"detail": "masking_failed"})
+        self.assertEqual(result.json()["detail"], "masking_failed")

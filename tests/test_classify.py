@@ -123,7 +123,7 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
                 headers=AUTHORIZATION,
             )
         self.assertEqual(result.status_code, 422)
-        self.assertEqual(result.json(), {"detail": "unknown profile: missing"})
+        self.assertEqual(result.json()["detail"], "Unknown profile")
 
     async def test_unavailable_database_skips_worker_and_preserves_direct_classification(self):
         with (
@@ -139,7 +139,7 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.status_code, 200)
                 result = await client.get(f"/v1/jobs/{uuid4()}", headers=AUTHORIZATION)
                 self.assertEqual(result.status_code, 503)
-                self.assertEqual(result.json(), {"detail": "Database unavailable"})
+                self.assertEqual(result.json()["detail"], "Database unavailable")
             worker.assert_not_called()
             storage.return_value.close.assert_awaited_once()
 
@@ -150,7 +150,7 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
                     "/v1/classify", json={"text": "Спасибо!"}, headers=AUTHORIZATION,
                 )
         self.assertEqual(result.status_code, 502)
-        self.assertEqual(result.json(), {"detail": "invalid_model_output"})
+        self.assertEqual(result.json()["detail"], "invalid_model_output")
         self.assertEqual(classify.await_count, 2)
         self.assertEqual(classify.await_args.kwargs, {"retry_format": True})
 
@@ -179,3 +179,17 @@ class CapabilitiesTests(unittest.IsolatedAsyncioTestCase):
             fields = ClassifyRequest.model_json_schema()["properties"]
             self.assertEqual(data["limits"]["context"], fields["context"]["maxItems"])
             self.assertEqual(data["limits"]["text"], fields["text"]["maxLength"])
+
+    async def test_integration_and_safe_errors(self):
+        async with api_client() as client:
+            for path in ("/v1/profiles", "/v1/profiles/default", "/v1/integration/status"):
+                self.assertEqual((await client.get(path)).status_code, 401)
+                self.assertEqual((await client.get(path, headers=AUTHORIZATION)).status_code, 200)
+            result = await client.get("/v1/integration/status", headers=AUTHORIZATION)
+            self.assertFalse(result.json()["accepting_messages"])
+            result = await client.post("/v1/classify", headers=AUTHORIZATION, json={"text": "🙂" * 4096})
+            self.assertEqual(result.status_code, 200)
+            result = await client.post("/v1/classify", headers=AUTHORIZATION, json={"text": "private" * 1000})
+            self.assertNotIn("private", result.text)
+            self.assertEqual(result.json()["error"]["code"], "validation_error")
+            self.assertEqual(result.json()["error"]["request_id"], result.headers["X-Request-ID"])

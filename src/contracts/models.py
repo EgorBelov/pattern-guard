@@ -21,7 +21,7 @@ def nonblank(value: str) -> str:
 
 
 MAX_ID = 128
-MAX_TEXT = 4000
+MAX_TEXT = 4096
 MAX_CONTEXT = 8
 
 ExternalId = Annotated[str, Field(min_length=1, max_length=MAX_ID), AfterValidator(nonblank)]

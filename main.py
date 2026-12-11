@@ -9,9 +9,9 @@ if __name__ == "__main__":
     sys.path.insert(0, str(project_dir / "src"))
 
 import httpx
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
-from psycopg import OperationalError
+from fastapi import FastAPI
+
+from api.errors import HANDLERS
 
 from api.routers import create_router
 from cache.memo import SignalMemo
@@ -83,14 +83,10 @@ async def lifespan(app: FastAPI):
             await app.state.storage.close()
 
 
-async def database_unavailable(_request: Request, _error: OperationalError) -> JSONResponse:
-    return JSONResponse({"detail": "Database unavailable"}, status_code=503)
-
-
 def create_app(*, require_api_key: bool = True) -> FastAPI:
     application = FastAPI(
         title="Pattern Guard", version="0.1.0", lifespan=lifespan, docs_url="/docs", redoc_url=None,
-        exception_handlers={OperationalError: database_unavailable},
+        exception_handlers=HANDLERS,
     )
     application.state.require_api_key = require_api_key
     application.include_router(create_router(require_api_key=require_api_key))

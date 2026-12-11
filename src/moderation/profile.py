@@ -157,6 +157,9 @@ class ProfileStore:
         raw = os.environ.get("PGUARD_PROFILES_DIR", "profiles").strip()
         return cls.from_directory(Path(raw) if raw else None)
 
+    def ids(self) -> list[str]:
+        return sorted(self._profiles)
+
     def resolve(self, profile_id: str) -> LoadedProfile:
         try:
             return self._profiles[profile_id]

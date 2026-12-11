@@ -41,7 +41,7 @@ class ModelOutputTests(unittest.IsolatedAsyncioTestCase):
                         })
                     stats = (await client.get("/v1/stats", headers=AUTH)).json()
                 self.assertEqual(invalid.status_code, 502)
-                self.assertEqual(invalid.json(), {"detail": "invalid_model_output"})
+                self.assertEqual(invalid.json()["detail"], "invalid_model_output")
                 self.assertEqual(stats["invalid_output"], {reason: 2})
                 self.assertEqual(stats["format_retries"], 1)
                 self.assertIn(f"reason={reason}", logs.output[0])

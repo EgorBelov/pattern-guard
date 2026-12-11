@@ -101,5 +101,5 @@ class PoliticsTests(unittest.IsolatedAsyncioTestCase):
                 "text": "Большое спасибо!", "context": [{"message_id": "parent", "text": MAIN}],
             })
         self.assertEqual(result.status_code, 502)
-        self.assertEqual(result.json(), {"detail": "invalid_model_output"})
+        self.assertEqual(result.json()["detail"], "invalid_model_output")
         self.assertEqual(calls, 2)

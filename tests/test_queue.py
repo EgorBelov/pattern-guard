@@ -305,3 +305,27 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                     cur = await conn.execute("SELECT outcome FROM pg_job_attempts WHERE job_id = %s ORDER BY attempt",
                                              (job_id,))
                     self.assertEqual([r["outcome"] for r in await cur.fetchall()], ["queued", "queued", "failed", "failed"])
+
+    async def test_admission_limit_preserves_redelivery(self):
+        with patch("main.background_worker", return_value=nullcontext()), patch.dict(
+            os.environ, PGUARD_MAX_LIVE_QUEUE_SIZE="1"
+        ):
+            async with queue_client() as client:
+                event = dict(message_id="m", event_id="e", version=1, text="x" * 4096)
+
+                async def submit(payload):
+                    return await client.post("/v1/messages", headers=AUTHORIZATION, json=payload)
+
+                events = [event, dict(event, message_id="n", event_id="f")]
+                results = await asyncio.gather(*(submit(item) for item in events))
+                codes = [item.status_code for item in results]
+                self.assertCountEqual(codes, [202, 429])
+                blocked = results[codes.index(429)]
+                self.assertTrue(blocked.json()["error"]["retryable"])
+                self.assertEqual(blocked.headers["Retry-After"], "10")
+                accepted = codes.index(202)
+                self.assertEqual((await submit(events[accepted])).json(), results[accepted].json())
+                state = (await client.get("/v1/integration/status", headers=AUTHORIZATION)).json()
+                self.assertEqual(state["accepting_by_queue"], {"live": False, "audit": True})
+                job = await app.state.storage.claim(10)
+                await app.state.storage.finish(job["id"], 1, "failed")

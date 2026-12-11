@@ -139,6 +139,12 @@ class BaselineTests(unittest.TestCase):
         retry = actual["paths"].pop("/v1/jobs/{job_id}/retry")["post"]
         self.assertIn({"HTTPBearer": []}, retry["security"])
         self.assertIn("expected_attempts", schemas.pop("RetryRequest")["required"])
+        for name in ("ClassifyRequest", "ContextMessage", "MessageEvent"):
+            field = schemas[name]["properties"]["text"]
+            self.assertEqual(field["maxLength"], 4096)
+            field["maxLength"] = 4000
+        for path in ("/v1/profiles", "/v1/profiles/{profile_id}", "/v1/integration/status"):
+            self.assertIn({"HTTPBearer": []}, actual["paths"].pop(path)["get"]["security"])
         stats = actual["paths"].pop("/v1/stats")["get"]
         self.assertIn({"HTTPBearer": []}, stats["security"])
         self.assertIn("200", stats["responses"])

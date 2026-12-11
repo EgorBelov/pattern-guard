@@ -1,0 +1,48 @@
+from uuid import uuid4
+
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from psycopg import OperationalError
+from storage.postgres import QueueFull
+from starlette.exceptions import HTTPException
+
+
+CODES = {
+    "Invalid API key": "invalid_api_key",
+    "Job not found": "job_not_found",
+    "Database unavailable": "database_unavailable",
+    "Queue unavailable: DATABASE_URL is not configured": "queue_disabled",
+    "No active queue workers": "workers_unavailable",
+    "message version already has a different payload": "message_version_conflict",
+    "event_id already refers to another message version": "event_conflict",
+    "Expected the current failed attempt": "retry_conflict",
+}
+
+
+def failure(status: int, code: str, message: str, headers=None) -> JSONResponse:
+    request_id = uuid4().hex
+    retryable = status in (429, 503, 504) and code != "queue_disabled"
+    return JSONResponse({
+        "detail": message,
+        "error": {"code": code, "message": message, "retryable": retryable, "request_id": request_id},
+    }, status_code=status, headers={**(headers or {}), "X-Request-ID": request_id})
+
+
+async def api_error(request: Request, exc: Exception) -> JSONResponse:
+    if isinstance(exc, RequestValidationError):
+        return failure(422, "validation_error", "Invalid request")
+    if isinstance(exc, QueueFull):
+        return failure(429, "queue_overloaded", "Queue limit reached", {"Retry-After": "10"})
+    if isinstance(exc, OperationalError):
+        return failure(503, "database_unavailable", "Database unavailable")
+    if isinstance(exc, HTTPException):
+        message = str(exc.detail)
+        if message.startswith("unknown profile:"):
+            return failure(422, "unknown_profile", "Unknown profile")
+        code = CODES.get(message, message if message.isidentifier() else f"http_{exc.status_code}")
+        return failure(exc.status_code, code, message, exc.headers)
+    return failure(500, "internal_error", "Internal error")
+
+
+HANDLERS = {kind: api_error for kind in (RequestValidationError, OperationalError, HTTPException, QueueFull, Exception)}

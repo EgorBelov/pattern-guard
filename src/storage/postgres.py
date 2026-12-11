@@ -15,6 +15,10 @@ MAX_ATTEMPTS = 3
 LEGACY_DEFAULT_PROFILE_DIGEST = "b7fb6518b83f"
 
 
+class QueueFull(Exception):
+    pass
+
+
 class EventConflict(Exception):
     pass
 
@@ -51,6 +55,7 @@ class Storage:
     def __init__(self) -> None:
         from psycopg_pool import AsyncConnectionPool
 
+        self.limits = {q: env_int(f"PGUARD_MAX_{q.upper()}_QUEUE_SIZE", 0, 0) for q in ("live", "audit")}
         self.pool = AsyncConnectionPool(
             os.environ["DATABASE_URL"],
             min_size=1,
@@ -91,6 +96,19 @@ class Storage:
         async with self.pool.connection() as conn:
             await conn.execute("SELECT 1 FROM pg_jobs LIMIT 1")
 
+    async def check_capacity(self, conn, queue: str) -> None:
+        limit = self.limits[queue]
+        if not limit:
+            return
+        # Serialize admission, including manual retries. Automatic retries already own a slot.
+        await conn.execute("SELECT pg_advisory_xact_lock(409921317, %s)", (2 if queue == "live" else 3,))
+        cur = await conn.execute("""
+            SELECT count(*) AS pending FROM pg_jobs
+            WHERE queue = %s AND status IN ('queued','running')
+        """, (queue,))
+        if (await cur.fetchone())["pending"] >= limit:
+            raise QueueFull
+
     async def accept(self, tenant_id: str, integration_id: str, event: MessageEvent) -> UUID:
         version_key = (tenant_id, integration_id, event.message_id, event.version)
         event_key = (tenant_id, integration_id, event.event_id)
@@ -107,7 +125,9 @@ class Storage:
                 (*version_key, uuid4(), Jsonb(payload)),
             )
             message = await cur.fetchone()
-            if message is None:
+            if message is not None:
+                await self.check_capacity(conn, event.queue)
+            else:
                 cur = await conn.execute(
                     """
                     SELECT id, payload FROM pg_message_versions
@@ -179,7 +199,7 @@ class Storage:
     async def retry(self, tenant_id: str, integration_id: str, job_id: UUID, expected: int) -> bool:
         async with self.pool.connection() as conn:
             cur = await conn.execute("""
-                SELECT j.status, j.attempts FROM pg_jobs j
+                SELECT j.status, j.attempts, j.queue FROM pg_jobs j
                 JOIN pg_message_versions m ON m.id = j.message_version_id
                 WHERE j.id = %s AND (m.tenant_id, m.integration_id) = (%s, %s)
                 FOR UPDATE OF j
@@ -189,6 +209,7 @@ class Storage:
                 return False
             if row["status"] != "failed" or row["attempts"] != expected:
                 raise EventConflict("Expected the current failed attempt")
+            await self.check_capacity(conn, row["queue"])
             await conn.execute("""
                 UPDATE pg_jobs SET status = 'queued', retry_base = attempts, error = NULL,
                     finished_at = NULL, available_at = statement_timestamp(), updated_at = statement_timestamp()
