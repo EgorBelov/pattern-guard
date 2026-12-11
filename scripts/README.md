@@ -89,3 +89,7 @@ PYTHONPATH=src .venv/bin/python scripts/run_icl_size_review.py \
 ```bash
 PYTHONPATH=src .venv/bin/python -m unittest discover -s scripts -p 'test_*.py' -v
 ```
+
+## Нагрузка очереди
+
+[Методика и результаты](../docs/load-testing.md) описывают запуск queue_load.py на отдельной тестовой PostgreSQL. Скрипт не обращается к внешней модели.

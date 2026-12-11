@@ -407,3 +407,31 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await post(dict(event, version=2, event_id="e2"))).status_code, 202)
                 job = await db.claim(10)
                 await db.finish(job["id"], 1, "failed")
+
+    async def test_reverse_edits_immutable_context_and_worker_history(self):
+        with patch("main.background_worker", return_value=nullcontext()):
+            async with queue_client() as client:
+                event = dict(message_id="m", event_id="e2", version=2, text="ok",
+                             context=[dict(message_id="parent", text="before")])
+
+                async def submit(body):
+                    return await client.post("/v1/messages", headers=AUTHORIZATION, json=body)
+
+                latest = await submit(event)
+                alias = await submit(dict(event, event_id="duplicate"))
+                self.assertEqual(latest.json(), alias.json())
+                changed = await submit(dict(event, context=[dict(message_id="parent", text="after")]))
+                self.assertEqual(changed.status_code, 409)
+                self.assertEqual(changed.json()["error"]["code"], "message_version_conflict")
+                old = await submit(dict(event, version=1, event_id="e1"))
+        async with queue_client() as client:
+            ids = [r.json()["job_id"] for r in (old, latest)]
+            async with asyncio.timeout(6):
+                while True:
+                    rows = (await client.post("/v1/jobs/batch", headers=AUTHORIZATION, json={"job_ids": ids})).json()
+                    if all(row["status"] == "completed" for row in rows):
+                        break
+                    await asyncio.sleep(0.1)
+            self.assertEqual([row["is_current"] for row in rows], [False, True])
+            summary = await client.get("/v1/analytics/summary?source=live", headers=AUTHORIZATION)
+            self.assertEqual(summary.json()["allowed"], 2)
