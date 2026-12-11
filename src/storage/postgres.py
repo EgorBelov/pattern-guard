@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -13,6 +15,15 @@ from settings import env_int
 
 MAX_ATTEMPTS = 3
 LEGACY_DEFAULT_PROFILE_DIGEST = "b7fb6518b83f"
+
+
+class Expired(Exception):
+    pass
+
+
+def payload_hash(payload: dict) -> str:
+    normalized = MessageVersion.model_validate(payload).model_dump(mode="json")
+    return hashlib.sha256(json.dumps(normalized, sort_keys=True).encode()).hexdigest()
 
 
 class QueueFull(Exception):
@@ -126,17 +137,26 @@ class Storage:
             )
             message = await cur.fetchone()
             if message is not None:
+                cur = await conn.execute("""
+                    SELECT 1 FROM pg_expired_versions WHERE tenant_id=%s AND integration_id=%s
+                        AND message_hash=sha256(convert_to(%s, 'UTF8')) AND version >= %s
+                """, version_key)
+                if await cur.fetchone():
+                    raise Expired
                 await self.check_capacity(conn, event.queue)
             else:
                 cur = await conn.execute(
                     """
                     SELECT id, payload FROM pg_message_versions
-                    WHERE (tenant_id, integration_id, message_id, version) = (%s, %s, %s, %s)
+                    WHERE (tenant_id, integration_id, message_id, version) = (%s, %s, %s, %s) FOR SHARE
                     """,
                     version_key,
                 )
                 message = await cur.fetchone()
-                if not same_message_payload(message["payload"], payload):
+                if message is None:
+                    raise Expired
+                digest = message["payload"].get("expired_digest")
+                if not (digest == payload_hash(payload) if digest else same_message_payload(message["payload"], payload)):
                     raise EventConflict("message version already has a different payload")
 
             cur = await conn.execute(
@@ -188,6 +208,10 @@ class Storage:
                            WHERE (newer.tenant_id, newer.integration_id, newer.message_id)
                                  = (msg.tenant_id, msg.integration_id, msg.message_id)
                              AND newer.version > msg.version
+                       ) AND NOT EXISTS (
+                           SELECT 1 FROM pg_expired_versions e
+                           WHERE e.tenant_id=msg.tenant_id AND e.integration_id=msg.integration_id
+                             AND e.message_hash=sha256(convert_to(msg.message_id,'UTF8')) AND e.version>msg.version
                        ) AS is_current
                 FROM pg_jobs AS job JOIN pg_message_versions AS msg ON msg.id = job.message_version_id
                 WHERE job.id = ANY(%s) AND (msg.tenant_id, msg.integration_id) = (%s, %s)
@@ -199,16 +223,18 @@ class Storage:
     async def retry(self, tenant_id: str, integration_id: str, job_id: UUID, expected: int) -> bool:
         async with self.pool.connection() as conn:
             cur = await conn.execute("""
-                SELECT j.status, j.attempts, j.queue FROM pg_jobs j
+                SELECT j.status, j.attempts, j.queue, m.payload ? 'expired_digest' AS expired FROM pg_jobs j
                 JOIN pg_message_versions m ON m.id = j.message_version_id
                 WHERE j.id = %s AND (m.tenant_id, m.integration_id) = (%s, %s)
-                FOR UPDATE OF j
+                FOR UPDATE OF j, m
             """, (job_id, tenant_id, integration_id))
             row = await cur.fetchone()
             if row is None:
                 return False
             if row["status"] != "failed" or row["attempts"] != expected:
                 raise EventConflict("Expected the current failed attempt")
+            if row["expired"]:
+                raise Expired
             await self.check_capacity(conn, row["queue"])
             await conn.execute("""
                 UPDATE pg_jobs SET status = 'queued', retry_base = attempts, error = NULL,

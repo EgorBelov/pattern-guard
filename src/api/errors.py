@@ -4,7 +4,7 @@ from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg import OperationalError
-from storage.postgres import QueueFull
+from storage.postgres import Expired, QueueFull
 from starlette.exceptions import HTTPException
 
 
@@ -32,6 +32,8 @@ def failure(status: int, code: str, message: str, headers=None) -> JSONResponse:
 async def api_error(request: Request, exc: Exception) -> JSONResponse:
     if isinstance(exc, RequestValidationError):
         return failure(422, "validation_error", "Invalid request")
+    if isinstance(exc, Expired):
+        return failure(410, "message_expired", "Message expired")
     if isinstance(exc, QueueFull):
         return failure(429, "queue_overloaded", "Queue limit reached", {"Retry-After": "10"})
     if isinstance(exc, OperationalError):
@@ -45,4 +47,4 @@ async def api_error(request: Request, exc: Exception) -> JSONResponse:
     return failure(500, "internal_error", "Internal error")
 
 
-HANDLERS = {kind: api_error for kind in (RequestValidationError, OperationalError, HTTPException, QueueFull, Exception)}
+HANDLERS = {kind: api_error for kind in (RequestValidationError, OperationalError, HTTPException, Expired, QueueFull, Exception)}

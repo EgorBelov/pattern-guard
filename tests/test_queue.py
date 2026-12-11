@@ -375,3 +375,35 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await query("usage?model=test"))["estimated_cost_usd"], 0.003)
             self.assertEqual((await query("usage?source=direct"))["calls"], 0)
             self.assertEqual(await query("signals"), {})
+
+    async def test_retention_and_redelivery(self):
+        from storage.cleanup import cleanup
+        with patch("main.background_worker", return_value=nullcontext()):
+            async with queue_client() as client:
+                event = dict(message_id="m", event_id="e", version=1, text="ok")
+                db = app.state.storage
+
+                async def post(payload):
+                    return await client.post("/v1/messages", headers=AUTHORIZATION, json=payload)
+
+                result = await post(event)
+                job = await db.claim(10)
+                await db.finish(job["id"], 1, "failed")
+                async with db.pool.connection() as conn:
+                    await conn.execute("UPDATE pg_jobs SET finished_at=now()-interval '8 days' WHERE id=%s",
+                                       (job["id"],))
+                    self.assertGreaterEqual((await cleanup(conn))["payloads"], 1)
+                    self.assertGreaterEqual((await cleanup(conn, apply=True))["payloads"], 1)
+                self.assertEqual((await post(event)).json(), result.json())
+                self.assertEqual((await post(dict(event, text="changed"))).status_code, 409)
+                retry = await client.post(result.headers["Location"] + "/retry", headers=AUTHORIZATION,
+                                          json={"expected_attempts": 1})
+                self.assertEqual(retry.status_code, 410)
+                async with db.pool.connection() as conn:
+                    await conn.execute("UPDATE pg_jobs SET finished_at=now()-interval '31 days' WHERE id=%s",
+                                       (job["id"],))
+                    self.assertGreaterEqual((await cleanup(conn, apply=True))["jobs"], 1)
+                self.assertEqual((await post(event)).status_code, 410)
+                self.assertEqual((await post(dict(event, version=2, event_id="e2"))).status_code, 202)
+                job = await db.claim(10)
+                await db.finish(job["id"], 1, "failed")

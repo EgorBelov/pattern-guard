@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import psycopg
 from psycopg.conninfo import make_conninfo
+from psycopg.types.json import Jsonb
 
 from contracts.models import MessageEvent
 from storage.postgres import Storage
@@ -38,7 +39,12 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
         async with storage.pool.connection() as conn:
             await conn.execute(baseline.read_text(encoding="utf-8"))
         event = MessageEvent(message_id="m", event_id="e", version=1, text="Спасибо")
-        old = await storage.accept("t", "i", event)
+        old, message_id = uuid4(), uuid4()
+        async with storage.pool.connection() as conn:
+            await conn.execute("INSERT INTO pg_message_versions VALUES (%s,'t','i','m',1,%s)",
+                               (message_id, Jsonb(event.model_dump(mode="json", exclude={"event_id"}))))
+            await conn.execute("INSERT INTO pg_jobs (id,message_version_id,queue) VALUES (%s,%s,'live')",
+                               (old, message_id))
         await asyncio.gather(storage.initialize(), storage.initialize())
         self.assertEqual(await storage.accept("t", "i", event), old)
         self.assertIsNone((await storage.result("t", "i", old)).created_at)
