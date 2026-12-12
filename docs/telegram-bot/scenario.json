@@ -1,0 +1,244 @@
+{
+  "updates": [
+    {
+      "update_id": 501,
+      "channel_post": {
+        "message_id": 42,
+        "chat": {
+          "id": -1000000000001,
+          "type": "channel",
+          "title": "Тест"
+        },
+        "date": 1797033600,
+        "text": "Пост"
+      }
+    },
+    {
+      "update_id": 502,
+      "message": {
+        "message_id": 81,
+        "chat": {
+          "id": -1000000000002,
+          "type": "supergroup",
+          "title": "Обсуждение"
+        },
+        "date": 1797033601,
+        "is_automatic_forward": true,
+        "forward_origin": {
+          "type": "channel",
+          "date": 1797033600,
+          "chat": {
+            "id": -1000000000001,
+            "type": "channel",
+            "title": "Тест"
+          },
+          "message_id": 42
+        },
+        "sender_chat": {
+          "id": -1000000000001,
+          "type": "channel",
+          "title": "Тест"
+        },
+        "text": "Пост"
+      }
+    },
+    {
+      "update_id": 503,
+      "message": {
+        "from": {
+          "id": 123456,
+          "is_bot": false,
+          "first_name": "Test"
+        },
+        "message_id": 82,
+        "chat": {
+          "id": -1000000000002,
+          "type": "supergroup",
+          "title": "Обсуждение"
+        },
+        "date": 1797033602,
+        "text": "Отдельное сообщение"
+      }
+    },
+    {
+      "update_id": 504,
+      "message": {
+        "from": {
+          "id": 123456,
+          "is_bot": false,
+          "first_name": "Test"
+        },
+        "message_id": 83,
+        "chat": {
+          "id": -1000000000002,
+          "type": "supergroup",
+          "title": "Обсуждение"
+        },
+        "date": 1797033603,
+        "text": "тестмаркер",
+        "reply_to_message": {
+          "message_id": 81,
+          "chat": {
+            "id": -1000000000002,
+            "type": "supergroup",
+            "title": "Обсуждение"
+          },
+          "date": 1797033601,
+          "is_automatic_forward": true,
+          "forward_origin": {
+            "type": "channel",
+            "date": 1797033600,
+            "chat": {
+              "id": -1000000000001,
+              "type": "channel",
+              "title": "Тест"
+            },
+            "message_id": 42
+          },
+          "sender_chat": {
+            "id": -1000000000001,
+            "type": "channel",
+            "title": "Тест"
+          },
+          "text": "Пост"
+        }
+      }
+    },
+    {
+      "update_id": 505,
+      "message": {
+        "from": {
+          "id": 123456,
+          "is_bot": false,
+          "first_name": "Test"
+        },
+        "message_id": 84,
+        "chat": {
+          "id": -1000000000002,
+          "type": "supergroup",
+          "title": "Обсуждение"
+        },
+        "date": 1797033604,
+        "text": "Ответ",
+        "reply_to_message": {
+          "from": {
+            "id": 123456,
+            "is_bot": false,
+            "first_name": "Test"
+          },
+          "message_id": 83,
+          "chat": {
+            "id": -1000000000002,
+            "type": "supergroup",
+            "title": "Обсуждение"
+          },
+          "date": 1797033603,
+          "text": "тестмаркер"
+        }
+      }
+    },
+    {
+      "update_id": 506,
+      "edited_message": {
+        "from": {
+          "id": 123456,
+          "is_bot": false,
+          "first_name": "Test"
+        },
+        "message_id": 83,
+        "chat": {
+          "id": -1000000000002,
+          "type": "supergroup",
+          "title": "Обсуждение"
+        },
+        "date": 1797033603,
+        "text": "Спасибо",
+        "reply_to_message": {
+          "message_id": 81,
+          "chat": {
+            "id": -1000000000002,
+            "type": "supergroup",
+            "title": "Обсуждение"
+          },
+          "date": 1797033601,
+          "is_automatic_forward": true,
+          "forward_origin": {
+            "type": "channel",
+            "date": 1797033600,
+            "chat": {
+              "id": -1000000000001,
+              "type": "channel",
+              "title": "Тест"
+            },
+            "message_id": 42
+          },
+          "sender_chat": {
+            "id": -1000000000001,
+            "type": "channel",
+            "title": "Тест"
+          },
+          "text": "Пост"
+        },
+        "edit_date": 1797033607
+      }
+    }
+  ],
+  "expected_events": [
+    {
+      "event_id": "-1000000000001:501",
+      "message_id": "-1000000000001:42",
+      "version": 1,
+      "queue": "live",
+      "profile_id": "tg-test",
+      "text": "Пост",
+      "context_expected": false,
+      "context": []
+    },
+    {
+      "event_id": "-1000000000002:504",
+      "message_id": "-1000000000002:83",
+      "version": 1,
+      "queue": "live",
+      "profile_id": "tg-test",
+      "text": "тестмаркер",
+      "context_expected": true,
+      "context": [
+        {
+          "message_id": "-1000000000001:42",
+          "text": "Пост"
+        }
+      ]
+    },
+    {
+      "event_id": "-1000000000002:505",
+      "message_id": "-1000000000002:84",
+      "version": 1,
+      "queue": "live",
+      "profile_id": "tg-test",
+      "text": "Ответ",
+      "context_expected": true,
+      "context": [
+        {
+          "message_id": "-1000000000002:83",
+          "text": "тестмаркер"
+        }
+      ]
+    },
+    {
+      "event_id": "-1000000000002:506",
+      "message_id": "-1000000000002:83",
+      "version": 2,
+      "queue": "live",
+      "profile_id": "tg-test",
+      "text": "Спасибо",
+      "context_expected": true,
+      "context": [
+        {
+          "message_id": "-1000000000001:42",
+          "text": "Пост"
+        }
+      ]
+    }
+  ],
+  "expected_next_offset": 507
+}
