@@ -1,6 +1,6 @@
 # Архитектура Telegram-бота для MVP
 
-Проект от 12.12.2026. Реализованы [check-config и migrate](../../apps/telegram-bot/README.md), пул соединений и блокировка экземпляра бота. Ниже описана целевая архитектура. [План интерфейса](../telegram-bot-plan.md) описывает поведение, этот документ задаёт границы кода и транзакций, [пошаговая инструкция](implementation.md) определяет порядок работы. Примеры в этом каталоге служат входом для тестов. Рабочее приложение не читает файлы из `docs/`.
+Проект от 12.12.2026. Реализованы [команды check-config, migrate, check и run](../../apps/telegram-bot/README.md) до создания кейсов в БД (B1–B5). Реальная доставка через Telegram не проверялась. Ниже описана целевая архитектура. [План интерфейса](../telegram-bot-plan.md) описывает поведение, этот документ задаёт границы кода и транзакций, [пошаговая инструкция](implementation.md) определяет порядок работы. Примеры в этом каталоге служат входом для тестов. Рабочее приложение не читает файлы из `docs/`.
 
 ## 1. Один репозиторий, два приложения
 
@@ -13,18 +13,16 @@ pattern-guard/
 ├── .github/workflows/tests.yml                        проверки ядра
 ├── .github/workflows/telegram-bot.yml                 проверки бота
 └── apps/telegram-bot/                                 приложение бота
-    ├── README.md, requirements.txt, .gitignore
+    ├── main.py, README.md, requirements.txt, .gitignore
     ├── config.example.toml, .env.example
     ├── migrations/001_initial.sql
     ├── src/pguard_tg/
-    │   ├── __init__.py, __main__.py, config.py, runtime.py
-    │   ├── types.py, normalize.py, render.py
-    │   ├── telegram.py, guard.py
-    │   ├── ingest.py, delivery.py, cards.py, decisions.py
-    │   ├── commands.py, audit.py, cleanup.py
-    │   └── db/
-    │       ├── __init__.py, pool.py, migrate.py
-    │       └── inbox.py, jobs.py, cases.py, reports.py
+    │   ├── __init__.py, __main__.py, config.py
+    │   ├── app/          cli.py, runtime.py, diagnostics.py
+    │   ├── clients/      telegram.py, guard.py, contracts.py, common.py
+    │   ├── intake/       events.py, normalize.py, ingest.py
+    │   ├── queue/        delivery.py
+    │   └── db/           pool.py, migrate.py, inbox.py, jobs.py, cases.py
     └── tests/
         ├── fixtures/scenario.json
         └── test_*.py
@@ -61,7 +59,7 @@ Telegram Bot API ←── getUpdates, sendMessage, editMessageText, callbacks
 
 Python 3.11 или 3.12. Для MVP использовать `asyncio.TaskGroup`, `httpx`, `pydantic` v2, `psycopg` 3, `psycopg-pool`, `python-dotenv`, `tomllib` и `unittest`. Для небольшой фиксированной части Bot API достаточно одного модуля с явными вызовами HTTP. Так следующий `offset` передаётся только после фиксации данных. Не добавлять второй механизм polling. Поля сырых объектов Telegram разбирать в клиенте и нормализаторе.
 
-- `__main__.py` предоставляет `check-config`, `migrate`, `check`, `run`, `cleanup`. Команды вводятся по этапам. `check-config` работает без сети. `migrate` требует только адрес БД бота. `check` проводит диагностику без `getUpdates`, отправок, вызовов модели и изменения прав. `cleanup` по умолчанию выводит количество кандидатов, изменение требует `--apply`.
+- `main.py` и `python -m pguard_tg` вызывают общий `app/cli.py`. Доступны `check-config`, `migrate`, `check`, `run`. Команда `cleanup` запланирована на B10. `check-config` работает без сети. `migrate` требует только адрес БД бота. `check` проводит диагностику без `getUpdates`, отправок, вызовов модели и изменения прав. `cleanup` по умолчанию выводит количество кандидатов, изменение требует `--apply`.
 - `config.py` читает только `apps/telegram-bot/.env` по явному пути и локальный `config.toml`, вычисляя корень приложения от `__file__`. Не искать родительский `.env`. Уже заданное окружение имеет приоритет. Запускать процессы с разными наборами переменных. Для тестов БД использовать только явно заданный `TG_TEST_DATABASE_URL`, запретить совпадение с рабочей БД. Не использовать `DATABASE_URL` или `PGUARD_TEST_DATABASE_URL` как запасной адрес.
 - [Эталон TOML](../telegram-bot-plan.md#9-конфигурация) копируется в `config.example.toml`. Проверять положительный ID бота, отрицательные разные ID канала и группы, непустой список модераторов, отсутствие пересечений с независимыми проверяющими, доли в [0,1], положительные сроки, единственный режим `moderator_confirm`. Запретить лишние поля. Флаг удаления по умолчанию выключен, строка `"false"` вместо boolean должна вызвать ошибку. Неизвестный профиль блокирует отправку.
 - Не выводить адрес БД с паролем, заголовки, URL Telegram с токеном, тела запросов и ответов, исходные ошибки валидации или repr настроек. Секреты хранить в `SecretStr`. Убрать HTTP-логи клиентов, проверить это тестом со строками-маркерами. В логах оставить код события, внутренний ID, код ошибки, `request_id`, номер попытки и длительность.
@@ -82,13 +80,13 @@ Python 3.11 или 3.12. Для MVP использовать `asyncio.TaskGroup`
 
 | Модуль | Основные операции | Что он знает |
 |---|---|---|
-| `runtime.py` | `run(settings)`, `probe()`, остановка | Собирает клиенты, пул и циклы. Единственное место сборки приложения |
-| `types.py` | `IncomingMessage`, `MessageEvent`, `JobResult`, `MissingJob`, `Feedback` | Минимальные локальные DTO. Исходящие поля строгие. Лишние поля ответов разрешены, неизвестные действия запрещены |
-| `telegram.py` | `get_updates(offset)`, `get_chat`, `member`, `send`, `edit`, `answer`, `delete_comment` | Формат Bot API, таймауты, извлечение `result`, `error_code`, `parameters.retry_after`. Без SQL |
-| `guard.py` | `status`, `capabilities`, `submit(event)`, `batch(ids)`, `get_job(id)`, `feedback(item)`, `retry(id, attempts)`, статистика | Только HTTP v1 и разбор ошибок. Без Telegram и собственной политики |
-| `normalize.py` | `parse_update(raw, settings)`, `build_event(message, parent, profile_id)` | Чистые функции. Возвращают тип события и данные или причину пропуска. Не выбирают версию |
-| `ingest.py` | `receive_once()`, `apply_update(update)`, `resolve_links_once()` | Порядок приёма, транзакция одного обновления и работа с поздними родителями |
-| `delivery.py` | `submit_once()`, `poll_once()`, `send_feedback_once()` | Аренда, HTTP вне транзакции, проверка ответа и применение результата |
+| `app/cli.py`, `app/runtime.py`, `app/diagnostics.py` | `run(config)`, `probe()`, остановка | Команды, сборка клиентов, пула и циклов, проверка площадок |
+| `intake/events.py`, `clients/contracts.py` | `IncomingMessage`, `MessageEvent`, `JobResult`, `MissingJob` | Минимальные локальные DTO. Исходящие поля строгие. Лишние поля ответов разрешены, неизвестные действия запрещены |
+| `clients/telegram.py` | `get_updates(offset)`, `get_chat`, `member`, позже `send`, `edit`, `answer`, `delete_comment` | Формат Bot API, таймауты, извлечение `result`, `error_code`, `parameters.retry_after`. Без SQL |
+| `clients/guard.py` | `status`, `capabilities`, `submit(event)`, `batch(ids)`, `get_job(id)`, позже `feedback(item)`, `retry(id, attempts)` | Только HTTP v1 и разбор ошибок. Без Telegram и собственной политики |
+| `intake/normalize.py` | `parse_update(raw, settings)`, `build_event(message, context, profile_id)` | Чистые функции. Возвращают тип события и данные или причину пропуска. Не выбирают версию |
+| `intake/ingest.py` | `receive_once()`, `apply_update(update)`, `resolve_links_once()` | Порядок приёма, транзакция одного обновления и работа с поздними родителями |
+| `queue/delivery.py` | `submit_once()`, `poll_once()`, позже `send_feedback_once()` | Аренда, HTTP вне транзакции, проверка ответа и применение результата |
 | `render.py` | `card(view)`, `stream(rows)`, `buttons(view, rights)` | Только текст, экранирование и клавиатура. Нет сетевых вызовов |
 | `cards.py` | `notify_once()`, `refresh_once()` | Доставка карточек и снятие кнопок у всех адресатов |
 | `decisions.py` | `authorize`, `handle_callback`, `execute_once`, `finalize_feedback_once` | Проверка доступа и допустимого перехода. Единственный вызывающий `delete_comment` |

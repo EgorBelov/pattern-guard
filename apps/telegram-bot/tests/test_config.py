@@ -107,6 +107,10 @@ class TestConfig(unittest.TestCase):
         check(1, "", "ERROR missing_tg_bot_token\n")
         (self.root / ".env").write_text("TG_BOT_TOKEN=synthetic-local\n")
         check(0, "OK\n", "")
+        shutil.copy(APP_DIR / 'main.py', self.root)
+        result = subprocess.run([sys.executable, str(self.root / 'main.py'), 'check-config'],
+                                cwd=self.root.parent, capture_output=True, text=True, timeout=10)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, 'OK\n', ''))
         (self.root / ".env").write_text("TG_BOT_TOKEN='synthetic-incomplete\n")
         check(1, "", "ERROR invalid_env\n")
         self.toml.write_text(EXAMPLE + 'synthetic_secret = "synthetic-marker"\n')
