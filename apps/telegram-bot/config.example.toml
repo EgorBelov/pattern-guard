@@ -1,0 +1,20 @@
+[service]
+url = "http://127.0.0.1:8000"
+profile_id = "default"
+
+[telegram]
+bot_id = 333333333
+channel_id = -1000000000001
+discussion_chat_id = -1000000000002
+moderators = [111111111, 222222222]
+reviewers = [444444444]
+
+[behavior]
+moderate_channel_posts = true
+moderate_comments = true
+deletion_enabled = false
+mode = "moderator_confirm"
+retention_days = 7
+audit_allow_fraction = 0.05
+audit_review_fraction = 0.20
+stall_minutes = 10

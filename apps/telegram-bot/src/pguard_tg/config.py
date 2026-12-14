@@ -1,0 +1,130 @@
+import os
+import tomllib
+from ipaddress import ip_address, ip_network
+from pathlib import Path
+from typing import Annotated, Literal, Self
+
+from dotenv.parser import parse_stream
+from pydantic import (
+    BaseModel, ConfigDict, Field, HttpUrl, NegativeInt, PositiveInt,
+    SecretStr, field_validator, model_validator,
+)
+
+APP_DIR = Path(__file__).resolve().parents[2]
+PRIVATE_NETWORKS = tuple(
+    ip_network(block)
+    for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+)
+
+
+class ConfigError(Exception):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+class Section(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+
+class Service(Section):
+    url: HttpUrl
+    profile_id: str = Field(pattern=r"\S", max_length=128)
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, url: HttpUrl) -> HttpUrl:
+        if any(value is not None for value in (url.username, url.password, url.query, url.fragment)):
+            raise ValueError("invalid_url")
+        if url.scheme == "http":
+            host = url.host.strip("[]")
+            try:
+                address = ip_address(host)
+            except ValueError:
+                # Single-label service names in a private container network.
+                if "." in host or ":" in host:
+                    raise ValueError("https_required") from None
+            else:
+                if not address.is_loopback and not any(address in net for net in PRIVATE_NETWORKS):
+                    raise ValueError("https_required")
+        return url
+
+
+class Telegram(Section):
+    bot_id: PositiveInt
+    channel_id: NegativeInt
+    discussion_chat_id: NegativeInt
+    moderators: list[PositiveInt] = Field(min_length=1)
+    reviewers: list[PositiveInt]
+
+    @model_validator(mode="after")
+    def check_roles_and_chats(self) -> Self:
+        if self.channel_id == self.discussion_chat_id:
+            raise ValueError("same_chat")
+        if not set(self.moderators).isdisjoint(self.reviewers):
+            raise ValueError("role_overlap")
+        return self
+
+
+Fraction = Annotated[float, Field(ge=0, le=1)]
+
+
+class Behavior(Section):
+    moderate_channel_posts: bool
+    moderate_comments: bool
+    deletion_enabled: bool = False
+    mode: Literal["moderator_confirm"]
+    retention_days: PositiveInt
+    audit_allow_fraction: Fraction
+    audit_review_fraction: Fraction
+    stall_minutes: PositiveInt
+
+
+class Settings(Section):
+    service: Service
+    telegram: Telegram
+    behavior: Behavior
+
+
+class Config(Section):
+    settings: Settings
+    bot_token: SecretStr
+    api_key: SecretStr
+    database_url: SecretStr
+
+
+def load_config(directory: Path = APP_DIR) -> Config:
+    try:
+        with (directory / "config.toml").open("rb") as stream:
+            settings = Settings.model_validate(tomllib.load(stream))
+    except FileNotFoundError:
+        raise ConfigError("missing_config") from None
+    except (OSError, ValueError, RecursionError, OverflowError):
+        raise ConfigError("invalid_config") from None
+
+    local = {}
+    try:
+        # Parse directly to reject broken lines without logging parser diagnostics.
+        with (directory / ".env").open(encoding="utf-8") as stream:
+            for binding in parse_stream(stream):
+                if binding.error:
+                    raise ConfigError("invalid_env")
+                if binding.key:
+                    local[binding.key] = binding.value
+    except FileNotFoundError:
+        pass
+    except (OSError, UnicodeError):
+        raise ConfigError("invalid_env") from None
+
+    def secret(name: str) -> SecretStr:
+        value = os.environ.get(name, local.get(name))
+        if not value or not value.strip():
+            raise ConfigError(f"missing_{name.lower()}")
+        return SecretStr(value)
+
+    return Config(
+        settings=settings,
+        bot_token=secret("TG_BOT_TOKEN"),
+        api_key=secret("PGUARD_API_KEY"),
+        database_url=secret("TG_DATABASE_URL"),
+    )
