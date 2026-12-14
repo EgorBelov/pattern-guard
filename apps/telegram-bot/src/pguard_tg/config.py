@@ -102,6 +102,16 @@ def load_config(directory: Path = APP_DIR) -> Config:
     except (OSError, ValueError, RecursionError, OverflowError):
         raise ConfigError("invalid_config") from None
 
+    local = read_local_env(directory)
+    return Config(
+        settings=settings,
+        bot_token=secret("TG_BOT_TOKEN", local),
+        api_key=secret("PGUARD_API_KEY", local),
+        database_url=secret("TG_DATABASE_URL", local),
+    )
+
+
+def read_local_env(directory: Path = APP_DIR) -> dict[str, str | None]:
     local = {}
     try:
         # Parse directly to reject broken lines without logging parser diagnostics.
@@ -116,15 +126,15 @@ def load_config(directory: Path = APP_DIR) -> Config:
     except (OSError, UnicodeError):
         raise ConfigError("invalid_env") from None
 
-    def secret(name: str) -> SecretStr:
-        value = os.environ.get(name, local.get(name))
-        if not value or not value.strip():
-            raise ConfigError(f"missing_{name.lower()}")
-        return SecretStr(value)
+    return local
 
-    return Config(
-        settings=settings,
-        bot_token=secret("TG_BOT_TOKEN"),
-        api_key=secret("PGUARD_API_KEY"),
-        database_url=secret("TG_DATABASE_URL"),
-    )
+
+def secret(name: str, local: dict[str, str | None]) -> SecretStr:
+    value = os.environ.get(name, local.get(name))
+    if not value or not value.strip():
+        raise ConfigError(f"missing_{name.lower()}")
+    return SecretStr(value)
+
+
+def load_database_url(directory: Path = APP_DIR) -> SecretStr:
+    return secret("TG_DATABASE_URL", read_local_env(directory))

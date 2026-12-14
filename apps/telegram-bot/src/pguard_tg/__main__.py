@@ -1,16 +1,28 @@
+import asyncio
 import sys
 
-from .config import ConfigError, load_config
+import psycopg
+
+from .config import ConfigError, load_config, load_database_url
+from .db.migrate import MigrationError, migrate
 
 
 def main() -> int:
-    if sys.argv[1:] != ["check-config"]:
-        print("ERROR invalid_command", file=sys.stderr)
-        return 2
     try:
-        load_config()
-    except ConfigError as exc:
-        print("ERROR", exc.code, file=sys.stderr)
+        match sys.argv[1:]:
+            case ["check-config"]:
+                load_config()
+            case ["migrate"]:
+                asyncio.run(migrate(load_database_url()))
+            case _:
+                print("ERROR invalid_command", file=sys.stderr)
+                return 2
+    except (ConfigError, MigrationError) as exc:
+        print("ERROR", exc, file=sys.stderr)
+        return 1
+    except (psycopg.Error, OSError, ValueError):
+        # Driver messages may include credentials, addresses and SQL fragments.
+        print("ERROR migration_failed", file=sys.stderr)
         return 1
     print("OK")
     return 0
