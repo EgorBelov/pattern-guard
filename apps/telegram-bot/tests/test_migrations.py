@@ -71,12 +71,12 @@ class TestMigrations(DatabaseCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         folder = shutil.copytree(MIGRATIONS, root / "migrations")
         await migrate(self.url, folder)
-        second = folder / "003_extra.sql"
+        second = folder / "004_extra.sql"
         second.write_text("CREATE TABLE extra(id int); SELECT 1 / 0;")
         with self.assertRaises(errors.DivisionByZero):
             await migrate(self.url, folder)
         self.assertEqual(await self.rows("SELECT to_regclass('extra'), version FROM schema_migrations ORDER BY version"),
-                         [(None, 1), (None, 2)])
+                         [(None, 1), (None, 2), (None, 3)])
         second.write_text("CREATE TABLE extra(label text); INSERT INTO extra VALUES ('a;b');")
         await migrate(self.url, folder)
         self.assertEqual(await self.rows("SELECT label FROM extra"), [("a;b",)])

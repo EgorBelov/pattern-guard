@@ -79,6 +79,11 @@ class GuardClient:
         except (KeyError, ValueError, AttributeError, TypeError):
             raise ApiError('api_protocol') from None
 
+    async def retry(self, job_id: UUID, attempts: int) -> None:
+        data = await self._request(f'v1/jobs/{job_id}/retry', {'expected_attempts': attempts}, 202)
+        if data.get('job_id') != str(job_id):
+            raise ApiError('api_protocol')
+
     async def get_job(self, job_id: UUID) -> JobResult:
         try:
             job = JobResult.model_validate(await self._request(f'v1/jobs/{job_id}'))
@@ -111,3 +116,8 @@ class GuardClient:
             except ValidationError:
                 results[job_id] = None
         return results
+
+    async def feedback(self, payload):
+        data = await self._request('v1/feedback', payload)
+        if data.get('feedback_id') != payload['feedback_id']:
+            raise ApiError('feedback_id_mismatch')

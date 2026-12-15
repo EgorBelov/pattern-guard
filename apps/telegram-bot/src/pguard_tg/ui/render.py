@@ -1,6 +1,8 @@
 from html import escape
 import re
 
+from ..db.cases import OPTIONS
+
 LABELS = {'profanity': 'Мат', 'negative_intensity': 'Негатив', 'spam': 'Спам', 'harassment': 'Травля',
           'politics': 'Политика', 'identity_attack': 'Групповая нападка'}
 REASONS = {'moderation_signal': 'Сработал профиль модерации', 'stop_word': 'Стоп-слово',
@@ -84,7 +86,7 @@ def _explain(case, details):
     return lines
 
 
-def card(case, *, details=False, username=None):
+def card(case, *, details=False, username=None, delete=False):
     post = case['kind'] == 'post'
     title = case['channel_title'] if post else case['group_title']
     kind = 'Пост' if post else 'Комментарий'
@@ -104,12 +106,28 @@ def card(case, *, details=False, username=None):
         link = username
     elif str(case['chat_id']).startswith('-100'):
         link = 'c/' + str(case['chat_id'])[4:]
-    markup = keyboard([action, button('Подробнее', f'r:{cid}:i')],
+    markup = keyboard([button('Удалить', f'r:{cid}:d')] if delete and not post else [],
+                      [action, button('Подробнее', f'r:{cid}:i')],
                       [{'text': 'Перейти к сообщению', 'url': f"https://t.me/{link}/{case['message_id']}"}] if link else [])
     return escape(raw), None if details else markup
 
 
 def closed(case):
-    if case and case['decision']:
-        return 'Комментарий оставлен.' if case['decision'] == 'keep' else 'Уведомление закрыто.'
-    return 'Карточка устарела или недоступна.'
+    if case and case['actionable']:
+        return f"Карточка отключена. Для повторной проверки: /case {case['id']}"
+    if not case or not case['decision']:
+        return 'Карточка устарела или недоступна.'
+    if case['decision'] == 'delete':
+        text = {'success': 'Комментарий удалён.', 'gone': 'Комментарий не найден.',
+                'failed': 'Telegram отказал в удалении.', 'cancelled': 'Удаление отменено.',
+                'unknown': 'Исход удаления неизвестен. Проверьте вручную.'}.get(case['outcome'], 'Удаление ожидается.')
+        if case['outcome'] != 'success' and str(case['chat_id']).startswith('-100'):
+            text += f"\nhttps://t.me/c/{str(case['chat_id'])[4:]}/{case['message_id']}"
+    else:
+        text = 'Комментарий оставлен.' if case['decision'] == 'keep' else 'Уведомление закрыто.'
+    return text + f"\nРешение: модератор {case['decided_by']}."
+
+
+def question(case):
+    buttons = [button(label, f"r:{case['id']}:c:{code}") for code, label in OPTIONS[case['decision']].items()]
+    return keyboard(*(buttons[i:i + 2] for i in range(0, len(buttons), 2)))

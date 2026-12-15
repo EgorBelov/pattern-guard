@@ -40,7 +40,7 @@ async def pending(conn, channels, after, now, channel=None):
     return reply('На проверке · выберите кейс', keyboard(*buttons))
 
 
-async def status(conn, pairs, guard, now):
+async def status(conn, pairs, guard, now, settings):
     channels = [p['channel_id'] for p in pairs]
     cur = await conn.execute('''
         SELECT count(*), coalesce(extract(epoch FROM %s-min(m.received_at)
@@ -67,14 +67,14 @@ async def status(conn, pairs, guard, now):
     profiles = ', '.join(sorted({p['profile_id'] for p in pairs})) or '—'
     return reply(escape(f'{api}\nПоследний опрос Telegram: {poll or "—"}\nЛокально не завершено: {jobs}'
                         f'\nСтарейшая отправка: {max(0, delay)} с\nДоставка неизвестна: {unknown}'
-                        f'\nОтключено получателей: {blocked}\nПрофили: {short(profiles, 500)}\nУдаление выключено'))
+                        f'\nОтключено получателей: {blocked}\nПрофили: {short(profiles, 500)}\nУдаление: {"вручную" if settings.behavior.deletion_enabled else "выключено"}'))
 
 
 async def _prepare(conn, dialog, telegram, settings, guard, now):
     user, command = dialog.user, dialog.command
     setup = settings.telegram.can_connect(user)
     if command.startswith(('r:', '/case ')):
-        return await decisions.prepare(conn, dialog, telegram, now)
+        return await decisions.prepare(conn, dialog, telegram, now, settings)
     started = await (await conn.execute('''SELECT 1 FROM recipients WHERE user_id=%s AND private_chat_id=%s AND active''',
                                        (user, user))).fetchone()
     if command != '/start' and not started:
@@ -113,12 +113,12 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
             rows.append(row)
         return reply('Мои подключения · нажмите на канал для просмотра очереди.', keyboard(*rows, connect))
     if command == '/status':
-        return await status(conn, pairs, guard, now)
+        return await status(conn, pairs, guard, now, settings)
     if match := re.fullmatch(r'/pending(?: ([0-9]{1,18})(?: (-[0-9]{1,18}))?)?', command):
         return await pending(conn, channels, int(match[1] or 0), now, int(match[2]) if match[2] else None)
     return reply('/start — меню и регистрация уведомлений\n/connections — подключения и настройки\n'
                  '/pending — очередь проверки\n/case 123 — восстановить карточку\n/status — состояние сервиса\n'
-                 '«Оставить» и «Закрыть» завершают проверку. Бот ничего не удаляет.')
+                 '«Оставить» и «Закрыть» завершают проверку. Причину можно указать в течение 10 минут.')
 
 
 async def prepare(conn, update, telegram, settings, guard, now):

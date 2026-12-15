@@ -1,5 +1,6 @@
 import asyncio
 import sys
+from uuid import UUID
 
 import psycopg
 
@@ -7,6 +8,7 @@ from ..clients.common import ApiError
 from ..config import ConfigError, load_config, load_database_url
 from ..db.migrate import MigrationError, migrate
 from ..db.pool import BotAlreadyRunning
+from .retry import retry_job
 from .runtime import check, run
 
 
@@ -19,6 +21,16 @@ def main() -> int:
                 asyncio.run(migrate(load_database_url()))
             case ["check"]:
                 asyncio.run(check(load_config()))
+            case ["retry-job", raw_id, "--expected-attempts", raw_attempts]:
+                try:
+                    job_id = UUID(raw_id)
+                    attempts = int(raw_attempts)
+                    if not raw_attempts.isdecimal() or attempts < 1:
+                        raise ValueError
+                except ValueError:
+                    print("ERROR invalid_command", file=sys.stderr)
+                    return 2
+                asyncio.run(retry_job(load_config(), job_id, attempts))
             case ["run"]:
                 asyncio.run(run(load_config()))
             case _:

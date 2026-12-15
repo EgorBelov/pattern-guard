@@ -1,6 +1,6 @@
 # Архитектура Telegram-бота для MVP
 
-Проект от 12.12.2026. Реализованы [команды check-config, migrate, check и run](../../apps/telegram-bot/README.md) с подключением каналов и карточками без удаления (B1–B6). Доставка карточек проверена на имитации Telegram. Ниже описана целевая архитектура. [План интерфейса](../telegram-bot-plan.md) описывает поведение, этот документ задаёт границы кода и транзакций, [пошаговая инструкция](implementation.md) определяет порядок работы. Примеры в этом каталоге служат входом для тестов. Рабочее приложение не читает файлы из `docs/`.
+Проект от 12.12.2026. Реализованы [команды check-config, migrate, check, retry-job и run](../../apps/telegram-bot/README.md) с подключением каналов, карточками, отзывами и ручным удалением (B1–B8). Удаление проверено только на имитации Telegram. Ниже описана целевая архитектура. [План интерфейса](../telegram-bot-plan.md) описывает поведение, этот документ задаёт границы кода и транзакций, [пошаговая инструкция](implementation.md) определяет порядок работы. Примеры в этом каталоге служат входом для тестов. Рабочее приложение не читает файлы из `docs/`.
 
 ## 1. Один репозиторий, два приложения
 
@@ -88,14 +88,14 @@ Python 3.11 или 3.12. Для MVP использовать `asyncio.TaskGroup`
 |---|---|---|
 | `app/cli.py`, `app/runtime.py`, `app/diagnostics.py` | `run(config)`, `probe()`, остановка | Команды, сборка клиентов, пула и циклов, проверка площадок |
 | `intake/events.py`, `clients/contracts.py` | `IncomingMessage`, `MessageEvent`, `JobResult`, `MissingJob` | Минимальные локальные DTO. Исходящие поля строгие. Лишние поля ответов разрешены, неизвестные действия запрещены |
-| `clients/telegram.py` | `get_updates(offset)`, `get_chat`, `member`, позже `send`, `edit`, `answer`, `delete_comment` | Формат Bot API, таймауты, извлечение `result`, `error_code`, `parameters.retry_after`. Без SQL |
-| `clients/guard.py` | `status`, `capabilities`, `submit(event)`, `batch(ids)`, `get_job(id)`, позже `feedback(item)`, `retry(id, attempts)` | Только HTTP v1 и разбор ошибок. Без Telegram и собственной политики |
+| `clients/telegram.py` | `get_updates(offset)`, `get_chat`, `member`, `send`, `edit`, `answer`, `delete_comment` | Формат Bot API, таймауты, извлечение `result`, `error_code`, `parameters.retry_after`. Без SQL |
+| `clients/guard.py` | `status`, `capabilities`, `submit(event)`, `batch(ids)`, `get_job(id)`, `feedback(item)`, `retry(id, attempts)` | Только HTTP v1 и разбор ошибок. Без Telegram и собственной политики |
 | `intake/normalize.py` | `parse_update(raw, settings)`, `build_event(message, context, profile_id)` | Чистые функции. Возвращают тип события и данные или причину пропуска. Не выбирают версию |
 | `intake/ingest.py` | `receive_once()`, `apply_update(update)`, `resolve_links_once()` | Порядок приёма, транзакция одного обновления и работа с поздними родителями |
-| `queue/delivery.py` | `submit_once()`, `poll_once()`, позже `send_feedback_once()` | Аренда, HTTP вне транзакции, проверка ответа и применение результата |
+| `queue/delivery.py` | `submit_once()`, `poll_once()`, `queue/feedback.py`: `finalize_once()`, `send_once()` | Аренда, HTTP вне транзакции, проверка ответа и применение результата |
 | `render.py` | `card(view)`, `stream(rows)`, `buttons(view, rights)` | Только текст, экранирование и клавиатура. Нет сетевых вызовов |
 | `cards.py` | `notify_once()`, `refresh_once()` | Доставка карточек и снятие кнопок у всех адресатов |
-| `decisions.py` | `authorize`, `handle_callback`, `execute_once`, `finalize_feedback_once` | Проверка доступа и допустимого перехода. Единственный вызывающий `delete_comment` |
+| `ui/decisions.py` | `prepare`, `execute_once` | Проверка доступа и допустимого перехода. Единственный вызывающий `delete_comment` |
 | `commands.py`, `audit.py` | `dispatch`, `refresh_stream`, `assign_sample`, `record_answer` | Личные команды и отдельная роль проверяющего |
 | `db/inbox.py`, `db/jobs.py`, `db/cases.py`, `db/reports.py` | Параметризованный SQL, методы принимают `conn` | Только БД бота. Внутренний метод не вызывает `commit`, транзакцию открывает вызывающий сценарий |
 | `cleanup.py` | `plan_expiry(now)`, `expire_batch(now, limit)` | Сроки и очистка копий данных |

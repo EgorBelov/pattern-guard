@@ -1,4 +1,15 @@
+from datetime import timedelta
+
 from psycopg.rows import dict_row
+
+from . import actions
+
+OPTIONS = {
+    'keep': {'mistake': 'Ошибка модели', 'acceptable': 'Допустимо здесь', 'context': 'Мало контекста',
+             'skip': 'Пропустить'},
+    'delete': {'profanity': 'Мат', 'harassment': 'Травля', 'spam': 'Спам', 'other': 'Другое',
+               'skip': 'Пропустить'},
+}
 
 
 async def supersede(conn, chat_id, message_id):
@@ -20,7 +31,7 @@ async def supersede(conn, chat_id, message_id):
     cases = [row[0] for row in await cur.fetchall()]
     if cases:
         await conn.execute('''
-            UPDATE moderation_actions SET status='cancelled',error_code='edited'
+            UPDATE moderation_actions SET status='cancelled',error_code='edited',finished_at=now()
             WHERE case_id=ANY(%s) AND status='pending'
         ''', (cases,))
         await conn.execute('''
@@ -54,8 +65,9 @@ async def backfill(conn, now, *, case_id=None, user=None, channels=None):
 async def get(conn, cid, user, now, *, message=None):
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute("""
-            SELECT d.*, (d.current_version AND d.expires_at>%s) AS actionable
-            FROM case_details d JOIN recipients r ON r.user_id=%s AND r.active AND r.private_chat_id=r.user_id
+            SELECT d.*,c.decided_by,c.feedback_due,a.status AS outcome, (d.current_version AND d.expires_at>%s) AS actionable
+            FROM case_details d JOIN review_cases c ON c.id=d.id LEFT JOIN moderation_actions a ON a.case_id=d.id
+            JOIN recipients r ON r.user_id=%s AND r.active AND r.private_chat_id=r.user_id
             WHERE d.id=%s AND d.state='active' AND r.user_id=ANY(d.moderators)
             AND (%s::bigint IS NULL OR EXISTS (
                 SELECT 1 FROM notifications n WHERE n.case_id=d.id AND n.moderator_id=r.user_id
@@ -76,22 +88,51 @@ async def request_card(conn, cid, user, now):
     return cur.rowcount
 
 
-async def decide(conn, case, user, message, action, now):
+async def decide(conn, case, user, message, action, now, *, settings=None):
     cid = case['id']
     await conn.execute('SELECT version FROM message_heads WHERE chat_id=%s AND message_id=%s FOR UPDATE',
                        (case['chat_id'], case['message_id']))
     await conn.execute('SELECT id FROM submissions WHERE id=%s FOR UPDATE', (case['submission_id'],))
     await conn.execute('SELECT id FROM review_cases WHERE id=%s FOR UPDATE', (cid,))
-    await conn.execute('SELECT case_id FROM notifications WHERE case_id=%s AND moderator_id=%s FOR UPDATE', (cid, user))
+    cur = await conn.execute('SELECT delete_offered FROM notifications WHERE case_id=%s AND moderator_id=%s FOR UPDATE',
+                             (cid, user))
+    card = await cur.fetchone()
     row = await get(conn, cid, user, now, message=message)
-    if not row or not row['actionable'] or (row['kind'], action) not in (('post','acknowledge'), ('comment','keep')):
+    if not row or not row['actionable'] or not message:
+        return False
+    if action == 'delete':
+        if not card or not card[0] or not await actions.target(conn, cid, now, settings):
+            return False
+        await conn.execute("INSERT INTO moderation_actions(case_id,status,card_id) VALUES (%s,'pending',%s)",
+                           (cid, message))
+    elif (row['kind'], action) not in (('post','acknowledge'), ('comment','keep')):
         return False
     await conn.execute("""
-        UPDATE review_cases SET status='resolved',decision=%s,decided_by=%s,decided_at=%s WHERE id=%s
-    """, (action, user, now, cid))
+        UPDATE review_cases SET status='resolved',decision=%s,decided_by=%s,decided_at=%s,feedback_due=%s WHERE id=%s
+    """, (action, user, now, now if action == 'acknowledge' else now + timedelta(minutes=10), cid))
     await conn.execute("""
         UPDATE notifications SET needs_edit=delivery_status IN ('sent','sending'),next_at=%s,
                delivery_status=CASE WHEN delivery_status='pending' THEN 'cancelled' ELSE delivery_status END
         WHERE case_id=%s
     """, (now, cid))
+    return True
+
+
+async def answer(conn, cid, user, mid, code, now):
+    await conn.execute('SELECT 1 FROM review_cases WHERE id=%s FOR UPDATE', (cid,))
+    row = await get(conn, cid, user, now, message=mid)
+    if not row or code not in OPTIONS.get(row['decision'], {}) or not row['feedback_due']:
+        return False
+    if min(row['feedback_due'], row['expires_at']) <= now:
+        return False
+    cur = await conn.execute("""
+        INSERT INTO case_answers(case_id,question,author_id,answer,answered_at)
+        SELECT case_id,%s,moderator_id,%s,%s FROM notifications
+        WHERE case_id=%s AND moderator_id=%s AND chat_message_id=%s AND asking AND NOT needs_edit
+        ON CONFLICT DO NOTHING
+    """, (row['decision'], code, now, cid, user, mid))
+    if not cur.rowcount:
+        return False
+    await conn.execute("UPDATE notifications SET needs_edit=true,next_at=%s WHERE case_id=%s AND delivery_status='sent'",
+                       (now, cid))
     return True

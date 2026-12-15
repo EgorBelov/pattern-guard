@@ -12,9 +12,9 @@ async def check_telegram(telegram, settings):
 
 async def require_admin(telegram, chat_id, user, code='not_admin'):
     member = await telegram.member(chat_id, user)
-    identity = member.get('user', {'id': user})
+    identity = member.get('user')
     if (member.get('status') not in ('creator', 'administrator')
-            or not isinstance(identity, dict) or identity.get('id') != user):
+            or not isinstance(identity, dict) or type(identity.get('id')) is not int or identity['id'] != user):
         raise ApiError(code)
     return member
 

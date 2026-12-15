@@ -10,11 +10,11 @@ from psycopg_pool import PoolTimeout
 from ..clients.common import ApiError
 from ..clients.guard import GuardClient
 from ..clients.telegram import TelegramClient
-from ..db import connections, inbox
+from ..db import actions, connections, inbox
 from ..db.pool import bot_lock, open_pool
 from ..intake import ingest
-from ..queue import delivery
-from ..ui import cards
+from ..queue import delivery, feedback
+from ..ui import cards, decisions
 from ..ui.connections import recheck
 from .diagnostics import check_guard, check_telegram, probe
 
@@ -82,6 +82,7 @@ async def serve(pool, owner, telegram, guard, settings, stop):
     async with pool.connection() as conn:
         await inbox.bind_chats(conn, settings)
         await cards.recover(conn)
+        await actions.recover(conn, cards.utcnow())
     await recheck(pool, telegram, settings)
     state = Availability()
 
@@ -118,7 +119,7 @@ async def serve(pool, owner, telegram, guard, settings, stop):
         await recheck(pool, telegram, settings)
 
     async def notify():
-        if await cards.notify_once(pool, telegram):
+        if await cards.notify_once(pool, telegram, settings=settings):
             await asyncio.sleep(1)
 
     async def resolve():
@@ -129,6 +130,8 @@ async def serve(pool, owner, telegram, guard, settings, stop):
             tasks = [group.create_task(coro) for coro in (
                 monitor(), refresh(), _repeat(lambda: ingest.receive_once(pool, telegram, settings, guard=guard)),
                 _repeat(verify), _repeat(notify), _repeat(lambda: cards.refresh_once(pool, telegram)),
+                _repeat(lambda: decisions.execute_once(pool, telegram, guard, settings)),
+                _repeat(lambda: feedback.finalize_once(pool)), _repeat(lambda: feedback.send_once(pool, guard)),
                 _repeat(resolve, 5), _repeat(lambda: deliver(True)), _repeat(lambda: deliver(False)),
             )]
             await stop.wait()

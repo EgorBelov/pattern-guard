@@ -61,7 +61,8 @@ class UIFlow(DatabaseCase):
             result = dict(id=chat, type='channel' if chat in (CHANNEL, SECOND) else 'supergroup',
                           title=f'Название <{chat}>', linked_chat_id=self.links.get(chat))
         elif method == 'getChatMember':
-            result = {'status': 'member' if (chat, data['user_id']) in self.revoked else 'administrator'}
+            result = {'user': {'id': data['user_id']},
+                      'status': 'member' if (chat, data['user_id']) in self.revoked else 'administrator'}
         elif method == 'sendMessage':
             self.assertGreater(chat, 0)
             if self.error == 'timeout':

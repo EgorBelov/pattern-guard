@@ -38,7 +38,7 @@ def telegram_response(req, updates=()):
                       linked_chat_id=tg.discussion_chat_id if channel else tg.channel_id)
     else:
         result = {'getMe': dict(id=tg.bot_id, is_bot=True), 'getWebhookInfo': {'url': ''},
-                  'getChatMember': {'status': 'administrator'}, 'getUpdates': list(updates)}[method]
+                  'getChatMember': {'status': 'administrator', 'user': {'id': body.get('user_id')}}, 'getUpdates': list(updates)}[method]
     return httpx.Response(200, json={'ok': True, 'result': result})
 
 

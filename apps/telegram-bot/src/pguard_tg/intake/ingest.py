@@ -125,6 +125,10 @@ async def receive_once(pool, telegram, settings, clock=utcnow, *, guard=None):
         offset = await inbox.read_offset(conn, clock())
     updates = await telegram.get_updates(offset)
     async with pool.connection() as conn:
+        now = clock()
+        await conn.execute("""UPDATE polling_state SET delete_after=%s WHERE last_poll_at<=%s
+                              AND (delete_after IS NULL OR delete_after<last_poll_at)""",
+                           (now, now - timedelta(hours=24)))
         if not updates:
             await conn.execute('UPDATE polling_state SET last_poll_at=%s', (clock(),))
         for update in updates:

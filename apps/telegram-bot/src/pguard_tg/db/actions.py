@@ -1,0 +1,53 @@
+from datetime import timedelta
+
+from psycopg.rows import dict_row
+
+
+async def recover(conn, now):
+    await conn.execute('''UPDATE moderation_actions SET status=CASE WHEN status='pending' THEN 'cancelled'
+                         ELSE 'unknown' END,error_code='restart',finished_at=%s
+                         WHERE status IN ('pending','sending')''', (now,))
+    await conn.execute("""UPDATE notifications SET delete_offered=false,needs_edit=true
+                          WHERE delete_offered AND delivery_status='sent'""")
+
+
+async def target(conn, cid, now, settings, *, pending=False):
+    if not settings or not settings.behavior.deletion_enabled or not settings.behavior.moderate_comments:
+        return None
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute('''
+            SELECT t.* FROM delete_targets t
+            WHERE t.id=%s AND t.tg_date>%s AND t.tg_date<=%s AND t.expires_at>%s
+              AND ((NOT %s AND t.status='open') OR (%s AND t.decision='delete' AND EXISTS (
+                SELECT 1 FROM moderation_actions a JOIN notifications n USING(case_id)
+                JOIN recipients r ON r.user_id=n.moderator_id JOIN connections p ON p.channel_id=t.channel_id
+                WHERE a.case_id=t.id AND a.status='pending' AND a.card_id=n.chat_message_id
+                  AND n.delivery_status='sent' AND n.delete_offered AND n.notification_chat_id=r.private_chat_id
+                  AND r.active AND r.private_chat_id=t.decided_by AND r.user_id=t.decided_by
+                  AND r.user_id=ANY(p.moderators))))
+        ''', (cid, now - timedelta(hours=48), now, now, pending, pending))
+        return await cur.fetchone()
+
+
+async def finish(conn, cid, status, now, error=None):
+    expected = 'pending' if status == 'cancelled' else 'sending'
+    await conn.execute('''UPDATE moderation_actions SET status=%s,error_code=%s,finished_at=%s
+                          WHERE case_id=%s AND status=%s''', (status, error, now, cid, expected))
+
+
+async def claim(conn, row, settings, clock):
+    cid = row['id']
+    await conn.execute('SELECT 1 FROM connections WHERE channel_id=%s FOR SHARE', (row['channel_id'],))
+    await conn.execute('SELECT 1 FROM message_heads WHERE chat_id=%s AND message_id=%s FOR UPDATE',
+                       (row['chat_id'], row['message_id']))
+    await conn.execute('SELECT 1 FROM recipients WHERE user_id=%s FOR SHARE', (row['decided_by'],))
+    await conn.execute('SELECT 1 FROM moderation_actions WHERE case_id=%s FOR UPDATE', (cid,))
+    await conn.execute('SELECT 1 FROM notifications WHERE case_id=%s AND moderator_id=%s FOR UPDATE',
+                       (cid, row['decided_by']))
+    now = clock()
+    if await target(conn, cid, now, settings, pending=True) != row:
+        await finish(conn, cid, 'cancelled', now, 'stale')
+        return False
+    cur = await conn.execute("""UPDATE moderation_actions SET status='sending',started_at=%s
+                                WHERE case_id=%s AND status='pending'""", (now, cid))
+    return cur.rowcount == 1

@@ -11,14 +11,15 @@ from .render import button, keyboard, short
 
 REMOVE = {'remove_keyboard': True}
 EXPIRED = 'Запрос устарел. Начните подключение заново.'
-ERRORS = {'chats_not_linked': 'Проверьте, что к каналу привязана группа обсуждений.',
+ERRORS = {'missing_delete_permission': 'У бота нет права удаления в группе.',
+          'chats_not_linked': 'Проверьте, что к каналу привязана группа обсуждений.',
           'bot_not_admin': 'Назначьте бота администратором в обоих чатах.',
           'not_admin': 'Нужны ваши права администратора в обоих чатах.',
           'profile_not_found': 'Профиль недоступен. Проверьте настройки сервиса.'}
 STATES = {'active': 'работает', 'paused': 'на паузе', 'disconnected': 'отключено'}
 
 
-def start_selection(user):
+def start_selection(user, settings):
     token = secrets.randbelow(2**31 - 1) + 1
     markup = {'keyboard': [[{'text': 'Выбрать канал', 'request_chat': {
         'request_id': token, 'chat_is_channel': True, 'bot_is_member': True,
@@ -26,8 +27,9 @@ def start_selection(user):
 
     async def save(conn, now):
         await db.begin(conn, user, token, now)
-        return ('Добавьте бота администратором в канал и группу обсуждений. Право удаления не нужно. '
-                'Выберите канал в течение 5 минут. До подтверждения новые источники не обрабатываются.', markup)
+        permission = 'В группе нужно право удаления. ' if settings.behavior.deletion_enabled else ''
+        return ('Добавьте бота администратором в канал и группу обсуждений. '
+                f'{permission}Выберите канал в течение 5 минут. До подтверждения новые источники не обрабатываются.', markup)
     return save
 
 
@@ -36,7 +38,7 @@ async def selection(conn, dialog, telegram, settings, guard, now):
     if not settings.telegram.can_connect(user):
         return reply(DENIED)
     if command == 'connect':
-        return start_selection(user)
+        return start_selection(user, settings)
     if command == '/cancel':
         async def cancel(conn, now):
             await conn.execute('DELETE FROM connection_requests WHERE user_id=%s', (user,))
@@ -85,7 +87,7 @@ async def selection(conn, dialog, telegram, settings, guard, now):
             if not cur.rowcount:
                 return EXPIRED, None
             text = (f"Канал: {short(channel.get('title') or cid)}\nГруппа: {short(group.get('title') or group['id'])}"
-                    f"\nПрофиль: {profile}\nПолучатель: вы\nРежим: наблюдение без удаления."
+                    f"\nПрофиль: {profile}\nПолучатель: вы\nРежим: {'ручное удаление' if settings.behavior.deletion_enabled else 'наблюдение без удаления'}."
                     '\nПосле подтверждения тексты и контекст пойдут в сервис модерации.')
             return escape(text), keyboard([button('Подтвердить подключение', f'confirm:{token}')],
                                           [button('Отмена', f'cancel:{token}')])
@@ -102,13 +104,13 @@ def profile_code(name):
     return blake2s(name.encode(), digest_size=8).hexdigest()
 
 
-def panel(pair):
+def panel(pair, settings):
     cid = pair['channel_id']
     prefix = f"c:{cid}:{pair['revision']}:"
     active = pair['state'] == 'active'
     text = (f"{short(pair['channel_title'] or cid)} · {STATES[pair['state']]}\n"
             f"Группа: {short(pair['group_title'] or pair['discussion_chat_id'])}\n"
-            f"Профиль: {pair['profile_id']} · удаление выключено\n"
+            f"Профиль: {pair['profile_id']} · удаление: {'вручную' if settings.behavior.deletion_enabled else 'выключено'}\n"
             f"Модераторы: {', '.join(map(str, pair['moderators']))}\n\n"
             f"Сменить профиль: /profile {cid} имя\nДобавить администратора: /add {cid} ID\n"
             f"Убрать модератора: /remove {cid} ID")
@@ -141,7 +143,7 @@ async def manage(conn, dialog, telegram, settings, guard):
     else:
         await inspect_pair(telegram, settings, cid, pair['discussion_chat_id'], user)
     if op == 'show':
-        return panel(pair)
+        return panel(pair, settings)
     if op == 'disconnect':
         return reply('Отключить канал и остановить обработку? История останется в БД.',
                      keyboard([button('Да, отключить', f"c:{cid}:{pair['revision']}:off"),

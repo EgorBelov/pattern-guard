@@ -38,6 +38,8 @@ class TelegramClient:
             status = response.status_code
             if status == 200 and type(data.get('error_code')) is int:
                 status = data['error_code']
+            if method == 'deleteMessage' and status == 400 and data.get('description') == 'Bad Request: message to delete not found':
+                raise ApiError('message_gone', status=400)
             params = data.get('parameters')
             delay = params.get('retry_after') if isinstance(params, dict) else None
             raise ApiError({401: 'invalid_bot_token', 403: 'telegram_forbidden', 409: 'polling_conflict',
@@ -45,7 +47,7 @@ class TelegramClient:
                            status=status, retryable=status == 429 or status >= 500,
                            retry_after=delay if type(delay) is int and delay > 0 else 0)
         result = data.get('result')
-        if method == 'answerCallbackQuery' and result is True:
+        if method in ('answerCallbackQuery', 'deleteMessage') and result is True:
             return result
         if not isinstance(result, list if polling else dict):
             raise ApiError('telegram_protocol')
@@ -77,9 +79,15 @@ class TelegramClient:
             raise ApiError('telegram_protocol')
         return mid
 
-    async def edit(self, chat_id, mid, text):
+    async def edit(self, chat_id, mid, text, markup=None):
         await self._call('editMessageText', chat_id=chat_id, message_id=mid, text=text,
-                         reply_markup={'inline_keyboard': []})
+                         reply_markup=markup or {'inline_keyboard': []})
 
     async def answer(self, query_id):
         await self._call('answerCallbackQuery', callback_query_id=query_id)
+
+    async def delete_comment(self, group_id, comment_id):
+        if type(group_id) is not int or group_id >= 0 or type(comment_id) is not int or comment_id <= 0:
+            raise ApiError('invalid_target')
+        if await self._call('deleteMessage', chat_id=group_id, message_id=comment_id) is not True:
+            raise ApiError('telegram_protocol')
