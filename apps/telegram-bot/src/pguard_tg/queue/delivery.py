@@ -39,9 +39,9 @@ def _pause(exc):
     return exc.status in (401, 403, 404, 429) or exc.code in ('queue_disabled', 'unknown_profile')
 
 
-async def submit_once(pool, guard, clock=utcnow):
+async def submit_once(pool, guard, clock=utcnow, *, profiles=None):
     async with pool.connection() as conn:
-        claimed = await jobs.claim(conn, clock(), submit=True)
+        claimed = await jobs.claim(conn, clock(), submit=True, profiles=profiles)
     if not claimed:
         return 0
     job, = claimed
@@ -79,8 +79,7 @@ def _result(job, results, now, settings):
         stalled = now - job['submitted_at'] >= timedelta(minutes=settings.behavior.stall_minutes)
         delay = 30 if stalled else (2, 3, 5)[min(job['attempts'] - 1, 2)]
         return dict(status='stalled' if stalled else 'submitted', next_at=now + timedelta(seconds=delay))
-    return dict(status=item.status, result=item.model_dump(mode='json'), error=item.error,
-                moderators=settings.telegram.moderators)
+    return dict(status=item.status, result=item.model_dump(mode='json'), error=item.error)
 
 
 async def poll_once(pool, guard, settings, limit=50, clock=utcnow):

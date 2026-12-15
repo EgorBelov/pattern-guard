@@ -1,7 +1,9 @@
 from datetime import datetime, timedelta, timezone
 
 from ..clients.common import ApiError
-from ..db import cases, inbox
+from ..db import cases, connections, inbox
+from ..ui import commands
+from ..ui.connections import recheck
 from .normalize import build_event, parse_update
 
 
@@ -61,12 +63,37 @@ async def _ingest(conn, settings, message, update_id, now):
     return 'enqueued'
 
 
-async def apply_update(conn, settings, update, now, *, advance=False):
+async def _source(conn, settings, update, uid, now):
+    fields = [k for k in ('channel_post', 'edited_channel_post', 'message', 'edited_message') if k in update]
+    if len(fields) != 1 or not isinstance(update[fields[0]], dict):
+        return 'unsupported'
+    raw = update[fields[0]]
+    chat = raw.get('chat')
+    chat_id = chat.get('id') if isinstance(chat, dict) else None
+    scoped = await connections.scoped_settings(conn, settings, chat_id)
+    if not scoped:
+        # Never restore an old actionable version after an edit during a pause.
+        mid = raw.get('message_id')
+        if (fields[0].startswith('edited_') and type(chat_id) is int and -(2**63) < chat_id < 0
+                and type(mid) is int and 0 < mid < 2**63):
+            cur = await conn.execute('SELECT 1 FROM message_heads WHERE chat_id=%s AND message_id=%s FOR UPDATE',
+                                     (chat_id, mid))
+            if await cur.fetchone():
+                await cases.supersede(conn, chat_id, mid)
+                await conn.execute("""UPDATE message_heads SET version=version+1
+                                      WHERE chat_id=%s AND message_id=%s""", (chat_id, mid))
+                await conn.execute("""UPDATE messages SET body=NULL,skip_reason='paused_edit',link_status='unlinked'
+                    WHERE chat_id=%s AND message_id=%s AND link_status='pending_link'""", (chat_id, mid))
+        return 'other_chat'
+    return await _ingest(conn, scoped, parse_update(update, scoped), uid, now)
+
+
+async def apply_update(conn, settings, update, now, *, advance=False, handler=None):
     uid = update.get('update_id') if isinstance(update, dict) else None
     if type(uid) is not int or not 0 <= uid < 2**63 - 1:
         raise ApiError('invalid_update_id')
     bot = settings.telegram.bot_id
-    message = parse_update(update, settings)
+    response = None
     async with conn.transaction():
         cur = await conn.execute('''
             INSERT INTO telegram_updates(bot_id,update_id,outcome,received_at) VALUES (%s,%s,'received',%s)
@@ -74,7 +101,11 @@ async def apply_update(conn, settings, update, now, *, advance=False):
         ''', (bot, uid, now))
         outcome = 'duplicate'
         if await cur.fetchone():
-            outcome = await _ingest(conn, settings, message, uid, now)
+            if handler:
+                response = await handler(conn, now)
+                outcome = 'private'
+            else:
+                outcome = await _source(conn, settings, update, uid, now)
             await conn.execute('UPDATE telegram_updates SET outcome=%s WHERE bot_id=%s AND update_id=%s',
                                (outcome, bot, uid))
         if advance:
@@ -86,10 +117,10 @@ async def apply_update(conn, settings, update, now, *, advance=False):
             ''', (now - timedelta(days=7), uid + 1, uid + 1, now, now, bot))
             if cur.rowcount != 1:
                 raise ApiError('polling_identity_mismatch')
-    return outcome
+    return response if handler else outcome
 
 
-async def receive_once(pool, telegram, settings, clock=utcnow):
+async def receive_once(pool, telegram, settings, clock=utcnow, *, guard=None):
     async with pool.connection() as conn:
         offset = await inbox.read_offset(conn, clock())
     updates = await telegram.get_updates(offset)
@@ -97,7 +128,20 @@ async def receive_once(pool, telegram, settings, clock=utcnow):
         if not updates:
             await conn.execute('UPDATE polling_state SET last_poll_at=%s', (clock(),))
         for update in updates:
-            await apply_update(conn, settings, update, clock(), advance=True)
+            handler = user = None
+            if isinstance(update, dict):
+                membership = update.get('my_chat_member')
+                chat = membership.get('chat') if isinstance(membership, dict) else None
+                if isinstance(chat, dict) and type(chat.get('id')) is int and -(2**63) < chat['id'] < 0:
+                    await recheck(pool, telegram, settings, chat['id'])
+                user, handler = await commands.prepare(conn, update, telegram, settings, guard, clock())
+            response = await apply_update(conn, settings, update, clock(), advance=True, handler=handler)
+            if handler and response:
+                try:
+                    await telegram.send(user, *response)
+                except ApiError as exc:
+                    if exc.status == 403:
+                        await conn.execute('UPDATE recipients SET active=false WHERE user_id=%s', (user,))
     return len(updates)
 
 
@@ -122,5 +166,7 @@ async def resolve_links_once(pool, settings, clock=utcnow):
                     WHERE chat_id=%s AND message_id=%s AND version=%s
                 ''', (root, chat, mid, version))
                 row['root_message_id'] = root
-                await _enqueue(conn, row, settings, now)
+                scoped = await connections.scoped_settings(conn, settings, chat)
+                if scoped and scoped.behavior.moderate_comments:
+                    await _enqueue(conn, row, scoped, now)
     return len(pending)

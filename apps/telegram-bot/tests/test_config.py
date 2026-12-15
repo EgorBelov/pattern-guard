@@ -39,16 +39,24 @@ class TestConfig(unittest.TestCase):
         with self.assertRaisesRegex(ConfigError, "missing_config"):
             load_config(self.root)
 
+    def test_legacy_config(self):
+        legacy = EXAMPLE.replace('owner_id = 111111111', 'channel_id = -1000000000001\ndiscussion_chat_id = -1000000000002\nmoderators = [111111111, 222222222]\nreviewers = [444444444]\n\n')
+        self.toml.write_text(legacy)
+        self.assertEqual(load_config(self.root).settings.telegram.owner_id, 111111111)
+        for old, new in [("-1000000000001", "1"), ("-1000000000002", "-1000000000001"),
+                         ("[111111111, 222222222]", "[]"), ("444444444", "111111111"), ("444444444", "true")]:
+            with self.subTest(new=new), self.assertRaises(ConfigError):
+                self.toml.write_text(legacy.replace(old, new))
+                load_config(self.root)
+
     def test_invalid_settings(self):
         for old, new in [
             ("[service]", "unknown = 1\n[service]"),
             ("[telegram]", "[telegram]\nunknown = 1"),
             ("333333333", "0"),
-            ("-1000000000001", "1"),
-            ("-1000000000002", "-1000000000001"),
-            ("[111111111, 222222222]", "[]"),
-            ("444444444", "111111111"),
-            ("444444444", "true"),
+            ("owner_id = 111111111", ""),
+            ("111111111", "true"),
+            ("administrators = []", "channel_id = -1"),
             ("false", '"false"'),
             ("moderator_confirm", "auto"),
             ("retention_days = 7", "retention_days = 0"),

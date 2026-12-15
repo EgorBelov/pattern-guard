@@ -52,16 +52,30 @@ class Service(Section):
 
 class Telegram(Section):
     bot_id: PositiveInt
-    channel_id: NegativeInt
-    discussion_chat_id: NegativeInt
-    moderators: list[PositiveInt] = Field(min_length=1)
-    reviewers: list[PositiveInt]
+    owner_id: PositiveInt | None = None
+    administrators: list[PositiveInt] = Field(default_factory=list)
+    channel_id: NegativeInt | None = None
+    discussion_chat_id: NegativeInt | None = None
+    moderators: list[PositiveInt] = Field(default_factory=list)
+    reviewers: list[PositiveInt] = Field(default_factory=list)
+
+    def can_connect(self, user_id):
+        return user_id == self.owner_id or user_id in self.administrators
 
     @model_validator(mode="after")
     def check_roles_and_chats(self) -> Self:
-        if self.channel_id == self.discussion_chat_id:
-            raise ValueError("same_chat")
-        if not set(self.moderators).isdisjoint(self.reviewers):
+        if self.channel_id is not None or self.discussion_chat_id is not None:
+            if not self.channel_id or not self.discussion_chat_id or self.channel_id == self.discussion_chat_id:
+                raise ValueError("invalid_pair")
+            if not self.moderators:
+                raise ValueError("missing_moderators")
+            self.owner_id = self.owner_id or self.moderators[0]
+        if not self.owner_id:
+            raise ValueError("missing_owner")
+        operators = {self.owner_id, *self.administrators, *self.moderators}
+        if max(self.bot_id, *operators, *self.reviewers) >= 2**63 or min(self.channel_id or 0, self.discussion_chat_id or 0) <= -2**63:
+            raise ValueError("invalid_id")
+        if not operators.isdisjoint(self.reviewers):
             raise ValueError("role_overlap")
         return self
 

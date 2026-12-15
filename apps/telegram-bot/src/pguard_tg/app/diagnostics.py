@@ -8,28 +8,45 @@ async def check_telegram(telegram, settings):
         raise ApiError('wrong_bot')
     if (await telegram.webhook()).get('url') != '':
         raise ApiError('webhook_active')
-    for chat_id, kind, other in ((tg.channel_id, 'channel', tg.discussion_chat_id),
-                                 (tg.discussion_chat_id, 'supergroup', tg.channel_id)):
-        chat = await telegram.get_chat(chat_id)
-        if chat.get('id') != chat_id or chat.get('type') != kind or chat.get('linked_chat_id') != other:
-            raise ApiError('chats_not_linked')
-        member = await telegram.member(chat_id, tg.bot_id)
-        if member.get('status') not in ('creator', 'administrator'):
-            raise ApiError('bot_not_admin')
-        if (kind == 'supergroup' and settings.behavior.deletion_enabled
-                and member.get('can_delete_messages') is not True):
-            raise ApiError('missing_delete_permission')
 
 
-async def check_guard(guard, settings):
-    status = await guard.status()
+async def require_admin(telegram, chat_id, user, code='not_admin'):
+    member = await telegram.member(chat_id, user)
+    identity = member.get('user', {'id': user})
+    if (member.get('status') not in ('creator', 'administrator')
+            or not isinstance(identity, dict) or identity.get('id') != user):
+        raise ApiError(code)
+    return member
+
+
+async def inspect_pair(telegram, settings, channel_id, group_id=None, actor=None):
+    channel = await telegram.get_chat(channel_id)
+    linked = channel.get('linked_chat_id')
+    if (channel.get('id') != channel_id or channel.get('type') != 'channel' or type(linked) is not int
+            or not -(2**63) < linked < 0 or linked == channel_id or (group_id and linked != group_id)):
+        raise ApiError('chats_not_linked')
+    bot = settings.telegram.bot_id
+    await require_admin(telegram, channel_id, bot, 'bot_not_admin')
+    group = await telegram.get_chat(linked)
+    if group.get('id') != linked or group.get('type') != 'supergroup' or group.get('linked_chat_id') != channel_id:
+        raise ApiError('chats_not_linked')
+    member = await require_admin(telegram, linked, bot, 'bot_not_admin')
+    if settings.behavior.deletion_enabled and member.get('can_delete_messages') is not True:
+        raise ApiError('missing_delete_permission')
+    if actor is not None:
+        for chat in (channel_id, linked):
+            await require_admin(telegram, chat, actor)
+    return channel, group
+
+
+async def check_guard(guard, status, required_profiles=()):
     if not status.queue_enabled:
         raise ApiError('queue_disabled')
     if not status.database_available:
         raise ApiError('database_unavailable')
     if status.workers_active < 1:
         raise ApiError('workers_unavailable')
-    if settings.service.profile_id not in status.profiles:
+    if not set(required_profiles).issubset(status.profiles):
         raise ApiError('profile_not_found')
     await guard.ready()
     caps = await guard.capabilities()
@@ -46,8 +63,16 @@ async def check_guard(guard, settings):
     return min(50, batch, status.max_batch_size), status.accepting_messages
 
 
-async def probe(telegram, guard, settings):
+async def probe(telegram, guard, settings, pairs=()):
     await check_telegram(telegram, settings)
-    _, accepting = await check_guard(guard, settings)
+    required = {settings.service.profile_id}
+    for pair in pairs:
+        if pair['state'] not in ('active', 'legacy'):
+            continue
+        await inspect_pair(telegram, settings, pair['channel_id'], pair['discussion_chat_id'],
+                           pair['owner_id'] or settings.telegram.owner_id)
+        if pair['profile_id']:
+            required.add(pair['profile_id'])
+    _, accepting = await check_guard(guard, await guard.status(), required)
     if not accepting:
         raise ApiError('queue_full')

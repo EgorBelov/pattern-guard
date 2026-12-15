@@ -4,10 +4,10 @@ profile_id = "default"
 
 [telegram]
 bot_id = 333333333
-channel_id = -1000000000001
-discussion_chat_id = -1000000000002
-moderators = [111111111, 222222222]
-reviewers = [444444444]
+# Telegram ID владельца. ID канала и группы бот получит в личном диалоге.
+owner_id = 111111111
+# Дополнительные пользователи, которым разрешено подключать свои каналы.
+administrators = []
 
 [behavior]
 moderate_channel_posts = true

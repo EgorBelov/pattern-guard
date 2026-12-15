@@ -10,10 +10,12 @@ from psycopg_pool import PoolTimeout
 from ..clients.common import ApiError
 from ..clients.guard import GuardClient
 from ..clients.telegram import TelegramClient
-from ..db import inbox
+from ..db import connections, inbox
 from ..db.pool import bot_lock, open_pool
 from ..intake import ingest
 from ..queue import delivery
+from ..ui import cards
+from ..ui.connections import recheck
 from .diagnostics import check_guard, check_telegram, probe
 
 logger = logging.getLogger(__name__)
@@ -30,13 +32,13 @@ async def clients(config, telegram_transport=None, guard_transport=None):
 
 
 async def check(config):
-    async with clients(config) as (telegram, guard):
-        await probe(telegram, guard, config.settings)
     async with open_pool(config.database_url) as pool, pool.connection() as conn:
-        row = await (await conn.execute('SELECT bot_id,channel_id,discussion_chat_id FROM polling_state')).fetchone()
-        tg = config.settings.telegram
-        if row and row != (tg.bot_id, tg.channel_id, tg.discussion_chat_id):
+        row = await (await conn.execute('SELECT bot_id FROM polling_state')).fetchone()
+        if row and row != (config.settings.telegram.bot_id,):
             raise ApiError('polling_identity_mismatch')
+        pairs = await connections.pairs(conn)
+    async with clients(config) as (telegram, guard):
+        await probe(telegram, guard, config.settings, pairs)
 
 
 @dataclass
@@ -44,10 +46,13 @@ class Availability:
     batch: int = 0
     accepting: bool = False
     retry_at: float = 0
+    profiles: tuple[str, ...] = ()
 
-    async def refresh(self, guard, settings):
+    async def refresh(self, guard):
         try:
-            self.batch, self.accepting = await check_guard(guard, settings)
+            status = await guard.status()
+            self.batch, self.accepting = await check_guard(guard, status)
+            self.profiles = tuple(status.profiles)
         except ApiError as exc:
             self.batch, self.accepting = 0, False
             logger.warning('guard_unavailable code=%s', exc.code)
@@ -75,7 +80,9 @@ async def _repeat(step, interval=0.5):
 async def serve(pool, owner, telegram, guard, settings, stop):
     await check_telegram(telegram, settings)
     async with pool.connection() as conn:
-        await inbox.bind_chats(conn, settings.telegram)
+        await inbox.bind_chats(conn, settings)
+        await cards.recover(conn)
+    await recheck(pool, telegram, settings)
     state = Availability()
 
     async def monitor():
@@ -87,7 +94,7 @@ async def serve(pool, owner, telegram, guard, settings, stop):
     async def refresh():
         while True:
             if asyncio.get_running_loop().time() >= state.retry_at:
-                await state.refresh(guard, settings)
+                await state.refresh(guard)
             await asyncio.sleep(1)
 
     async def deliver(submit):
@@ -95,7 +102,7 @@ async def serve(pool, owner, telegram, guard, settings, stop):
             return 0
         try:
             if submit:
-                return await delivery.submit_once(pool, guard)
+                return await delivery.submit_once(pool, guard, profiles=state.profiles)
             return await delivery.poll_once(pool, guard, settings, state.batch)
         except ApiError as exc:
             # Queue saturation must not stop reading already accepted jobs.
@@ -106,13 +113,22 @@ async def serve(pool, owner, telegram, guard, settings, stop):
             logger.warning('delivery_paused code=%s', exc.code)
             return 0
 
+    async def verify():
+        await asyncio.sleep(60)
+        await recheck(pool, telegram, settings)
+
+    async def notify():
+        if await cards.notify_once(pool, telegram):
+            await asyncio.sleep(1)
+
     async def resolve():
         await ingest.resolve_links_once(pool, settings)
 
     try:
         async with asyncio.TaskGroup() as group:
             tasks = [group.create_task(coro) for coro in (
-                monitor(), refresh(), _repeat(lambda: ingest.receive_once(pool, telegram, settings)),
+                monitor(), refresh(), _repeat(lambda: ingest.receive_once(pool, telegram, settings, guard=guard)),
+                _repeat(verify), _repeat(notify), _repeat(lambda: cards.refresh_once(pool, telegram)),
                 _repeat(resolve, 5), _repeat(lambda: deliver(True)), _repeat(lambda: deliver(False)),
             )]
             await stop.wait()

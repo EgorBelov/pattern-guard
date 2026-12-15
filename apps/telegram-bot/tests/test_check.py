@@ -23,7 +23,7 @@ class TestCheck(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('authorization', req.headers)
             body = json.loads(req.content)
             if method == 'getChatMember':
-                self.assertEqual(body['user_id'], tg.bot_id)
+                self.assertIn(body['user_id'], (tg.bot_id, tg.owner_id))
             if method in ('getChat', 'getChatMember'):
                 self.assertIn(body['chat_id'], (tg.channel_id, tg.discussion_chat_id))
             else:
@@ -43,12 +43,14 @@ class TestCheck(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json=data)
 
         async with clients(cfg, httpx.MockTransport(telegram), httpx.MockTransport(guard)) as pair:
-            await probe(*pair, cfg.settings)
+            await probe(*pair, cfg.settings, [dict(channel_id=tg.channel_id, discussion_chat_id=tg.discussion_chat_id,
+                                                  owner_id=tg.owner_id, state='active', profile_id='tg-test')])
         return called
 
     async def test_read_only_probe(self):
         self.assertEqual(await self.verify(), ['getMe', 'getWebhookInfo', 'getChat', 'getChatMember',
-                                              'getChat', 'getChatMember', '/v1/integration/status',
+                                              'getChat', 'getChatMember', 'getChatMember', 'getChatMember',
+                                              '/v1/integration/status',
                                               '/ready', '/v1/capabilities', '/v1/queue/stats'])
         with self.assertRaisesRegex(ApiError, 'missing_delete_permission'):
             await self.verify(deletion=True)

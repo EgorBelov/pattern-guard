@@ -21,6 +21,9 @@ NOW = datetime.fromtimestamp(1797033610, timezone.utc)
 def config():
     settings = Settings.model_validate(tomllib.loads((APP_DIR / 'config.example.toml').read_text()))
     settings.service.profile_id = 'tg-test'
+    settings.telegram.channel_id = -1000000000001
+    settings.telegram.discussion_chat_id = -1000000000002
+    settings.telegram.moderators = [111111111, 222222222]
     return Config(settings=settings, bot_token=SecretStr('123:token-marker'),
                   api_key=SecretStr('api-marker'), database_url=SecretStr('unused'))
 
@@ -64,7 +67,9 @@ class FlowCase(DatabaseCase):
         self.pool = await self.enterAsyncContext(open_pool(self.url))
         self.settings = config().settings
         self.tg = self.settings.telegram
-        await inbox.bind_chats(self.conn, self.tg)
+        await self.conn.execute("INSERT INTO connections(channel_id,discussion_chat_id,state) VALUES (%s,%s,'legacy')",
+                                (self.tg.channel_id, self.tg.discussion_chat_id))
+        await inbox.bind_chats(self.conn, self.settings)
         self.updates = SCENARIO['updates']
         self.expected = SCENARIO['expected_events']
         self.now = NOW

@@ -6,15 +6,23 @@ from psycopg.types.json import Jsonb
 from ..clients.common import ApiError
 
 
-async def bind_chats(conn, tg):
-    identity = (tg.bot_id, tg.channel_id, tg.discussion_chat_id)
-    await conn.execute('''
-        INSERT INTO polling_state(bot_id, channel_id, discussion_chat_id)
-        VALUES (%s,%s,%s) ON CONFLICT DO NOTHING
-    ''', identity)
-    row = await (await conn.execute('SELECT bot_id, channel_id, discussion_chat_id FROM polling_state')).fetchone()
-    if row != identity:
-        raise ApiError('polling_identity_mismatch')
+async def bind_chats(conn, settings):
+    tg = settings.telegram
+    async with conn.transaction():
+        await conn.execute('INSERT INTO polling_state(bot_id) VALUES (%s) ON CONFLICT DO NOTHING', (tg.bot_id,))
+        if await (await conn.execute('SELECT bot_id FROM polling_state')).fetchone() != (tg.bot_id,):
+            raise ApiError('polling_identity_mismatch')
+        cur = await conn.execute("""
+            SELECT channel_id,discussion_chat_id FROM connections WHERE state='legacy' FOR UPDATE
+        """)
+        legacy = await cur.fetchone()
+        if legacy:
+            if tg.channel_id and legacy != (tg.channel_id, tg.discussion_chat_id):
+                raise ApiError('polling_identity_mismatch')
+            await conn.execute("""
+                UPDATE connections SET state='active',owner_id=%s,moderators=%s,reviewers=%s,profile_id=%s
+                WHERE state='legacy'
+            """, (tg.owner_id, sorted({tg.owner_id, *tg.moderators}), tg.reviewers, settings.service.profile_id))
 
 
 async def read_offset(conn, now):
@@ -107,6 +115,7 @@ async def pending(conn, now):
     cur = await conn.execute('''
         SELECT h.chat_id,h.message_id,h.version FROM message_heads h
         JOIN messages m USING(chat_id,message_id,version)
+        JOIN connections p ON p.discussion_chat_id=m.chat_id AND p.state='active'
         WHERE m.link_status='pending_link' AND (
             m.received_at <= %s OR m.expires_at <= %s OR
             EXISTS (SELECT 1 FROM discussion_roots r WHERE r.discussion_chat_id=m.chat_id

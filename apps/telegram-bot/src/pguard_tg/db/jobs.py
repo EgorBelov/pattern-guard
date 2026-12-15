@@ -6,23 +6,26 @@ from psycopg.types.json import Jsonb
 from . import cases
 
 
-async def claim(conn, now, *, submit=False, limit=50):
+async def claim(conn, now, *, submit=False, limit=50, profiles=None):
+    available = None if profiles is None else list(profiles)
     statuses = ['pending_submit'] if submit else ['submitted', 'stalled']
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute('''
             WITH picked AS (
                 SELECT s.id, m.expires_at FROM submissions s JOIN messages m USING(chat_id,message_id,version)
+                JOIN connections c ON s.chat_id IN (c.channel_id,c.discussion_chat_id) AND c.state='active'
                 WHERE s.status=ANY(%s) AND s.next_at<=%s
+                AND (%s::text[] IS NULL OR s.payload->>'profile_id'=ANY(%s::text[]))
                 AND (s.lease_until IS NULL OR s.lease_until<=now())
                 ORDER BY s.next_at,s.id LIMIT %s FOR UPDATE OF s SKIP LOCKED
             )
             UPDATE submissions s SET lease_token=%s, lease_until=now()+interval '30 seconds',
                 attempts=attempts+1 FROM picked p WHERE s.id=p.id RETURNING s.*,p.expires_at
-        ''', (statuses, now, 1 if submit else min(50, limit), uuid4()))
+        ''', (statuses, now, available, available, 1 if submit else min(50, limit), uuid4()))
         return await cur.fetchall()
 
 
-async def finish(conn, job, now, *, status, next_at=None, job_id=None, result=None, error=None, moderators=()):
+async def finish(conn, job, now, *, status, next_at=None, job_id=None, result=None, error=None):
     # One short transaction per response. The caller must not hold locks over HTTP.
     cur = await conn.execute('''
         SELECT version FROM message_heads WHERE chat_id=%s AND message_id=%s FOR UPDATE
@@ -46,5 +49,5 @@ async def finish(conn, job, now, *, status, next_at=None, job_id=None, result=No
     if not cur.rowcount:
         return False
     if status == 'needs_review' or (status == 'completed' and result['verdict']['recommendation'] == 'review'):
-        await cases.open_case(conn, job['id'], list(moderators))
+        await cases.open_case(conn, job['id'], now)
     return True

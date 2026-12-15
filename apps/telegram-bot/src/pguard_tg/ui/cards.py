@@ -1,0 +1,101 @@
+from datetime import UTC, datetime, timedelta
+from functools import partial
+
+from ..app.diagnostics import require_admin
+from ..clients.common import ApiError
+from ..db import cases
+from . import render
+
+utcnow = partial(datetime.now, UTC)
+
+
+async def recover(conn):
+    await conn.execute("UPDATE notifications SET delivery_status='unknown' WHERE delivery_status='sending'")
+
+
+async def notify_once(pool, telegram, clock=utcnow):
+    async with pool.connection() as conn:
+        cur = await conn.execute('''
+            SELECT n.case_id,n.moderator_id,d.channel_id,d.chat_id FROM notifications n
+            JOIN case_details d ON d.id=n.case_id JOIN recipients r ON r.user_id=n.moderator_id
+            WHERE n.delivery_status='pending' AND n.next_at<=%s AND r.active AND d.state='active'
+            AND (n.requested OR d.notify) AND n.moderator_id=ANY(d.moderators) AND d.current_version
+            AND d.expires_at>%s AND r.private_chat_id=n.notification_chat_id AND r.private_chat_id=r.user_id
+            ORDER BY n.requested DESC,n.next_at,n.case_id LIMIT 1
+        ''', (clock(), clock()))
+        candidate = await cur.fetchone()
+    if not candidate:
+        return 0
+    cid, user, channel, chat = candidate
+    try:
+        source = await telegram.get_chat(chat)
+        await require_admin(telegram, channel, user)
+        if source.get('id') != chat:
+            raise ApiError('telegram_protocol')
+    except ApiError as exc:
+        async with pool.connection() as conn:
+            await conn.execute('''UPDATE notifications SET next_at=%s WHERE case_id=%s AND moderator_id=%s
+                                  AND delivery_status='pending' ''',
+                               (clock() + timedelta(seconds=max(60, exc.retry_after)), cid, user))
+        return 1
+    async with pool.connection() as conn, conn.transaction():
+        cur = await conn.execute('''
+            UPDATE notifications n SET delivery_status='sending' FROM case_details d
+            WHERE d.id=n.case_id AND n.case_id=%s AND n.moderator_id=%s AND n.delivery_status='pending'
+              AND n.next_at<=%s AND (n.requested OR d.notify) RETURNING n.notification_chat_id
+        ''', (cid, user, clock()))
+        if not (dest := await cur.fetchone()):
+            return 0
+        case = await cases.get(conn, cid, user, clock())
+        if not case or not case['actionable'] or dest[0] != user:
+            await conn.execute("UPDATE notifications SET delivery_status='cancelled' WHERE case_id=%s AND moderator_id=%s",
+                               (cid, user))
+            return 1
+    mid, status, due = None, 'sent', clock()
+    try:
+        mid = await telegram.send(dest[0], *render.card(case, username=source.get('username')))
+    except ApiError as exc:
+        if exc.status == 429:
+            status, due = 'pending', clock() + timedelta(seconds=max(1, exc.retry_after))
+        elif exc.status == 403:
+            status = 'pending'
+            async with pool.connection() as conn:
+                await conn.execute('UPDATE recipients SET active=false WHERE user_id=%s', (user,))
+        else:
+            status = 'failed' if 400 <= exc.status < 500 else 'unknown'
+    async with pool.connection() as conn:
+        await conn.execute('''
+            UPDATE notifications SET delivery_status=CASE WHEN needs_edit AND %s THEN 'cancelled' ELSE %s END,
+                chat_message_id=%s,sent_at=%s,next_at=%s
+            WHERE case_id=%s AND moderator_id=%s AND delivery_status='sending'
+        ''', (status == 'pending', status, mid, clock() if mid else None, due, cid, user))
+    return 1
+
+
+async def refresh_once(pool, telegram, clock=utcnow):
+    async with pool.connection() as conn:
+        cur = await conn.execute('''
+            SELECT n.case_id,n.moderator_id,n.notification_chat_id,n.chat_message_id,d.decision
+            FROM notifications n JOIN case_details d ON d.id=n.case_id
+            WHERE n.delivery_status='sent' AND (n.needs_edit OR d.expires_at<=%s)
+              AND n.next_at<=%s ORDER BY n.next_at LIMIT 1
+        ''', (clock(), clock()))
+        row = await cur.fetchone()
+    if not row:
+        return 0
+    cid, user, chat, mid, decision = row
+    delay = 0
+    status = 'cancelled'
+    try:
+        await telegram.edit(chat, mid, render.closed({'decision': decision}))
+    except ApiError as exc:
+        if exc.retryable:
+            delay = max(5, exc.retry_after)
+            status = 'sent'
+        else:
+            status = 'failed'
+    async with pool.connection() as conn:
+        await conn.execute('''UPDATE notifications SET needs_edit=%s,next_at=%s,delivery_status=%s
+                              WHERE case_id=%s AND moderator_id=%s AND chat_message_id=%s''',
+                           (bool(delay), clock() + timedelta(seconds=delay), status, cid, user, mid))
+    return 1

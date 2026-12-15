@@ -11,9 +11,12 @@ from pydantic import SecretStr
 from pguard_tg.app.diagnostics import probe
 from pguard_tg.app.runtime import clients, serve
 from pguard_tg.clients.common import ApiError
+from pguard_tg.db import connections
 from pguard_tg.db.pool import bot_lock
 from pguard_tg.intake.ingest import receive_once
 from pguard_tg.queue.delivery import poll_once, submit_once
+from pguard_tg.ui import cards
+from ui_support import LOCAL, OWNER
 from support import FlowCase, config, guard_response, job, telegram_response
 
 
@@ -33,8 +36,9 @@ class LocalQueue:
             self.events[key] = body
             return httpx.Response(202, json={'job_id': key})
         assert req.url.path == '/v1/jobs/batch'
-        return httpx.Response(200, json=[job(self.events[k], k, recommendation=(
-            'review' if self.events[k]['text'] == 'тестмаркер' else 'allow')) for k in body['job_ids']])
+        return httpx.Response(200, json=[
+            job(self.events[k], k, verdict=LOCAL) if self.events[k]['text'] == 'тестмаркер'
+            else job(self.events[k], k, recommendation='allow') for k in body['job_ids']])
 
 
 class TestPipeline(FlowCase):
@@ -51,9 +55,15 @@ class TestPipeline(FlowCase):
             transport = httpx.AsyncHTTPTransport(uds=socket, trust_env=False)
         else:
             transport = httpx.MockTransport(queue)
-        pending = []
+        pending, sent, edited = [], [], []
+        await self.conn.execute('INSERT INTO recipients(user_id,private_chat_id) VALUES (%s,%s)', (OWNER, OWNER))
 
         def telegram(req):
+            if req.url.path.endswith(('/sendMessage', '/editMessageText')):
+                data = json.loads(req.content)
+                self.assertEqual(data['chat_id'], OWNER)
+                (sent if req.url.path.endswith('/sendMessage') else edited).append(data)
+                return httpx.Response(200, json={'ok': True, 'result': {'chat': {'id': OWNER}, 'message_id': 32}})
             if req.url.path.endswith('/getUpdates'):
                 offset = json.loads(req.content).get('offset')
                 self.assertEqual(offset, None if pending[0]['update_id'] == 501 else pending[0]['update_id'])
@@ -62,7 +72,7 @@ class TestPipeline(FlowCase):
 
         recommendations = []
         async with clients(cfg, httpx.MockTransport(telegram), transport) as (tg, guard):
-            await probe(tg, guard, self.settings)
+            await probe(tg, guard, self.settings, await connections.pairs(self.conn))
             for update in self.updates:
                 pending.append(update)
                 await receive_once(self.pool, tg, self.settings, self.clock)
@@ -99,8 +109,16 @@ class TestPipeline(FlowCase):
                           'latency_ms', verdict.get('latency_ms'))
                 if uid == 504:
                     self.assertEqual(await self.rows('SELECT status FROM review_cases'), [('open',)])
+                    self.assertEqual(await cards.notify_once(self.pool, tg, self.clock), 1)
+                    self.assertEqual(await cards.notify_once(self.pool, tg, self.clock), 0)
+                    self.assertEqual(len(sent), 1)
+                    self.assertIn('Локальное правило', sent[0]['text'])
+                    self.assertNotIn('Мат:', sent[0]['text'])
                 if uid == 506:
                     self.assertEqual(await self.rows('SELECT status FROM review_cases'), [('superseded',)])
+                    self.assertEqual(await cards.refresh_once(self.pool, tg, self.clock), 1)
+                    self.assertEqual(edited[0]['message_id'], 32)
+                    self.assertEqual(edited[0]['reply_markup'], {'inline_keyboard': []})
         self.assertEqual(recommendations, ['allow', 'review', 'allow', 'allow'])
         self.assertEqual(await self.scalar('SELECT next_offset FROM polling_state'), 507)
         self.assertEqual(await self.scalar('SELECT count(*) FROM submissions WHERE payload IS NOT NULL'), 0)

@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import os
 import shutil
 import sys
@@ -61,8 +60,8 @@ class TestMigrations(DatabaseCase):
 
         for _ in range(2):
             await run(0, b"OK\n", b"")
-        digest = hashlib.sha256((MIGRATIONS / "001_initial.sql").read_bytes()).hexdigest()
-        self.assertEqual(await self.rows("SELECT version, sha256 FROM schema_migrations"), [(1, digest)])
+        expected = [(n, digest) for n, digest, _ in read_migrations(MIGRATIONS)]
+        self.assertEqual(await self.rows("SELECT version, sha256 FROM schema_migrations ORDER BY version"), expected)
         env["TG_DATABASE_URL"] = "not-a-dsn-synthetic-marker"
         await run(1, b"", b"ERROR migration_failed\n")
         del env["TG_DATABASE_URL"]
@@ -72,11 +71,12 @@ class TestMigrations(DatabaseCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         folder = shutil.copytree(MIGRATIONS, root / "migrations")
         await migrate(self.url, folder)
-        second = folder / "002_extra.sql"
+        second = folder / "003_extra.sql"
         second.write_text("CREATE TABLE extra(id int); SELECT 1 / 0;")
         with self.assertRaises(errors.DivisionByZero):
             await migrate(self.url, folder)
-        self.assertEqual(await self.rows("SELECT to_regclass('extra'), version FROM schema_migrations"), [(None, 1)])
+        self.assertEqual(await self.rows("SELECT to_regclass('extra'), version FROM schema_migrations ORDER BY version"),
+                         [(None, 1), (None, 2)])
         second.write_text("CREATE TABLE extra(label text); INSERT INTO extra VALUES ('a;b');")
         await migrate(self.url, folder)
         self.assertEqual(await self.rows("SELECT label FROM extra"), [("a;b",)])
@@ -84,7 +84,7 @@ class TestMigrations(DatabaseCase):
         with self.assertRaisesRegex(MigrationError, "migration_history_mismatch"):
             await migrate(self.url, folder)
         with self.assertRaisesRegex(MigrationError, "migration_history_mismatch"):
-            await migrate(self.url)  # Older checkout without 002.
+            await migrate(self.url)  # Older checkout without 003.
 
     async def test_unrelated_schema_is_untouched(self):
         await self.conn.execute("CREATE TABLE unrelated(id int)")

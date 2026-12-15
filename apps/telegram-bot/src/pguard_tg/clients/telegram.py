@@ -5,7 +5,7 @@ from pydantic import SecretStr
 
 from .common import ApiError, quiet_http_logs
 
-ALLOWED_UPDATES = ['channel_post', 'edited_channel_post', 'message', 'edited_message', 'callback_query']
+ALLOWED_UPDATES = ['channel_post', 'edited_channel_post', 'message', 'edited_message', 'callback_query', 'my_chat_member']
 
 
 class TelegramClient:
@@ -45,6 +45,8 @@ class TelegramClient:
                            status=status, retryable=status == 429 or status >= 500,
                            retry_after=delay if type(delay) is int and delay > 0 else 0)
         result = data.get('result')
+        if method == 'answerCallbackQuery' and result is True:
+            return result
         if not isinstance(result, list if polling else dict):
             raise ApiError('telegram_protocol')
         return result
@@ -64,3 +66,20 @@ class TelegramClient:
     async def get_updates(self, offset: int | None):
         params = {} if offset is None else {'offset': offset}
         return await self._call('getUpdates', timeout=25, allowed_updates=ALLOWED_UPDATES, **params)
+
+    async def send(self, chat_id, text, markup=None):
+        fields = {'reply_markup': markup} if markup else {}
+        message = await self._call('sendMessage', chat_id=chat_id, text=text, parse_mode='HTML',
+                                   link_preview_options={'is_disabled': True}, protect_content=True, **fields)
+        mid = message.get('message_id')
+        chat = message.get('chat')
+        if type(mid) is not int or not 0 < mid < 2**63 or not isinstance(chat, dict) or chat.get('id') != chat_id:
+            raise ApiError('telegram_protocol')
+        return mid
+
+    async def edit(self, chat_id, mid, text):
+        await self._call('editMessageText', chat_id=chat_id, message_id=mid, text=text,
+                         reply_markup={'inline_keyboard': []})
+
+    async def answer(self, query_id):
+        await self._call('answerCallbackQuery', callback_query_id=query_id)
