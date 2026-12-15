@@ -7,26 +7,30 @@ async def recover(conn, now):
     await conn.execute('''UPDATE moderation_actions SET status=CASE WHEN status='pending' THEN 'cancelled'
                          ELSE 'unknown' END,error_code='restart',finished_at=%s
                          WHERE status IN ('pending','sending')''', (now,))
-    await conn.execute("""UPDATE notifications SET delete_offered=false,needs_edit=true
+    await conn.execute("""UPDATE notifications SET delete_offered=false,needs_edit=true,confirm_token=NULL,confirm_until=NULL
                           WHERE delete_offered AND delivery_status='sent'""")
 
 
-async def target(conn, cid, now, settings, *, pending=False):
-    if not settings or not settings.behavior.deletion_enabled or not settings.behavior.moderate_comments:
+async def target(conn, cid, now, settings, *, user=None, pending=False):
+    if not settings or not settings.behavior.deletion_enabled:
         return None
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute('''
-            SELECT t.* FROM delete_targets t
+            SELECT t.* FROM moderation_targets t
             WHERE t.id=%s AND t.tg_date>%s AND t.tg_date<=%s AND t.expires_at>%s
               AND ((NOT %s AND t.status='open') OR (%s AND t.decision='delete' AND EXISTS (
                 SELECT 1 FROM moderation_actions a JOIN notifications n USING(case_id)
                 JOIN recipients r ON r.user_id=n.moderator_id JOIN connections p ON p.channel_id=t.channel_id
                 WHERE a.case_id=t.id AND a.status='pending' AND a.card_id=n.chat_message_id
-                  AND n.delivery_status='sent' AND n.delete_offered AND n.notification_chat_id=r.private_chat_id
+                  AND n.delivery_status='sent' AND n.delete_offered AND n.offered_revision=t.revision AND n.notification_chat_id=r.private_chat_id
                   AND r.active AND r.private_chat_id=t.decided_by AND r.user_id=t.decided_by
                   AND r.user_id=ANY(p.moderators))))
         ''', (cid, now - timedelta(hours=48), now, now, pending, pending))
-        return await cur.fetchone()
+        row = await cur.fetchone()
+    if not row or (row['decided_by'] if pending else user) not in row['allowed']:
+        return None
+    enabled = settings.behavior.moderate_channel_posts if row['kind'] == 'post' else settings.behavior.moderate_comments
+    return row if enabled else None
 
 
 async def finish(conn, cid, status, now, error=None):

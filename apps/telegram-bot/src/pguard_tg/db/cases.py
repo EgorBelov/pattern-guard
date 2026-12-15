@@ -1,4 +1,5 @@
 from datetime import timedelta
+import secrets
 
 from psycopg.rows import dict_row
 
@@ -82,26 +83,48 @@ async def request_card(conn, cid, user, now):
         INSERT INTO notifications(case_id,moderator_id,notification_chat_id,delivery_status,next_at,requested)
         SELECT %s,user_id,private_chat_id,'pending',%s,true FROM recipients WHERE user_id=%s AND active
         ON CONFLICT (case_id,moderator_id) DO UPDATE SET delivery_status='pending',
-            chat_message_id=NULL, sent_at=NULL, needs_edit=false, next_at=excluded.next_at,requested=true
+            chat_message_id=NULL, sent_at=NULL, needs_edit=false,confirm_token=NULL,confirm_until=NULL,
+            delete_offered=false,offered_revision=NULL, next_at=excluded.next_at,requested=true
         WHERE notifications.delivery_status<>'sending'
     """, (cid, now, user))
     return cur.rowcount
 
 
-async def decide(conn, case, user, message, action, now, *, settings=None):
+async def decide(conn, case, user, message, action, now, *, settings=None, token=None):
     cid = case['id']
+    if action in ('confirm', 'delete'):
+        await conn.execute('SELECT 1 FROM connections WHERE channel_id=%s FOR SHARE', (case['channel_id'],))
     await conn.execute('SELECT version FROM message_heads WHERE chat_id=%s AND message_id=%s FOR UPDATE',
                        (case['chat_id'], case['message_id']))
     await conn.execute('SELECT id FROM submissions WHERE id=%s FOR UPDATE', (case['submission_id'],))
     await conn.execute('SELECT id FROM review_cases WHERE id=%s FOR UPDATE', (cid,))
-    cur = await conn.execute('SELECT delete_offered FROM notifications WHERE case_id=%s AND moderator_id=%s FOR UPDATE',
-                             (cid, user))
+    cur = await conn.execute('''SELECT delete_offered,offered_revision,confirm_token,confirm_until
+                                FROM notifications WHERE case_id=%s AND moderator_id=%s FOR UPDATE''', (cid, user))
     card = await cur.fetchone()
     row = await get(conn, cid, user, now, message=message)
     if not row or not row['actionable'] or not message:
         return False
-    if action == 'delete':
-        if not card or not card[0] or not await actions.target(conn, cid, now, settings):
+    if action == 'cancel':
+        if not token or card[2] != token:
+            return False
+        await conn.execute('''UPDATE notifications SET confirm_until=%s,needs_edit=true,next_at=%s
+                              WHERE case_id=%s AND moderator_id=%s''', (now, now, cid, user))
+        return True
+    if action in ('confirm', 'delete'):
+        target = await actions.target(conn, cid, now, settings, user=user)
+        if not target or not card[0] or card[1] != target['revision']:
+            return False
+        if action == 'confirm':
+            if row['kind'] != 'post' or card[2]:
+                return False
+            await conn.execute('''UPDATE notifications SET confirm_token=%s,confirm_until=%s,needs_edit=true,next_at=%s
+                                  WHERE case_id=%s AND moderator_id=%s''',
+                               (secrets.token_hex(12), now + timedelta(minutes=2), now, cid, user))
+            return True
+        if row['kind'] == 'post':
+            if not token or card[2] != token or card[3] <= now:
+                return False
+        elif token:
             return False
         await conn.execute("INSERT INTO moderation_actions(case_id,status,card_id) VALUES (%s,'pending',%s)",
                            (cid, message))
@@ -112,6 +135,7 @@ async def decide(conn, case, user, message, action, now, *, settings=None):
     """, (action, user, now, now if action == 'acknowledge' else now + timedelta(minutes=10), cid))
     await conn.execute("""
         UPDATE notifications SET needs_edit=delivery_status IN ('sent','sending'),next_at=%s,
+               confirm_token=NULL,confirm_until=NULL,
                delivery_status=CASE WHEN delivery_status='pending' THEN 'cancelled' ELSE delivery_status END
         WHERE case_id=%s
     """, (now, cid))

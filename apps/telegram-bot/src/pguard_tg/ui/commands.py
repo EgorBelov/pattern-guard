@@ -81,7 +81,7 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
         return reply(DENIED)
     if command.startswith(('confirm:', 'cancel:')) or command in ('connect', 'shared', '/cancel'):
         return await connections.selection(conn, dialog, telegram, settings, guard, now)
-    if command.startswith(('c:', '/profile ', '/add ', '/remove ')):
+    if command.startswith(('c:', '/profile ', '/add ', '/remove ', '/grantposts ', '/revokeposts ')):
         return await connections.manage(conn, dialog, telegram, settings, guard)
     pairs = await accessible(conn, telegram, user)
     if not setup and not pairs:

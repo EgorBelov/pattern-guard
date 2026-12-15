@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import timedelta
 from unittest.mock import patch
 
 import httpx
@@ -9,14 +10,15 @@ from pguard_tg.queue import feedback
 from pguard_tg.ui import cards, decisions
 from pguard_tg.ui.dialog import Dialog
 from support import SCENARIO
-from ui_support import GROUP, LOCAL, OWNER, UIFlow
+from ui_support import CHANNEL, GROUP, LOCAL, OTHER, OWNER, SECOND, UIFlow
 
 
-class TestDelete(UIFlow):
+class DeleteFlow(UIFlow):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.settings.behavior.deletion_enabled = True
         self.allowed = True
+        self.denied = set()
         self.deletes = []
         self.result = 200
         self.api_error = False
@@ -33,7 +35,8 @@ class TestDelete(UIFlow):
         response = super().transport(req)
         if req.url.path.endswith('/getChatMember'):
             data = response.json()
-            data['result']['can_delete_messages'] = self.allowed
+            body = json.loads(req.content)
+            data['result']['can_delete_messages'] = self.allowed and (body['chat_id'], body['user_id']) not in self.denied
             return httpx.Response(200, json=data)
         return response
 
@@ -74,6 +77,12 @@ class TestDelete(UIFlow):
         self.assertEqual(payload, dict(feedback_id=payload['feedback_id'], source='moderator',
                          job_id=self.job['job_id'], version=1, decision='delete', action_status=expected, reason='spam'))
 
+
+class TestDelete(DeleteFlow):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        await self.click(f'c:{CHANNEL}:1:delete_comments')
+
     async def test_concurrent_clicks_and_executors(self):
         await self.card()
         await self.click(self.button, mid=self.mid + 10)
@@ -111,7 +120,7 @@ class TestDelete(UIFlow):
                     "INSERT INTO discussion_roots SELECT chat_id,message_id,-1000000000001,1 FROM messages"):
             async with self.conn.transaction(force_rollback=True):
                 await self.conn.execute(sql)
-                self.assertIsNone(await actions.target(self.conn, self.cid, self.now, self.settings))
+                self.assertIsNone(await actions.target(self.conn, self.cid, self.now, self.settings, user=OWNER))
         self.now = await self.scalar("SELECT tg_date + interval '48 hours' FROM messages")
         await self.click(self.button, mid=self.mid)
         self.assertFalse(await self.rows('SELECT 1 FROM moderation_actions'))
@@ -217,5 +226,138 @@ class TestDelete(UIFlow):
         self.assertFalse(await self.rows('SELECT 1 FROM moderation_actions'))
         await self.conn.execute("UPDATE polling_state SET last_poll_at=last_poll_at-interval '24 hours'")
         await self.say('/status')
-        self.assertIsNone(await actions.target(self.conn, self.cid, self.now, self.settings))
+        self.assertIsNone(await actions.target(self.conn, self.cid, self.now, self.settings, user=OWNER))
+        self.assertFalse(self.deletes)
+
+
+class TestPostDelete(DeleteFlow):
+    async def enable(self):
+        await self.click(f'c:{CHANNEL}:1:delete_posts')
+        await self.say(f'/grantposts {CHANNEL} {OWNER}')
+        self.assertEqual(await self.rows('SELECT delete_posts,delete_comments,post_deleters FROM connections'),
+                         [(True, False, [OWNER])])
+
+    async def prompt(self):
+        await self.enable()
+        await self.card(post=True)
+        self.assertIn('Удалить пост', str(self.sent[-1]))
+        await self.click(f'r:{self.cid}:p', mid=self.mid)
+        self.assertFalse(await self.execute())
+        await self.refresh()
+        self.assertIn('необратимо', self.edits[-1]['text'])
+        self.assertEqual(self.edits[-1]['message_id'], self.mid)
+        yes, no = self.edits[-1]['reply_markup']['inline_keyboard'][0]
+        self.yes, self.no = yes['callback_data'], no['callback_data']
+        self.assertEqual(await self.scalar('SELECT status FROM review_cases'), 'open')
+
+    async def test_post_confirmation_and_feedback(self):
+        await self.prompt()
+        for data, user, mid in [(self.button, OWNER, self.mid), (self.yes, OTHER, self.mid),
+                                (self.yes, OWNER, self.mid + 1), (f'r:{self.cid}:y:' + 'f' * 24, OWNER, self.mid)]:
+            await self.click(data, user, mid)
+        self.assertFalse(await self.rows('SELECT 1 FROM moderation_actions'))
+        await self.click(self.yes, mid=self.mid)
+        await self.click(self.yes, mid=self.mid)
+        await asyncio.gather(self.execute(), self.execute())
+        await self.outcome('success', 'succeeded')
+        self.assertIn('Пост удалён', self.edits[-1]['text'])
+        self.assertEqual(self.deletes, [{'chat_id': CHANNEL, 'message_id': 42}])
+
+    async def test_cancel_and_expiry(self):
+        await self.prompt()
+        await self.click(self.no, mid=self.mid)
+        await self.refresh()
+        self.assertIn('Удалить пост', str(self.edits[-1]))
+        await self.click(f'r:{self.cid}:p', mid=self.mid)
+        await self.refresh()
+        second = self.edits[-1]['reply_markup']['inline_keyboard'][0][0]['callback_data']
+        self.assertNotEqual(second, self.yes)
+        await self.click(self.yes, mid=self.mid)
+        self.now += timedelta(minutes=2)
+        await self.click(second, mid=self.mid)
+        await self.refresh()
+        self.assertFalse(await self.execute())
+        self.assertFalse(self.deletes)
+        self.assertEqual(await self.scalar('SELECT status FROM review_cases'), 'open')
+
+    async def test_edit_before_confirm(self):
+        await self.prompt()
+        await self.receive({'edited_channel_post': dict(SCENARIO['updates'][0]['channel_post'], text='Правка')})
+        await self.click(self.yes, mid=self.mid)
+        self.assertEqual(await self.scalar('SELECT status FROM review_cases'), 'superseded')
+        self.assertFalse(await self.execute())
+        self.assertFalse(self.deletes)
+
+    async def test_revocation_after_confirm(self):
+        await self.prompt()
+        await self.click(self.yes, mid=self.mid)
+        await self.say(f'/revokeposts {CHANNEL} {OWNER}')
+        await self.execute()
+        self.assertEqual(await self.scalar('SELECT status FROM moderation_actions'), 'cancelled')
+        self.assertFalse(self.deletes)
+
+    async def test_admin_without_channel_delete_right(self):
+        await self.prompt()
+        self.denied.add((CHANNEL, OWNER))
+        await self.click(self.yes, mid=self.mid)
+        self.assertFalse(await self.rows('SELECT 1 FROM moderation_actions'))
+        self.denied.clear()
+        await self.click(self.yes, mid=self.mid)
+        self.denied.add((CHANNEL, self.settings.telegram.bot_id))
+        await self.execute()
+        self.assertEqual(await self.scalar('SELECT status FROM moderation_actions'), 'cancelled')
+        self.assertFalse(self.deletes)
+
+    async def test_isolation(self):
+        self.denied.add((GROUP, self.settings.telegram.bot_id))
+        await self.enable()
+        await self.card()
+        self.assertNotIn(self.button, str(self.sent[-1]))
+        await self.connect(SECOND)
+        await self.card(post=True, channel=SECOND)
+        self.assertNotIn('Удалить пост', str(self.sent[-1]))
+        await self.click(f'r:{self.cid}:p', mid=self.mid)
+        self.assertFalse(await self.refresh())
+        self.assertFalse(self.deletes)
+
+    async def test_only_owner_can_grant_and_revoke(self):
+        await self.say(f'/add {CHANNEL} {OTHER}')
+        await self.say('/start', OTHER)
+        await self.click(f'c:{CHANNEL}:2:delete_posts', OTHER)
+        self.assertFalse(await self.scalar('SELECT delete_posts FROM connections'))
+        await self.click(f'c:{CHANNEL}:2:delete_posts')
+        await self.say(f'/grantposts {CHANNEL} {OTHER}', OTHER)
+        self.assertEqual(await self.scalar('SELECT post_deleters FROM connections'), [])
+        await self.say(f'/grantposts {CHANNEL} {OTHER}')
+        self.assertEqual(await self.scalar('SELECT post_deleters FROM connections'), [OTHER])
+        await self.say(f'/remove {CHANNEL} {OTHER}')
+        self.assertEqual(await self.scalar('SELECT post_deleters FROM connections'), [])
+
+    async def test_flag_and_old_card(self):
+        await self.prompt()
+        self.settings.behavior.deletion_enabled = False
+        await self.click(self.yes, mid=self.mid)
+        self.settings.behavior.deletion_enabled = True
+        await self.say(f'/case {self.cid}')
+        await cards.notify_once(self.pool, self.telegram, self.clock, settings=self.settings)
+        await self.click(self.yes, mid=self.mid)
+        self.assertFalse(await self.execute())
+        self.assertFalse(self.deletes)
+
+    async def test_switch_off_drops_grants_and_confirmation(self):
+        await self.prompt()
+        await self.click(f'c:{CHANNEL}:3:delete_posts')
+        await self.click(f'c:{CHANNEL}:4:delete_posts')
+        self.assertEqual(await self.scalar('SELECT post_deleters FROM connections'), [])
+        await self.say(f'/grantposts {CHANNEL} {OWNER}')
+        await self.click(self.yes, mid=self.mid)
+        self.assertFalse(await self.execute())
+        self.assertFalse(self.deletes)
+
+    async def test_post_api_mismatch(self):
+        await self.prompt()
+        await self.click(self.yes, mid=self.mid)
+        self.job['message_id'] = f'{GROUP}:42'
+        await self.execute()
+        self.assertEqual(await self.scalar('SELECT status FROM moderation_actions'), 'cancelled')
         self.assertFalse(self.deletes)

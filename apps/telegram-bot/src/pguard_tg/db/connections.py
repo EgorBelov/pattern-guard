@@ -71,6 +71,7 @@ async def activate(conn, user, channel, group, profile):
         VALUES (%s,%s,%s,%s,%s,'active',%s,%s)
         ON CONFLICT (channel_id) DO UPDATE SET state='active',revision=connections.revision+1,
             profile_id=excluded.profile_id,moderators=excluded.moderators,reviewers='{}',notify=true,
+            delete_posts=false,delete_comments=false,post_deleters='{}',
             moderate_posts=true, moderate_comments=true, channel_title=excluded.channel_title,group_title=excluded.group_title
     ''', (*ids, user, [user], profile, channel.get('title', ''), group.get('title', '')))
     return True
@@ -83,6 +84,11 @@ async def change(conn, pair, **fields):
     ''').format(assignments), (*fields.values(), pair['channel_id'], pair['revision']))
     if not cur.rowcount:
         return False
+    await conn.execute('''
+        UPDATE notifications n SET needs_edit=true,confirm_token=NULL,confirm_until=NULL,delete_offered=false
+        FROM case_details d WHERE d.id=n.case_id AND d.channel_id=%s AND d.status='open'
+          AND n.delivery_status='sent' AND n.delete_offered
+    ''', (pair['channel_id'],))
     if 'state' in fields or 'moderators' in fields:
         await conn.execute('''
             UPDATE notifications n SET needs_edit=true FROM case_details d

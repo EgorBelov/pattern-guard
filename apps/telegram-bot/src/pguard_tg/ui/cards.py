@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
-from ..app.diagnostics import inspect_pair, require_admin
+from ..app.diagnostics import check_delete, require_admin
 from ..clients.common import ApiError
 from ..db import actions, cases
 from . import render
@@ -24,7 +24,7 @@ async def notify_once(pool, telegram, clock=utcnow, *, settings=None):
             ORDER BY n.requested DESC,n.next_at,n.case_id LIMIT 1
         ''', (clock(), clock()))
         candidate = await cur.fetchone()
-        offer = candidate and await actions.target(conn, candidate[0], clock(), settings)
+        offer = candidate and await actions.target(conn, candidate[0], clock(), settings, user=candidate[1])
     if not candidate:
         return 0
     cid, user, channel, chat = candidate
@@ -41,7 +41,7 @@ async def notify_once(pool, telegram, clock=utcnow, *, settings=None):
         return 1
     if offer:
         try:
-            await inspect_pair(telegram, settings, channel, chat, user)
+            await check_delete(telegram, settings, offer, user)
         except ApiError:
             offer = None
     async with pool.connection() as conn, conn.transaction():
@@ -57,7 +57,7 @@ async def notify_once(pool, telegram, clock=utcnow, *, settings=None):
             await conn.execute("UPDATE notifications SET delivery_status='cancelled' WHERE case_id=%s AND moderator_id=%s",
                                (cid, user))
             return 1
-        if offer and await actions.target(conn, cid, clock(), settings) != offer:
+        if offer and await actions.target(conn, cid, clock(), settings, user=user) != offer:
             offer = None
     mid, status, due = None, 'sent', clock()
     try:
@@ -74,36 +74,38 @@ async def notify_once(pool, telegram, clock=utcnow, *, settings=None):
     async with pool.connection() as conn:
         await conn.execute('''
             UPDATE notifications SET delivery_status=CASE WHEN needs_edit AND %s THEN 'cancelled' ELSE %s END,
-                chat_message_id=%s,sent_at=%s,next_at=%s,delete_offered=%s
+                chat_message_id=%s,sent_at=%s,next_at=%s,delete_offered=%s,offered_revision=%s
             WHERE case_id=%s AND moderator_id=%s AND delivery_status='sending'
-        ''', (status == 'pending', status, mid, clock() if mid else None, due, bool(offer), cid, user))
+        ''', (status == 'pending', status, mid, clock() if mid else None, due, bool(offer), offer and offer['revision'], cid, user))
     return 1
 
 
-async def refresh_once(pool, telegram, clock=utcnow):
+async def refresh_once(pool, telegram, clock=utcnow, *, settings=None):
     now = clock()
     async with pool.connection() as conn:
         cur = await conn.execute("""
-            SELECT n.case_id,n.moderator_id,n.notification_chat_id,n.chat_message_id,
+            SELECT n.case_id,n.moderator_id,n.notification_chat_id,n.chat_message_id,n.confirm_token,n.confirm_until,
                    c.feedback_due>%s AND d.expires_at>%s AND d.decision IN ('keep','delete')
                    AND s.status IN ('completed','needs_review') AND q.case_id IS NULL
             FROM notifications n JOIN case_details d ON d.id=n.case_id
             JOIN review_cases c ON c.id=d.id JOIN submissions s ON s.id=c.submission_id
             LEFT JOIN moderation_actions a ON a.case_id=d.id
             LEFT JOIN case_answers q ON q.case_id=d.id AND q.question=c.decision
-            WHERE n.delivery_status='sent' AND (n.needs_edit OR d.expires_at<=%s
+            WHERE n.delivery_status='sent' AND (n.needs_edit OR n.confirm_until<=%s OR d.expires_at<=%s
                 OR (n.asking AND (c.feedback_due IS NULL OR c.feedback_due<=%s)))
               AND (a.status IS NULL OR a.status NOT IN ('pending','sending'))
               AND n.next_at<=%s ORDER BY n.next_at LIMIT 1
-        """, (now, now, now, now, now))
+        """, (now, now, now, now, now, now))
         row = await cur.fetchone()
         if not row:
             return 0
-        cid, user, chat, mid, ask = row
+        cid, user, chat, mid, token, until, ask = row
         case = await cases.get(conn, cid, user, now)
+        target = await actions.target(conn, cid, now, settings, user=user) if token else None
     delay, status, markup = 0, 'cancelled', None
+    confirming = False
     try:
-        if case and case['decision']:
+        if case and (case['decision'] or token):
             try:
                 await require_admin(telegram, case['channel_id'], user)
             except ApiError as exc:
@@ -111,7 +113,15 @@ async def refresh_once(pool, telegram, clock=utcnow):
                     raise
                 case = None
         text = render.closed(case)
-        if case and ask:
+        if case and target and case['actionable']:
+            await check_delete(telegram, settings, target, user)
+            confirming = until > clock()
+            if confirming:
+                text, markup = render.confirm_post(case, token)
+            else:
+                text, markup = render.card(case, delete=True)
+            status = 'sent'
+        elif case and ask:
             text += '\nУкажите причину решения:'
             markup, status = render.question(case), 'sent'
         await telegram.edit(chat, mid, text, markup)
@@ -122,6 +132,16 @@ async def refresh_once(pool, telegram, clock=utcnow):
         else:
             status = 'failed'
     async with pool.connection() as conn:
+        if token:
+            await conn.execute("""
+                UPDATE notifications n SET delivery_status=%s,next_at=%s,needs_edit=%s OR EXISTS (
+                    SELECT 1 FROM case_details d WHERE d.id=n.case_id AND NOT d.current_version AND %s),
+                    confirm_token=CASE WHEN %s THEN confirm_token END,
+                    confirm_until=CASE WHEN %s THEN confirm_until END
+                WHERE case_id=%s AND moderator_id=%s AND chat_message_id=%s AND confirm_token=%s
+            """, (status, clock() + timedelta(seconds=delay), bool(delay), bool(markup),
+                  bool(delay) or confirming, bool(delay) or confirming, cid, user, mid, token))
+            return 1
         await conn.execute("""
             UPDATE notifications n SET asking=%s,needs_edit=%s OR (%s AND (
                 EXISTS (SELECT 1 FROM case_answers WHERE case_id=n.case_id)

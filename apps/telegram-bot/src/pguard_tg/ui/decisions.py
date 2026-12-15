@@ -1,6 +1,6 @@
 import re
 
-from ..app.diagnostics import inspect_pair, require_admin
+from ..app.diagnostics import check_delete, require_admin
 from ..clients.common import ApiError
 from ..db import actions, cases
 from . import render
@@ -9,7 +9,7 @@ from .dialog import DENIED, reply
 
 
 async def prepare(conn, dialog, telegram, now, settings):
-    match = re.fullmatch(r'r:([1-9][0-9]{0,18}):([kaid]|c:([a-z]+))', dialog.command) if dialog.callback else None
+    match = re.fullmatch(r'r:([1-9][0-9]{0,18}):([kaidp]|c:([a-z]+)|[yx]:([a-f0-9]{24}))', dialog.command) if dialog.callback else None
     command = re.fullmatch(r'/case ([1-9][0-9]{0,18})', dialog.command)
     if not (match or command) or (cid := int((match or command)[1])) >= 2**63:
         return reply(DENIED)
@@ -17,10 +17,11 @@ async def prepare(conn, dialog, telegram, now, settings):
     case = await cases.get(conn, cid, user, now, message=mid)
     if not case:
         return reply(DENIED)
-    if match and match[2] == 'd':
-        if not await actions.target(conn, cid, now, settings):
+    if match and match[2][0] in ('d', 'p', 'y'):
+        target = await actions.target(conn, cid, now, settings, user=user)
+        if not target or (target['kind'] == 'comment') != (match[2] == 'd'):
             return reply(DENIED)
-        await inspect_pair(telegram, settings, case['channel_id'], case['chat_id'], user)
+        await check_delete(telegram, settings, target, user)
     else:
         await require_admin(telegram, case['channel_id'], user)
 
@@ -30,8 +31,9 @@ async def prepare(conn, dialog, telegram, now, settings):
                 return None
             return DENIED, None
         if match and match[2] != 'i':
-            action = {'k': 'keep', 'a': 'acknowledge', 'd': 'delete'}[match[2]]
-            if await cases.decide(conn, case, user, mid, action, now, settings=settings):
+            action = {'k': 'keep', 'a': 'acknowledge', 'd': 'delete',
+                      'p': 'confirm', 'y': 'delete', 'x': 'cancel'}[match[2][0]]
+            if await cases.decide(conn, case, user, mid, action, now, settings=settings, token=match[4]):
                 return None
             return DENIED, None
         row = await cases.get(conn, cid, user, now, message=mid)
@@ -55,7 +57,7 @@ async def execute_once(pool, telegram, guard, settings, clock=utcnow):
     try:
         if not row:
             raise ApiError('ineligible')
-        await inspect_pair(telegram, settings, row['channel_id'], row['chat_id'], row['decided_by'])
+        await check_delete(telegram, settings, row, row['decided_by'])
         job = await guard.get_job(row['job_id'])
         if (not job.is_current or job.message_id != f"{row['chat_id']}:{row['message_id']}"
                 or job.version != row['version'] or job.status != 'completed'
@@ -70,7 +72,7 @@ async def execute_once(pool, telegram, guard, settings, clock=utcnow):
             return 0
     status, error = 'success', None
     try:
-        await telegram.delete_comment(row['chat_id'], row['message_id'])
+        await telegram.delete_message(row['chat_id'], row['message_id'])
     except ApiError as exc:
         error = exc.code
         status = 'gone' if error == 'message_gone' else 'failed' if 400 <= exc.status < 500 else 'unknown'

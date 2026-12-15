@@ -106,7 +106,8 @@ def card(case, *, details=False, username=None, delete=False):
         link = username
     elif str(case['chat_id']).startswith('-100'):
         link = 'c/' + str(case['chat_id'])[4:]
-    markup = keyboard([button('Удалить', f'r:{cid}:d')] if delete and not post else [],
+    remove = button('Удалить пост', f'r:{cid}:p') if post else button('Удалить', f'r:{cid}:d')
+    markup = keyboard([remove] if delete else [],
                       [action, button('Подробнее', f'r:{cid}:i')],
                       [{'text': 'Перейти к сообщению', 'url': f"https://t.me/{link}/{case['message_id']}"}] if link else [])
     return escape(raw), None if details else markup
@@ -118,7 +119,8 @@ def closed(case):
     if not case or not case['decision']:
         return 'Карточка устарела или недоступна.'
     if case['decision'] == 'delete':
-        text = {'success': 'Комментарий удалён.', 'gone': 'Комментарий не найден.',
+        kind = 'Пост' if case['kind'] == 'post' else 'Комментарий'
+        text = {'success': f'{kind} удалён.', 'gone': f'{kind} не найден.',
                 'failed': 'Telegram отказал в удалении.', 'cancelled': 'Удаление отменено.',
                 'unknown': 'Исход удаления неизвестен. Проверьте вручную.'}.get(case['outcome'], 'Удаление ожидается.')
         if case['outcome'] != 'success' and str(case['chat_id']).startswith('-100'):
@@ -131,3 +133,11 @@ def closed(case):
 def question(case):
     buttons = [button(label, f"r:{case['id']}:c:{code}") for code, label in OPTIONS[case['decision']].items()]
     return keyboard(*(buttons[i:i + 2] for i in range(0, len(buttons), 2)))
+
+
+def confirm_post(case, token):
+    cid = case['id']
+    title = short(case['channel_title'] or case['channel_id'])
+    text = (f"Удалить пост №{case['message_id']} из канала «{title}»?\n{short(case['body'], 400)}"
+            "\n\nДействие необратимо. На подтверждение есть 2 минуты.")
+    return escape(text), keyboard([button('Да, удалить', f'r:{cid}:y:{token}'), button('Отмена', f'r:{cid}:x:{token}')])

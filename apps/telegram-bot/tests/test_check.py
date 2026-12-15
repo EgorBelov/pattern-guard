@@ -44,7 +44,7 @@ class TestCheck(unittest.IsolatedAsyncioTestCase):
 
         async with clients(cfg, httpx.MockTransport(telegram), httpx.MockTransport(guard)) as pair:
             await probe(*pair, cfg.settings, [dict(channel_id=tg.channel_id, discussion_chat_id=tg.discussion_chat_id,
-                                                  owner_id=tg.owner_id, state='active', profile_id='tg-test')])
+                                                  owner_id=tg.owner_id, delete_posts=False, delete_comments=True, state='active', profile_id='tg-test')])
         return called
 
     async def test_read_only_probe(self):

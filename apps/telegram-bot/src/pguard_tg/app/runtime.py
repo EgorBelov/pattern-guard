@@ -129,7 +129,7 @@ async def serve(pool, owner, telegram, guard, settings, stop):
         async with asyncio.TaskGroup() as group:
             tasks = [group.create_task(coro) for coro in (
                 monitor(), refresh(), _repeat(lambda: ingest.receive_once(pool, telegram, settings, guard=guard)),
-                _repeat(verify), _repeat(notify), _repeat(lambda: cards.refresh_once(pool, telegram)),
+                _repeat(verify), _repeat(notify), _repeat(lambda: cards.refresh_once(pool, telegram, settings=settings)),
                 _repeat(lambda: decisions.execute_once(pool, telegram, guard, settings)),
                 _repeat(lambda: feedback.finalize_once(pool)), _repeat(lambda: feedback.send_once(pool, guard)),
                 _repeat(resolve, 5), _repeat(lambda: deliver(True)), _repeat(lambda: deliver(False)),

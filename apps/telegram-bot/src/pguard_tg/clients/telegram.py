@@ -86,8 +86,8 @@ class TelegramClient:
     async def answer(self, query_id):
         await self._call('answerCallbackQuery', callback_query_id=query_id)
 
-    async def delete_comment(self, group_id, comment_id):
-        if type(group_id) is not int or group_id >= 0 or type(comment_id) is not int or comment_id <= 0:
+    async def delete_message(self, chat_id, message_id):
+        if type(chat_id) is not int or chat_id >= 0 or type(message_id) is not int or message_id <= 0:
             raise ApiError('invalid_target')
-        if await self._call('deleteMessage', chat_id=group_id, message_id=comment_id) is not True:
+        if await self._call('deleteMessage', chat_id=chat_id, message_id=message_id) is not True:
             raise ApiError('telegram_protocol')

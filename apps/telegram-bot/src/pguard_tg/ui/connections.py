@@ -11,7 +11,8 @@ from .render import button, keyboard, short
 
 REMOVE = {'remove_keyboard': True}
 EXPIRED = 'Запрос устарел. Начните подключение заново.'
-ERRORS = {'missing_delete_permission': 'У бота нет права удаления в группе.',
+ERRORS = {'missing_post_permission': 'Проверьте право удаления в канале у бота и администратора.',
+          'missing_delete_permission': 'У бота нет права удаления в группе.',
           'chats_not_linked': 'Проверьте, что к каналу привязана группа обсуждений.',
           'bot_not_admin': 'Назначьте бота администратором в обоих чатах.',
           'not_admin': 'Нужны ваши права администратора в обоих чатах.',
@@ -27,9 +28,8 @@ def start_selection(user, settings):
 
     async def save(conn, now):
         await db.begin(conn, user, token, now)
-        permission = 'В группе нужно право удаления. ' if settings.behavior.deletion_enabled else ''
         return ('Добавьте бота администратором в канал и группу обсуждений. '
-                f'{permission}Выберите канал в течение 5 минут. До подтверждения новые источники не обрабатываются.', markup)
+                'Выберите канал в течение 5 минут. До подтверждения новые источники не обрабатываются.', markup)
     return save
 
 
@@ -87,7 +87,7 @@ async def selection(conn, dialog, telegram, settings, guard, now):
             if not cur.rowcount:
                 return EXPIRED, None
             text = (f"Канал: {short(channel.get('title') or cid)}\nГруппа: {short(group.get('title') or group['id'])}"
-                    f"\nПрофиль: {profile}\nПолучатель: вы\nРежим: {'ручное удаление' if settings.behavior.deletion_enabled else 'наблюдение без удаления'}."
+                    f"\nПрофиль: {profile}\nПолучатель: вы\nРежим: наблюдение без удаления."
                     '\nПосле подтверждения тексты и контекст пойдут в сервис модерации.')
             return escape(text), keyboard([button('Подтвердить подключение', f'confirm:{token}')],
                                           [button('Отмена', f'cancel:{token}')])
@@ -110,12 +110,15 @@ def panel(pair, settings):
     active = pair['state'] == 'active'
     text = (f"{short(pair['channel_title'] or cid)} · {STATES[pair['state']]}\n"
             f"Группа: {short(pair['group_title'] or pair['discussion_chat_id'])}\n"
-            f"Профиль: {pair['profile_id']} · удаление: {'вручную' if settings.behavior.deletion_enabled else 'выключено'}\n"
+            f"Профиль: {pair['profile_id']} · общий доступ к удалению: {'вручную' if settings.behavior.deletion_enabled else 'выключено'}\n"
             f"Модераторы: {', '.join(map(str, pair['moderators']))}\n\n"
             f"Сменить профиль: /profile {cid} имя\nДобавить администратора: /add {cid} ID\n"
-            f"Убрать модератора: /remove {cid} ID")
+            f"Убрать модератора: /remove {cid} ID\n"
+            f"Удаление постов разрешено: {', '.join(map(str, pair['post_deleters'])) or 'никому'}\n"
+            f"Выдать: /grantposts {cid} ID\nОтозвать: /revokeposts {cid} ID")
     rows = [[button('Приостановить' if active else 'Возобновить', prefix + ('pause' if active else 'resume'))]]
-    for key, label in [('notify', 'Уведомления'), ('moderate_posts', 'Посты'), ('moderate_comments', 'Комментарии')]:
+    for key, label in [('notify', 'Уведомления'), ('moderate_posts', 'Посты'), ('moderate_comments', 'Комментарии'),
+                       ('delete_posts', 'Удаление постов'), ('delete_comments', 'Удаление комментариев')]:
         rows.append([button(f"{label}: {'вкл' if pair[key] else 'выкл'}", prefix + key)])
     rows.append([button('Выбрать профиль', prefix + 'profiles')])
     rows += [[button('Отключить канал', prefix + 'disconnect')], [button('Мои подключения', 'connections')]]
@@ -125,7 +128,7 @@ def panel(pair, settings):
 async def manage(conn, dialog, telegram, settings, guard):
     user = dialog.user
     click = re.fullmatch(r'c:(-[0-9]{1,18}):([0-9]{1,18}):([a-z_]+|p[0-9a-f]{16})', dialog.command)
-    command = re.fullmatch(r'/(profile|add|remove) (-[0-9]{1,18}) (\S{1,128})', dialog.command)
+    command = re.fullmatch(r'/(profile|add|remove|grantposts|revokeposts) (-[0-9]{1,18}) (\S{1,128})', dialog.command)
     if click and dialog.callback:
         cid, op = int(click[1]), click[3]
     elif command:
@@ -138,7 +141,7 @@ async def manage(conn, dialog, telegram, settings, guard):
     pair = pairs[0]
     if pair['channel_id'] != cid or (click and int(click[2]) != pair['revision']):
         return reply('Настройки изменились. Откройте /connections.')
-    if op in ('pause', 'disconnect', 'off', 'show'):
+    if op in ('pause', 'disconnect', 'off', 'show', 'revokeposts', 'delete_posts', 'delete_comments'):
         await require_admin(telegram, cid, user)
     else:
         await inspect_pair(telegram, settings, cid, pair['discussion_chat_id'], user)
@@ -160,12 +163,36 @@ async def manage(conn, dialog, telegram, settings, guard):
         fields = {'profile_id': names[0]}
     elif op in ('pause', 'resume', 'off'):
         fields = {'state': {'pause': 'paused', 'resume': 'active', 'off': 'disconnected'}[op]}
+    elif op in ('delete_posts', 'delete_comments'):
+        if not pair[op]:
+            if not settings.behavior.deletion_enabled or pair['state'] != 'active':
+                return reply('Удаление отключено в конфигурации или подключение неактивно.')
+            try:
+                await inspect_pair(telegram, settings, cid, pair['discussion_chat_id'], user,
+                                   posts=op == 'delete_posts', comments=op == 'delete_comments')
+            except ApiError as exc:
+                return reply(ERRORS.get(exc.code, DENIED))
+        fields = {op: not pair[op]}
+        if op == 'delete_posts' and pair[op]:
+            fields['post_deleters'] = []
     elif op in ('notify', 'moderate_posts', 'moderate_comments'):
         fields = {op: not pair[op]}
     elif command and op == 'profile':
         if command[3] not in (await guard.status()).profiles:
             return reply(ERRORS['profile_not_found'])
         fields = {'profile_id': command[3]}
+    elif command and op in ('grantposts', 'revokeposts') and re.fullmatch('[1-9][0-9]{0,17}', command[3]):
+        target = int(command[3])
+        allowed = set(pair['post_deleters'])
+        if op == 'grantposts':
+            if (target not in pair['moderators'] or not settings.behavior.deletion_enabled
+                    or not pair['delete_posts'] or pair['state'] != 'active'):
+                return reply('Сначала включите удаление постов и добавьте пользователя в модераторы.')
+            await inspect_pair(telegram, settings, cid, pair['discussion_chat_id'], target, posts=True)
+            allowed.add(target)
+        else:
+            allowed.discard(target)
+        fields = {'post_deleters': sorted(allowed)}
     elif command and op in ('add', 'remove') and re.fullmatch('[1-9][0-9]{0,17}', command[3]):
         target = int(command[3])
         if target == user or target in pair['reviewers'] or target == settings.telegram.bot_id:
@@ -178,7 +205,7 @@ async def manage(conn, dialog, telegram, settings, guard):
             members.add(target)
         else:
             members.discard(target)
-        fields = {'moderators': sorted(members)}
+        fields = {'moderators': sorted(members), 'post_deleters': sorted(members.intersection(pair['post_deleters']))}
     else:
         return reply(DENIED)
 
@@ -186,6 +213,8 @@ async def manage(conn, dialog, telegram, settings, guard):
         if not await db.change(conn, pair, **fields):
             return 'Настройки изменились. Откройте /connections.', None
         await cases.backfill(conn, now, channels=[cid])
+        if op in ('delete_posts', 'delete_comments', 'grantposts', 'revokeposts'):
+            return 'Сохранено. Для открытых кейсов запросите новую карточку: /case N. Настройки: /connections', None
         return 'Сохранено. Управление: /connections', None
     return save
 

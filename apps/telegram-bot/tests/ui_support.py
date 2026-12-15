@@ -140,4 +140,4 @@ class UIFlow(DatabaseCase):
         return await cards.notify_once(self.pool, self.telegram, self.clock)
 
     async def refresh(self):
-        return await cards.refresh_once(self.pool, self.telegram, self.clock)
+        return await cards.refresh_once(self.pool, self.telegram, self.clock, settings=self.settings)
