@@ -77,7 +77,7 @@ def _result(job, results, now, settings):
         return dict(status='superseded')
     if item.status in ('queued', 'running'):
         stalled = now - job['submitted_at'] >= timedelta(minutes=settings.behavior.stall_minutes)
-        delay = 30 if stalled else (2, 3, 5)[min(job['attempts'] - 1, 2)]
+        delay = 30 if stalled else (1 if job['attempts'] < 10 else 2)
         return dict(status='stalled' if stalled else 'submitted', next_at=now + timedelta(seconds=delay))
     return dict(status=item.status, result=item.model_dump(mode='json'), error=item.error)
 
@@ -98,5 +98,5 @@ async def poll_once(pool, guard, settings, limit=50, clock=utcnow):
     else:
         for job in claimed:
             now = clock()
-            await _finish(pool, job, now, **_result(job, results, now, settings))
+            await _finish(pool, job, now, behavior=settings.behavior, **_result(job, results, now, settings))
     return len(claimed)

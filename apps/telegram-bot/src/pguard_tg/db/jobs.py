@@ -3,7 +3,7 @@ from uuid import uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import cases
+from . import audit, cases
 
 
 async def claim(conn, now, *, submit=False, limit=50, profiles=None):
@@ -25,7 +25,7 @@ async def claim(conn, now, *, submit=False, limit=50, profiles=None):
         return await cur.fetchall()
 
 
-async def finish(conn, job, now, *, status, next_at=None, job_id=None, result=None, error=None):
+async def finish(conn, job, now, *, status, next_at=None, job_id=None, result=None, error=None, behavior=None):
     # One short transaction per response. The caller must not hold locks over HTTP.
     cur = await conn.execute('''
         SELECT version FROM message_heads WHERE chat_id=%s AND message_id=%s FOR UPDATE
@@ -48,6 +48,8 @@ async def finish(conn, job, now, *, status, next_at=None, job_id=None, result=No
           job['id'], job['status'], job['lease_token']))
     if not cur.rowcount:
         return False
+    if status == 'completed' and job['expires_at'] > now:
+        await audit.sample(conn, job['id'], result['verdict']['recommendation'], behavior)
     if status == 'needs_review' or (status == 'completed' and result['verdict']['recommendation'] == 'review'):
         await cases.open_case(conn, job['id'], now)
     return True

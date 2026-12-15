@@ -11,6 +11,15 @@ from .delivery import utcnow
 logger = logging.getLogger(__name__)
 
 
+async def enqueue_control(conn, sample, answer, now):
+    # In the same transaction as the first answer, independent of the moderator's case.
+    key = uuid4()
+    payload = dict(feedback_id=str(key), job_id=str(sample['job_id']), version=sample['version'],
+                   source='control', decision=answer, action_status='not_required')
+    await conn.execute('''INSERT INTO feedback_outbox(feedback_id,audit_submission_id,payload,status,next_at)
+                          VALUES (%s,%s,%s,'pending',%s)''', (key, sample['submission_id'], Jsonb(payload), now))
+
+
 async def finalize_once(pool, clock=utcnow):
     now = clock()
     async with pool.connection() as conn, conn.transaction():

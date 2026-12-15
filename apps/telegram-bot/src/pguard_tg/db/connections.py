@@ -69,9 +69,9 @@ async def activate(conn, user, channel, group, profile):
     await conn.execute('''
         INSERT INTO connections(channel_id,discussion_chat_id,owner_id,moderators,profile_id,state,channel_title,group_title)
         VALUES (%s,%s,%s,%s,%s,'active',%s,%s)
-        ON CONFLICT (channel_id) DO UPDATE SET state='active',revision=connections.revision+1,
+        ON CONFLICT (channel_id) DO UPDATE SET state='active',pause_reason=NULL,revision=connections.revision+1,
             profile_id=excluded.profile_id,moderators=excluded.moderators,reviewers='{}',notify=true,
-            delete_posts=false,delete_comments=false,post_deleters='{}',
+            delete_posts=false,delete_comments=false,
             moderate_posts=true, moderate_comments=true, channel_title=excluded.channel_title,group_title=excluded.group_title
     ''', (*ids, user, [user], profile, channel.get('title', ''), group.get('title', '')))
     return True

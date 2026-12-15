@@ -1,3 +1,5 @@
+import asyncio
+
 from ..clients.common import ApiError
 
 
@@ -26,25 +28,24 @@ async def inspect_pair(telegram, settings, channel_id, group_id=None, actor=None
             or not -(2**63) < linked < 0 or linked == channel_id or (group_id and linked != group_id)):
         raise ApiError('chats_not_linked')
     bot = settings.telegram.bot_id
-    channel_bot = await require_admin(telegram, channel_id, bot, 'bot_not_admin')
-    if posts and channel_bot.get('can_delete_messages') is not True:
-        raise ApiError('missing_post_permission')
-    group = await telegram.get_chat(linked)
+    checks = [require_admin(telegram, channel_id, bot, 'bot_not_admin'), telegram.get_chat(linked),
+              require_admin(telegram, linked, bot, 'bot_not_admin')]
+    if actor is not None:
+        checks.extend(require_admin(telegram, chat, actor) for chat in (channel_id, linked))
+    channel_bot, group, member, *admins = await asyncio.gather(*checks)
     if group.get('id') != linked or group.get('type') != 'supergroup' or group.get('linked_chat_id') != channel_id:
         raise ApiError('chats_not_linked')
-    member = await require_admin(telegram, linked, bot, 'bot_not_admin')
+    if posts and channel_bot.get('can_delete_messages') is not True:
+        raise ApiError('missing_post_permission')
     if comments and member.get('can_delete_messages') is not True:
         raise ApiError('missing_delete_permission')
-    if actor is not None:
-        for chat in (channel_id, linked):
-            admin = await require_admin(telegram, chat, actor)
-            if posts and chat == channel_id and admin['status'] != 'creator' and admin.get('can_delete_messages') is not True:
-                raise ApiError('missing_post_permission')
+    if posts and admins and admins[0]['status'] != 'creator' and admins[0].get('can_delete_messages') is not True:
+        raise ApiError('missing_post_permission')
     return channel, group
 
 
 async def check_delete(telegram, settings, target, user):
-    await inspect_pair(telegram, settings, target['channel_id'], target['discussion_chat_id'], user,
+    return await inspect_pair(telegram, settings, target['channel_id'], target['discussion_chat_id'], user,
                        posts=target['kind'] == 'post', comments=target['kind'] == 'comment')
 
 

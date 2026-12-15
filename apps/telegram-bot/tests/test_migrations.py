@@ -71,12 +71,13 @@ class TestMigrations(DatabaseCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         folder = shutil.copytree(MIGRATIONS, root / "migrations")
         await migrate(self.url, folder)
-        second = folder / "005_extra.sql"
+        count = len(read_migrations(folder))
+        second = folder / f"{count + 1:03}_extra.sql"
         second.write_text("CREATE TABLE extra(id int); SELECT 1 / 0;")
         with self.assertRaises(errors.DivisionByZero):
             await migrate(self.url, folder)
         self.assertEqual(await self.rows("SELECT to_regclass('extra'), version FROM schema_migrations ORDER BY version"),
-                         [(None, 1), (None, 2), (None, 3), (None, 4)])
+                         [(None, i) for i in range(1, count + 1)])
         second.write_text("CREATE TABLE extra(label text); INSERT INTO extra VALUES ('a;b');")
         await migrate(self.url, folder)
         self.assertEqual(await self.rows("SELECT label FROM extra"), [("a;b",)])
@@ -84,7 +85,24 @@ class TestMigrations(DatabaseCase):
         with self.assertRaisesRegex(MigrationError, "migration_history_mismatch"):
             await migrate(self.url, folder)
         with self.assertRaisesRegex(MigrationError, "migration_history_mismatch"):
-            await migrate(self.url)  # Older checkout without 005.
+            await migrate(self.url)
+
+    async def test_post_switch_upgrade(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for path in sorted(MIGRATIONS.glob('*.sql'))[:4]:
+            shutil.copy(path, root)
+        await migrate(self.url, root)
+        await self.conn.execute("""
+            INSERT INTO connections(channel_id, discussion_chat_id, owner_id, moderators, profile_id,
+                                    state, delete_posts, post_deleters) VALUES
+                (-1,-11,1,'{1}','default','active',true,'{}'),
+                (-2,-12,1,'{1,2}','default','active',true,'{1}'),
+                (-3,-13,1,'{1,2}','default','active',true,'{1,2}'),
+                (-4,-14,1,'{1}','default','active',false,'{}')
+        """)
+        await migrate(self.url)
+        self.assertEqual(await self.rows('SELECT delete_posts, revision FROM connections ORDER BY channel_id DESC'),
+                         [(True, 1), (False, 2), (True, 1), (False, 1)])
 
     async def test_unrelated_schema_is_untouched(self):
         await self.conn.execute("CREATE TABLE unrelated(id int)")

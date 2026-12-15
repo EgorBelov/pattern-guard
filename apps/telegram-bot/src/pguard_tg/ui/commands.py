@@ -1,10 +1,11 @@
+import asyncio
 import re
 from html import escape
 
 from ..app.diagnostics import require_admin
 from ..clients.common import ApiError
 from ..db import cases, connections as db
-from . import connections, decisions
+from . import audit, connections, decisions, stream
 from .dialog import DENIED, parse, reply
 from .render import button, keyboard, short
 
@@ -65,13 +66,20 @@ async def status(conn, pairs, guard, now, settings):
     except ApiError:
         api = 'API недоступен'
     profiles = ', '.join(sorted({p['profile_id'] for p in pairs})) or '—'
-    return reply(escape(f'{api}\nПоследний опрос Telegram: {poll or "—"}\nЛокально не завершено: {jobs}'
+    paused = sum(p['state'] == 'paused' for p in pairs)
+    state = f'Работает: {len(pairs) - paused} · на паузе: {paused}'
+    if paused:
+        state += '\nВозобновить: /connections → Настроить → Возобновить'
+    return reply(escape(f'{state}\n{api}\nПоследний опрос Telegram: {poll or "—"}\nЛокально не завершено: {jobs}'
                         f'\nСтарейшая отправка: {max(0, delay)} с\nДоставка неизвестна: {unknown}'
                         f'\nОтключено получателей: {blocked}\nПрофили: {short(profiles, 500)}\nУдаление: {"вручную" if settings.behavior.deletion_enabled else "выключено"}'))
 
 
 async def _prepare(conn, dialog, telegram, settings, guard, now):
     user, command = dialog.user, dialog.command
+    handler = await audit.prepare(conn, dialog, telegram, settings, guard, now)
+    if handler is not None:
+        return handler
     setup = settings.telegram.can_connect(user)
     if command.startswith(('r:', '/case ')):
         return await decisions.prepare(conn, dialog, telegram, now, settings)
@@ -81,11 +89,13 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
         return reply(DENIED)
     if command.startswith(('confirm:', 'cancel:')) or command in ('connect', 'shared', '/cancel'):
         return await connections.selection(conn, dialog, telegram, settings, guard, now)
-    if command.startswith(('c:', '/profile ', '/add ', '/remove ', '/grantposts ', '/revokeposts ')):
+    if command.startswith(('c:', '/profile ', '/add ', '/remove ')):
         return await connections.manage(conn, dialog, telegram, settings, guard)
     pairs = await accessible(conn, telegram, user)
     if not setup and not pairs:
         return reply(DENIED)
+    if command.split(' ', 1)[0] in ('/stream', '/stopstream', '/last', '/stats'):
+        return await stream.prepare(conn, dialog, telegram, settings, guard, now, pairs)
     channels = [p['channel_id'] for p in pairs]
     connect = [button('Подключить канал', 'connect')] if setup else []
     if command == '/start':
@@ -98,9 +108,10 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
             count, = await (await conn.execute('''SELECT count(*) FROM case_details WHERE channel_id=ANY(%s)
                 AND state='active' AND current_version AND expires_at>%s''', (channels, now))).fetchone()
             return (f'<b>Pattern Guard</b>\nПодключений: {len(pairs)} · на проверке: {count}\n'
-                    '/connections · /pending · /case 123 · /status · /help',
+                    'Команды доступны в меню рядом с полем ввода.',
                     keyboard(connect, [button('Мои подключения', 'connections')], [button('На проверке', '/pending')],
-                             [button('Статус', '/status'), button('Помощь', '/help')]))
+                             [button('Последние', '/last'), button('Лента', '/stream')],
+                             [button('Статистика', '/stats'), button('Статус', '/status')]))
         return register
     if command in ('connections', '/connections'):
         rows = []
@@ -113,26 +124,43 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
             rows.append(row)
         return reply('Мои подключения · нажмите на канал для просмотра очереди.', keyboard(*rows, connect))
     if command == '/status':
+        if not pairs:
+            return reply('Нет доступных подключений. Откройте /connections.')
         return await status(conn, pairs, guard, now, settings)
+    if command == '/case':
+        return reply('Введите номер кейса, например /case 123. Открытые кейсы: /pending.')
     if match := re.fullmatch(r'/pending(?: ([0-9]{1,18})(?: (-[0-9]{1,18}))?)?', command):
         return await pending(conn, channels, int(match[1] or 0), now, int(match[2]) if match[2] else None)
     return reply('/start — меню и регистрация уведомлений\n/connections — подключения и настройки\n'
                  '/pending — очередь проверки\n/case 123 — восстановить карточку\n/status — состояние сервиса\n'
+                 '/last 20 — последние сообщения (1–50)\n/stream — лента на 15 минут\n'
+                 '/stopstream — остановить ленту\n/stats — статистика за час и сутки\n\n'
                  '«Оставить» и «Закрыть» завершают проверку. Причину можно указать в течение 10 минут.')
 
 
 async def prepare(conn, update, telegram, settings, guard, now):
     """Keep remote checks outside the receipt transaction; the returned handler runs inside it."""
-    query = update.get('callback_query')
-    if isinstance(query, dict) and isinstance(query.get('id'), str):
+    async def ack():
+        query = update.get('callback_query')
+        if isinstance(query, dict) and isinstance(query.get('id'), str):
+            try:
+                async with asyncio.timeout(1):
+                    await telegram.answer(query['id'])
+            except (ApiError, TimeoutError):
+                pass
+
+    async def route():
+        dialog = parse(update)
+        if not dialog:
+            return None, None
         try:
-            await telegram.answer(query['id'])
-        except ApiError:
-            pass
-    dialog = parse(update)
-    if not dialog:
-        return None, None
-    try:
-        return dialog.user, await _prepare(conn, dialog, telegram, settings, guard, now)
-    except ApiError:
-        return dialog.user, reply(DENIED)
+            return dialog.user, await _prepare(conn, dialog, telegram, settings, guard, now)
+        except ApiError as exc:
+            if exc.retryable:
+                return dialog.user, reply('Не удалось проверить доступ. Попробуйте ещё раз.')
+            return dialog.user, reply(DENIED)
+
+    if 'callback_query' not in update:
+        return await route()
+    _, result = await asyncio.gather(ack(), route())
+    return result

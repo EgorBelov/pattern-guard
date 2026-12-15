@@ -72,6 +72,11 @@ class GuardClient:
     async def queue_stats(self):
         return await self._request('v1/queue/stats')
 
+    async def analytics(self, report: str, hours: int) -> dict:
+        if report not in ('summary', 'signals', 'usage') or type(hours) is not int or hours not in (1, 24):
+            raise ValueError('invalid_analytics_scope')
+        return await self._request(f'v1/analytics/{report}?source=live&hours={hours}')
+
     async def submit(self, payload: dict) -> UUID:
         data = await self._request('v1/messages', payload, 202)
         try:

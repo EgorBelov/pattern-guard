@@ -233,9 +233,7 @@ class TestDelete(DeleteFlow):
 class TestPostDelete(DeleteFlow):
     async def enable(self):
         await self.click(f'c:{CHANNEL}:1:delete_posts')
-        await self.say(f'/grantposts {CHANNEL} {OWNER}')
-        self.assertEqual(await self.rows('SELECT delete_posts,delete_comments,post_deleters FROM connections'),
-                         [(True, False, [OWNER])])
+        self.assertEqual(await self.rows('SELECT delete_posts,delete_comments FROM connections'), [(True, False)])
 
     async def prompt(self):
         await self.enable()
@@ -288,10 +286,10 @@ class TestPostDelete(DeleteFlow):
         self.assertFalse(await self.execute())
         self.assertFalse(self.deletes)
 
-    async def test_revocation_after_confirm(self):
+    async def test_switch_off_after_confirm(self):
         await self.prompt()
         await self.click(self.yes, mid=self.mid)
-        await self.say(f'/revokeposts {CHANNEL} {OWNER}')
+        await self.click(f'c:{CHANNEL}:2:delete_posts')
         await self.execute()
         self.assertEqual(await self.scalar('SELECT status FROM moderation_actions'), 'cancelled')
         self.assertFalse(self.deletes)
@@ -320,18 +318,18 @@ class TestPostDelete(DeleteFlow):
         self.assertFalse(await self.refresh())
         self.assertFalse(self.deletes)
 
-    async def test_only_owner_can_grant_and_revoke(self):
+    async def test_owner_switch_applies_to_moderators(self):
         await self.say(f'/add {CHANNEL} {OTHER}')
         await self.say('/start', OTHER)
         await self.click(f'c:{CHANNEL}:2:delete_posts', OTHER)
         self.assertFalse(await self.scalar('SELECT delete_posts FROM connections'))
         await self.click(f'c:{CHANNEL}:2:delete_posts')
-        await self.say(f'/grantposts {CHANNEL} {OTHER}', OTHER)
-        self.assertEqual(await self.scalar('SELECT post_deleters FROM connections'), [])
-        await self.say(f'/grantposts {CHANNEL} {OTHER}')
-        self.assertEqual(await self.scalar('SELECT post_deleters FROM connections'), [OTHER])
+        await self.card(post=True)
+        async with self.pool.connection() as conn:
+            self.assertIsNotNone(await actions.target(conn, self.cid, self.now, self.settings, user=OTHER))
         await self.say(f'/remove {CHANNEL} {OTHER}')
-        self.assertEqual(await self.scalar('SELECT post_deleters FROM connections'), [])
+        async with self.pool.connection() as conn:
+            self.assertIsNone(await actions.target(conn, self.cid, self.now, self.settings, user=OTHER))
 
     async def test_flag_and_old_card(self):
         await self.prompt()
@@ -344,12 +342,12 @@ class TestPostDelete(DeleteFlow):
         self.assertFalse(await self.execute())
         self.assertFalse(self.deletes)
 
-    async def test_switch_off_drops_grants_and_confirmation(self):
+    async def test_switch_cycle_invalidates_confirmation(self):
         await self.prompt()
+        await self.click(f'c:{CHANNEL}:2:delete_posts')
+        self.assertFalse(await self.scalar('SELECT delete_posts FROM connections'))
         await self.click(f'c:{CHANNEL}:3:delete_posts')
-        await self.click(f'c:{CHANNEL}:4:delete_posts')
-        self.assertEqual(await self.scalar('SELECT post_deleters FROM connections'), [])
-        await self.say(f'/grantposts {CHANNEL} {OWNER}')
+        self.assertTrue(await self.scalar('SELECT delete_posts FROM connections'))
         await self.click(self.yes, mid=self.mid)
         self.assertFalse(await self.execute())
         self.assertFalse(self.deletes)

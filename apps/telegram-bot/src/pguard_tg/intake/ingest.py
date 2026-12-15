@@ -2,7 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 from ..clients.common import ApiError
 from ..db import cases, connections, inbox
-from ..ui import commands
+from ..ui import audit, commands
+from ..ui.dialog import parse
 from ..ui.connections import recheck
 from .normalize import build_event, parse_update
 
@@ -120,6 +121,24 @@ async def apply_update(conn, settings, update, now, *, advance=False, handler=No
     return response if handler else outcome
 
 
+async def respond(conn, telegram, user, update, response):
+    if not isinstance(response, tuple):
+        await response.send(telegram, user)
+        return
+    dialog = parse(update)
+    if dialog and dialog.callback and (dialog.command == 'connections' or dialog.command.startswith('c:')):
+        text, markup = response
+        if markup:
+            try:
+                await telegram.edit(user, dialog.message_id, text, markup, parse_mode='HTML')
+                return
+            except ApiError as exc:
+                if exc.status != 400:
+                    raise
+    mid = await telegram.send(user, *response)
+    await audit.bind(conn, user, response, mid)
+
+
 async def receive_once(pool, telegram, settings, clock=utcnow, *, guard=None):
     async with pool.connection() as conn:
         offset = await inbox.read_offset(conn, clock())
@@ -142,7 +161,7 @@ async def receive_once(pool, telegram, settings, clock=utcnow, *, guard=None):
             response = await apply_update(conn, settings, update, clock(), advance=True, handler=handler)
             if handler and response:
                 try:
-                    await telegram.send(user, *response)
+                    await respond(conn, telegram, user, update, response)
                 except ApiError as exc:
                     if exc.status == 403:
                         await conn.execute('UPDATE recipients SET active=false WHERE user_id=%s', (user,))

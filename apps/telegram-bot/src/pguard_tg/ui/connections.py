@@ -1,3 +1,4 @@
+import logging
 from hashlib import blake2s
 import re
 import secrets
@@ -9,6 +10,7 @@ from ..db import cases, connections as db
 from .dialog import DENIED, reply
 from .render import button, keyboard, short
 
+logger = logging.getLogger(__name__)
 REMOVE = {'remove_keyboard': True}
 EXPIRED = 'Запрос устарел. Начните подключение заново.'
 ERRORS = {'missing_post_permission': 'Проверьте право удаления в канале у бота и администратора.',
@@ -104,31 +106,36 @@ def profile_code(name):
     return blake2s(name.encode(), digest_size=8).hexdigest()
 
 
-def panel(pair, settings):
+def panel(pair, settings, notice=None):
     cid = pair['channel_id']
     prefix = f"c:{cid}:{pair['revision']}:"
     active = pair['state'] == 'active'
-    text = (f"{short(pair['channel_title'] or cid)} · {STATES[pair['state']]}\n"
-            f"Группа: {short(pair['group_title'] or pair['discussion_chat_id'])}\n"
-            f"Профиль: {pair['profile_id']} · общий доступ к удалению: {'вручную' if settings.behavior.deletion_enabled else 'выключено'}\n"
-            f"Модераторы: {', '.join(map(str, pair['moderators']))}\n\n"
-            f"Сменить профиль: /profile {cid} имя\nДобавить администратора: /add {cid} ID\n"
-            f"Убрать модератора: /remove {cid} ID\n"
-            f"Удаление постов разрешено: {', '.join(map(str, pair['post_deleters'])) or 'никому'}\n"
-            f"Выдать: /grantposts {cid} ID\nОтозвать: /revokeposts {cid} ID")
-    rows = [[button('Приостановить' if active else 'Возобновить', prefix + ('pause' if active else 'resume'))]]
-    for key, label in [('notify', 'Уведомления'), ('moderate_posts', 'Посты'), ('moderate_comments', 'Комментарии'),
-                       ('delete_posts', 'Удаление постов'), ('delete_comments', 'Удаление комментариев')]:
-        rows.append([button(f"{label}: {'вкл' if pair[key] else 'выкл'}", prefix + key)])
-    rows.append([button('Выбрать профиль', prefix + 'profiles')])
-    rows += [[button('Отключить канал', prefix + 'disconnect')], [button('Мои подключения', 'connections')]]
-    return reply(escape(text), keyboard(*rows))
+    state = '🟢 Работает' if active else '⏸ На паузе'
+    lines = [f"<b>{escape(short(pair['channel_title'] or cid))}</b> · {state}",
+             f"Обсуждение: {escape(short(pair['group_title'] or pair['discussion_chat_id']))}",
+             f"Профиль: <b>{escape(pair['profile_id'])}</b>"]
+    if not active:
+        lines.append(ERRORS.get(pair.get('pause_reason'), 'Приём остановлен. Для запуска нажмите «Возобновить».'))
+    if not settings.behavior.deletion_enabled:
+        lines.append('Удаление выключено в конфигурации бота.')
+    if notice:
+        lines.append('\n' + escape(notice))
+    rows = []
+    for key, label in [('notify', 'Уведомления'), ('moderate_posts', 'Проверять посты'),
+                       ('moderate_comments', 'Проверять комментарии'), ('delete_posts', 'Удаление постов'),
+                       ('delete_comments', 'Удаление комментариев')]:
+        rows.append([button(f"{label}: {'✅ вкл' if pair[key] else '◻ выкл'}", prefix + key)])
+    rows += [[button('Выбрать профиль', prefix + 'profiles'), button('Команда', prefix + 'team')],
+             [button('Приостановить' if active else 'Возобновить', prefix + ('pause' if active else 'resume')),
+              button('Отключить канал', prefix + 'disconnect')],
+             [button('‹ Мои подключения', 'connections'), button('Обновить', prefix + 'show')]]
+    return '\n'.join(lines), keyboard(*rows)
 
 
 async def manage(conn, dialog, telegram, settings, guard):
     user = dialog.user
     click = re.fullmatch(r'c:(-[0-9]{1,18}):([0-9]{1,18}):([a-z_]+|p[0-9a-f]{16})', dialog.command)
-    command = re.fullmatch(r'/(profile|add|remove|grantposts|revokeposts) (-[0-9]{1,18}) (\S{1,128})', dialog.command)
+    command = re.fullmatch(r'/(profile|add|remove) (-[0-9]{1,18}) (\S{1,128})', dialog.command)
     if click and dialog.callback:
         cid, op = int(click[1]), click[3]
     elif command:
@@ -139,83 +146,87 @@ async def manage(conn, dialog, telegram, settings, guard):
     if not pairs or pairs[0]['owner_id'] != user or pairs[0]['state'] == 'disconnected':
         return reply(DENIED)
     pair = pairs[0]
-    if pair['channel_id'] != cid or (click and int(click[2]) != pair['revision']):
-        return reply('Настройки изменились. Откройте /connections.')
-    if op in ('pause', 'disconnect', 'off', 'show', 'revokeposts', 'delete_posts', 'delete_comments'):
+    if pair['channel_id'] != cid:
+        return reply(DENIED)
+    if click and int(click[2]) != pair['revision']:
+        await require_admin(telegram, cid, user)
+        return reply(*panel(pair, settings, 'Настройки изменились. Показаны текущие значения.'))
+    if op in ('pause', 'disconnect', 'off', 'show', 'team', 'delete_posts', 'delete_comments'):
         await require_admin(telegram, cid, user)
     else:
         await inspect_pair(telegram, settings, cid, pair['discussion_chat_id'], user)
+    back = button('‹ Настройки', f"c:{cid}:{pair['revision']}:show")
     if op == 'show':
-        return panel(pair, settings)
+        return reply(*panel(pair, settings))
+    if op == 'team':
+        return reply(f"Модераторы: {', '.join(map(str, pair['moderators']))}\n"
+                     f"Проверяющие: {short(', '.join(map(str, pair['reviewers'])) or 'нет', 1100)}\n\n"
+                     'Модераторы с правами Telegram могут удалять сообщения при включённых переключателях.\n'
+                     f'Добавить: /add {cid} ID\nУбрать: /remove {cid} ID\n\n'
+                     f'Независимая проверка: /reviewer {cid} ID\nСнять: /unreviewer {cid} ID', keyboard([back]))
     if op == 'disconnect':
         return reply('Отключить канал и остановить обработку? История останется в БД.',
                      keyboard([button('Да, отключить', f"c:{cid}:{pair['revision']}:off"),
-                               button('Назад', 'connections')]))
+                               back]))
     if op == 'profiles':
         names = (await guard.status()).profiles
         rows = [[button(short(name, 48), f"c:{cid}:{pair['revision']}:p{profile_code(name)}")] for name in names[:30]]
         return reply('Профиль для новых сообщений. Другие профили доступны через /profile.',
-                     keyboard(*rows, [button('Назад', 'connections')]))
+                     keyboard(*rows, [back]))
     if click and re.fullmatch('p[0-9a-f]{16}', op):
         names = [name for name in (await guard.status()).profiles if profile_code(name) == op[1:]]
         if len(names) != 1:
             return reply(ERRORS['profile_not_found'])
         fields = {'profile_id': names[0]}
     elif op in ('pause', 'resume', 'off'):
-        fields = {'state': {'pause': 'paused', 'resume': 'active', 'off': 'disconnected'}[op]}
+        fields = {'state': {'pause': 'paused', 'resume': 'active', 'off': 'disconnected'}[op],
+                  'pause_reason': 'manual' if op == 'pause' else None}
     elif op in ('delete_posts', 'delete_comments'):
         if not pair[op]:
             if not settings.behavior.deletion_enabled or pair['state'] != 'active':
-                return reply('Удаление отключено в конфигурации или подключение неактивно.')
+                return reply(*panel(pair, settings, 'Удаление отключено в конфигурации или подключение неактивно.'))
             try:
                 await inspect_pair(telegram, settings, cid, pair['discussion_chat_id'], user,
                                    posts=op == 'delete_posts', comments=op == 'delete_comments')
             except ApiError as exc:
-                return reply(ERRORS.get(exc.code, DENIED))
+                return reply(*panel(pair, settings, ERRORS.get(exc.code, 'Права не подтверждены. Повторите попытку.')))
         fields = {op: not pair[op]}
-        if op == 'delete_posts' and pair[op]:
-            fields['post_deleters'] = []
     elif op in ('notify', 'moderate_posts', 'moderate_comments'):
         fields = {op: not pair[op]}
     elif command and op == 'profile':
         if command[3] not in (await guard.status()).profiles:
             return reply(ERRORS['profile_not_found'])
         fields = {'profile_id': command[3]}
-    elif command and op in ('grantposts', 'revokeposts') and re.fullmatch('[1-9][0-9]{0,17}', command[3]):
-        target = int(command[3])
-        allowed = set(pair['post_deleters'])
-        if op == 'grantposts':
-            if (target not in pair['moderators'] or not settings.behavior.deletion_enabled
-                    or not pair['delete_posts'] or pair['state'] != 'active'):
-                return reply('Сначала включите удаление постов и добавьте пользователя в модераторы.')
-            await inspect_pair(telegram, settings, cid, pair['discussion_chat_id'], target, posts=True)
-            allowed.add(target)
-        else:
-            allowed.discard(target)
-        fields = {'post_deleters': sorted(allowed)}
     elif command and op in ('add', 'remove') and re.fullmatch('[1-9][0-9]{0,17}', command[3]):
         target = int(command[3])
         if target == user or target in pair['reviewers'] or target == settings.telegram.bot_id:
             return reply(DENIED)
         members = set(pair['moderators'])
         if op == 'add':
+            if await (await conn.execute('SELECT 1 FROM connections WHERE %s=ANY(reviewers)', (target,))).fetchone():
+                return reply(DENIED)
             await require_admin(telegram, cid, target)
             if len(members) >= 50:
                 return reply('Достигнут лимит модераторов.')
             members.add(target)
         else:
             members.discard(target)
-        fields = {'moderators': sorted(members), 'post_deleters': sorted(members.intersection(pair['post_deleters']))}
+        fields = {'moderators': sorted(members)}
     else:
         return reply(DENIED)
 
     async def save(conn, now):
         if not await db.change(conn, pair, **fields):
-            return 'Настройки изменились. Откройте /connections.', None
+            fresh = await db.pairs(conn, user=user, chat=cid)
+            if fresh and fresh[0]['owner_id'] == user and fresh[0]['state'] != 'disconnected':
+                return panel(fresh[0], settings, 'Настройки уже изменились. Показаны текущие значения.')
+            return DENIED, None
         await cases.backfill(conn, now, channels=[cid])
-        if op in ('delete_posts', 'delete_comments', 'grantposts', 'revokeposts'):
-            return 'Сохранено. Для открытых кейсов запросите новую карточку: /case N. Настройки: /connections', None
-        return 'Сохранено. Управление: /connections', None
+        if op == 'off':
+            return 'Канал отключён.', keyboard([button('Мои подключения', 'connections')])
+        fresh, = await db.pairs(conn, user=user, chat=cid)
+        notice = 'Сохранено. Для открытого кейса обновите карточку: /case N.' if op.startswith('delete_') else 'Сохранено.'
+        return panel(fresh, settings, notice)
     return save
 
 
@@ -226,8 +237,11 @@ async def recheck(pool, telegram, settings, chat=None):
         try:
             channel, group = await inspect_pair(telegram, settings, pair['channel_id'], pair['discussion_chat_id'],
                                                 pair['owner_id'])
-        except ApiError:
-            changes = {'state': 'paused'}
+        except ApiError as exc:
+            if exc.retryable:
+                logger.warning('pair_check_deferred code=%s', exc.code)
+                continue
+            changes = {'state': 'paused', 'pause_reason': exc.code}
         else:
             changes = {key: obj['title'] for key, obj in [('channel_title', channel), ('group_title', group)]
                        if obj.get('title') and obj['title'] != pair[key]}

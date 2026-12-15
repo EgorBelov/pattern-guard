@@ -74,7 +74,7 @@ class UIFlow(DatabaseCase):
         elif method == 'editMessageText':
             self.edits.append(data)
             result = {'message_id': data['message_id']}
-        elif method == 'answerCallbackQuery':
+        elif method in ('answerCallbackQuery', 'setMyCommands', 'setChatMenuButton'):
             result = True
         elif method == 'getMe':
             result = {'id': self.settings.telegram.bot_id, 'is_bot': True}

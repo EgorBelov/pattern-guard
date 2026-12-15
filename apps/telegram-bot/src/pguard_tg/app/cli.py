@@ -1,4 +1,5 @@
 import asyncio
+import json
 import sys
 from uuid import UUID
 
@@ -12,9 +13,23 @@ from .retry import retry_job
 from .runtime import check, run
 
 
+async def export_audit(database_url):
+    async with await psycopg.AsyncConnection.connect(database_url.get_secret_value(), connect_timeout=5) as conn:
+        async with conn.cursor(name='audit_export') as cur:
+            await cur.execute('''
+                SELECT row_number() OVER (ORDER BY submission_id),probability::float8,sample_class,answer
+                FROM audit_samples WHERE selected ORDER BY submission_id
+            ''')
+            async for number, probability, group, answer in cur:
+                print(json.dumps(dict(example_id=number, probability=probability, sample_class=group, answer=answer)))
+
+
 def main() -> int:
     try:
         match sys.argv[1:]:
+            case ["export-audit"]:
+                asyncio.run(export_audit(load_database_url()))
+                return 0
             case ["check-config"]:
                 load_config()
             case ["migrate"]:

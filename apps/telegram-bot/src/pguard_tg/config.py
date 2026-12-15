@@ -75,7 +75,7 @@ class Telegram(Section):
         operators = {self.owner_id, *self.administrators, *self.moderators}
         if max(self.bot_id, *operators, *self.reviewers) >= 2**63 or min(self.channel_id or 0, self.discussion_chat_id or 0) <= -2**63:
             raise ValueError("invalid_id")
-        if not operators.isdisjoint(self.reviewers):
+        if self.bot_id in self.reviewers or not operators.isdisjoint(self.reviewers):
             raise ValueError("role_overlap")
         return self
 
@@ -83,14 +83,17 @@ class Telegram(Section):
 Fraction = Annotated[float, Field(ge=0, le=1)]
 
 
-class Behavior(Section):
+class AuditFractions(Section):
+    audit_allow_fraction: Fraction = 0.05
+    audit_review_fraction: Fraction = 0.20
+
+
+class Behavior(AuditFractions):
     moderate_channel_posts: bool
     moderate_comments: bool
     deletion_enabled: bool = False
     mode: Literal["moderator_confirm"]
     retention_days: PositiveInt
-    audit_allow_fraction: Fraction
-    audit_review_fraction: Fraction
     stall_minutes: PositiveInt
 
 

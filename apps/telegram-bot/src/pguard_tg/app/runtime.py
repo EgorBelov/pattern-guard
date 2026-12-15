@@ -14,7 +14,7 @@ from ..db import actions, connections, inbox
 from ..db.pool import bot_lock, open_pool
 from ..intake import ingest
 from ..queue import delivery, feedback
-from ..ui import cards, decisions
+from ..ui import cards, decisions, menu, stream
 from ..ui.connections import recheck
 from .diagnostics import check_guard, check_telegram, probe
 
@@ -85,6 +85,8 @@ async def serve(pool, owner, telegram, guard, settings, stop):
         await actions.recover(conn, cards.utcnow())
     await recheck(pool, telegram, settings)
     state = Availability()
+    installed = {}
+    checking = set()
 
     async def monitor():
         while True:
@@ -119,7 +121,7 @@ async def serve(pool, owner, telegram, guard, settings, stop):
         await recheck(pool, telegram, settings)
 
     async def notify():
-        if await cards.notify_once(pool, telegram, settings=settings):
+        if await cards.notify_once(pool, telegram, settings=settings, checking=checking):
             await asyncio.sleep(1)
 
     async def resolve():
@@ -129,9 +131,11 @@ async def serve(pool, owner, telegram, guard, settings, stop):
         async with asyncio.TaskGroup() as group:
             tasks = [group.create_task(coro) for coro in (
                 monitor(), refresh(), _repeat(lambda: ingest.receive_once(pool, telegram, settings, guard=guard)),
-                _repeat(verify), _repeat(notify), _repeat(lambda: cards.refresh_once(pool, telegram, settings=settings)),
+                _repeat(verify), _repeat(notify), _repeat(notify), _repeat(lambda: cards.refresh_once(pool, telegram, settings=settings)),
                 _repeat(lambda: decisions.execute_once(pool, telegram, guard, settings)),
                 _repeat(lambda: feedback.finalize_once(pool)), _repeat(lambda: feedback.send_once(pool, guard)),
+                _repeat(lambda: menu.sync(pool, telegram, settings, installed), 5),
+                _repeat(lambda: stream.refresh_once(pool, telegram, settings)),
                 _repeat(resolve, 5), _repeat(lambda: deliver(True)), _repeat(lambda: deliver(False)),
             )]
             await stop.wait()
