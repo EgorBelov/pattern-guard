@@ -165,7 +165,8 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater((await live_stats())["oldest_queued_seconds"], age)
         worker = await asyncio.create_subprocess_exec(
             sys.executable, "-B", "-m", "worker",
-            cwd=PROJECT_ROOT, env={**os.environ, "PYTHONPATH": str(PROJECT_ROOT / "src")},
+            cwd=PROJECT_ROOT,
+            env={**os.environ, "PYTHONPATH": str(PROJECT_ROOT / "src"), "PYTHON_DOTENV_DISABLED": "1"},
         )
         try:
             paths = [job_path, edited.headers["Location"], audit.headers["Location"]]

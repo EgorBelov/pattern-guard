@@ -1,7 +1,6 @@
 import argparse
 import asyncio
 import json
-import os
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
@@ -38,9 +37,7 @@ def main():
                 result = score_saved(rows, excluded)
             else:
                 if args.external:
-                    if args.model:
-                        os.environ["LLM_MODEL"] = args.model
-                    settings = LLMSettings.from_env()
+                    settings = LLMSettings.from_env(model_override=args.model)
                     if settings.provider == "mock":
                         parser.error("Для --external задайте LLM_PROVIDER и LLM_API_KEY")
                 elif args.model:

@@ -61,6 +61,20 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(LLMSettings.from_env().provider, provider)
                     self.assertEqual(application.state.require_api_key, requires_key)
 
+    async def test_asgi_startup_loads_config_before_auth_and_gateway(self):
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {"LLM_MAX_CONCURRENCY": "3"}, clear=True):
+            root = Path(directory)
+            (root / ".env").write_text(
+                "PGUARD_API_KEY=test-key\nLLM_PROVIDER=mock\nPGUARD_WORKER_CONCURRENCY=8\nLLM_MAX_CONCURRENCY=5\n",
+                encoding="utf-8",
+            )
+            from settings import load_config, worker_concurrency
+            with patch("main.load_config", lambda: load_config(root)):
+                async with app.router.lifespan_context(app):
+                    self.assertEqual(app.state.api_key, b"test-key")
+                    self.assertEqual(worker_concurrency(), 8)
+                    self.assertEqual(app.state.gateway.settings.max_concurrency, 3)
+
     async def test_local_classification_without_api_key(self):
         application = create_app(require_api_key=False)
         transport = httpx.ASGITransport(app=application)

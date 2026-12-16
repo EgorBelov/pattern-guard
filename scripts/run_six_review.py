@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import httpx
-from dotenv import load_dotenv
+from settings import load_config
 
 from contracts.models import ClassifyRequest
 from llm.config import LLMSettings
@@ -53,7 +53,7 @@ def main():
     cases = [Case(row.id, 'исходная книга', None, row.text) for row in rows]
     provider, outcomes = None, {}
     if args.run:
-        load_dotenv(ROOT / '.env')
+        load_config(ROOT)
         settings = replace(LLMSettings.from_env(), prompt_injection_guard=False, refinement_enabled=False)
         if settings.provider != 'deepseek':
             parser.error('--run требует LLM_PROVIDER=deepseek')

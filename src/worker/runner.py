@@ -122,12 +122,12 @@ async def consume_queue(
     memo: SignalMemo | None = None,
 ) -> None:
     concurrency = worker_concurrency()
-    logger.info("Worker started provider=%s model=%s concurrency=%d",
-                gateway.settings.provider, gateway.settings.model, concurrency)
+    logger.info("Worker started provider=%s model=%s concurrency=%d limiter=%s",
+                gateway.settings.provider, gateway.settings.model, concurrency, gateway.limiter.snapshot())
     async with asyncio.TaskGroup() as tasks:
         tasks.create_task(_heartbeat(storage, gateway, stopping), name="worker-heartbeat")
         for index in range(concurrency):
-            tasks.create_task(_consume(storage, gateway, profiles, stopping, memo), name=f"consumer-{index + 1}")
+            tasks.create_task(_consume(storage, gateway, profiles, stopping, memo, index), name=f"consumer-{index + 1}")
 
 
 async def _heartbeat(storage: Storage, gateway: Gateway, stopping: asyncio.Event) -> None:
@@ -146,11 +146,14 @@ async def _heartbeat(storage: Storage, gateway: Gateway, stopping: asyncio.Event
 
 async def _consume(
     storage: Storage, gateway: Gateway, profiles: ProfileStore, stopping: asyncio.Event,
-    memo: SignalMemo | None,
+    memo: SignalMemo | None, index: int,
 ) -> None:
     # The first pass, its format retry and optional refinement fit inside the lease.
     lease_seconds = gateway.settings.max_calls_per_message * gateway.settings.timeout + 10
     while not stopping.is_set():
+        if gateway.limiter.adaptive and index >= gateway.limiter.limit:
+            await wait_or_stop(stopping, 0.25)
+            continue
         cooldown = gateway.cooldown_remaining()
         if cooldown > 0:
             await wait_or_stop(stopping, cooldown)

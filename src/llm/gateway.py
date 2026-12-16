@@ -19,6 +19,7 @@ from registry import Registry, get_registry
 from utils.masking import mask_texts
 
 from .config import LLMSettings
+from .limiter import RequestLimiter
 from .prompts import Prompts, load_prompts, with_routing
 from .usage import CallMetrics, estimate_cost, read_usage
 
@@ -129,8 +130,7 @@ class Gateway:
         self.client = client
         self.registry = registry or get_registry()
         self.stats = Stats()
-        self.semaphore = asyncio.Semaphore(settings.max_concurrency)
-        self.cooldown_until = 0.0
+        self.limiter = RequestLimiter(settings)
         self.prompts = load_prompts(self.registry, prompt_injection_guard=settings.prompt_injection_guard)
         self.refinement_enabled = settings.refinement_enabled and settings.provider != "mock"
         self.signal_model = RoutingSignals if self.refinement_enabled else Signals
@@ -139,7 +139,7 @@ class Gateway:
         self.response_format = response_format(settings, self.signal_model)
 
     def cooldown_remaining(self) -> float:
-        return max(0.0, self.cooldown_until - time.monotonic())
+        return self.limiter.cooldown_remaining()
 
     async def classify(self, message: MessageWithContext, *, retry_format: bool = False) -> ModelResult:
         settings = self.settings
@@ -233,7 +233,7 @@ class Gateway:
         usage = None
         try:
             async with asyncio.timeout(settings.timeout):
-                async with self.semaphore:
+                async with self.limiter.slot() as generation:
                     if retry_format:
                         self.stats.format_retries += 1
                     started = time.monotonic()
@@ -265,14 +265,14 @@ class Gateway:
                     temporary=status in (408, 429) or 500 <= status < 600,
                     retry_after=retry_after_seconds(response.headers.get("Retry-After")),
                 )
-                if status == 429 and failure.retry_after > 0:
-                    self.cooldown_until = max(self.cooldown_until, time.monotonic() + failure.retry_after)
         finally:
             if latency_ms is not None:
                 self.stats.record_call(latency_ms, usage)
                 stage = "refinement" if refinement else "format_retry" if retry_format else "first"
                 self.stats.economics.record(settings.provider, body["model"], stage, usage,
                                             estimate_cost(settings, usage, body["model"]))
+        if latency_ms is not None:
+            self.limiter.record(generation, failure.code if failure else None, failure.retry_after if failure else 0)
         metrics = CallMetrics(usage, latency_ms)
         if failure is not None:
             self.stats.provider_failures[failure.code] += 1

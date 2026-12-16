@@ -24,6 +24,8 @@ from psycopg.conninfo import make_conninfo
 
 root = Path.cwd()
 sys.path[:0] = [str(root), str(root / "src")]
+from settings import env_text
+
 clock = time.monotonic
 
 
@@ -235,7 +237,7 @@ async def main():
     if not (1 <= args.rate <= 100 and 1 <= args.seconds <= 1800 and 1 <= args.workers <= 64
             and 0 <= args.delay_ms <= 10000 and 0.1 <= args.poll <= 10 and 1 <= args.drain <= 1800):
         parser.error("Parameters out of range")
-    dsn = os.environ.get("PGUARD_TEST_DATABASE_URL")
+    dsn = env_text("PGUARD_TEST_DATABASE_URL")
     if not dsn or not (root / "src/storage/postgres.py").exists():
         parser.error("Set PGUARD_TEST_DATABASE_URL and run from Pattern Guard root")
     schema = "load_" + uuid4().hex

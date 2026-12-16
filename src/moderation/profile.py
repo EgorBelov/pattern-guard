@@ -1,6 +1,5 @@
 import hashlib
 import json
-import os
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -11,6 +10,7 @@ from pydantic import AfterValidator, ConfigDict, Field, create_model, model_vali
 
 from contracts.models import Contract, ExternalId, MessageText, nonblank
 from registry import Registry, get_registry
+from settings import env_text
 from utils.domains import canonical_domain
 
 
@@ -154,7 +154,7 @@ class ProfileStore:
 
     @classmethod
     def from_env(cls) -> "ProfileStore":
-        raw = os.environ.get("PGUARD_PROFILES_DIR", "profiles").strip()
+        raw = env_text("PGUARD_PROFILES_DIR", "profiles").strip()
         return cls.from_directory(Path(raw) if raw else None)
 
     def ids(self) -> list[str]:

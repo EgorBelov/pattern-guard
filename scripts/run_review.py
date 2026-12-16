@@ -5,7 +5,7 @@ import argparse
 import asyncio
 import csv
 import hashlib
-import os
+import sys
 import random
 import re
 from collections import Counter
@@ -18,6 +18,10 @@ import httpx
 from review_xlsx import write_review
 
 ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT / "src"))
+from settings import env_text
+
 SOURCES = (
     ("sensitive_topics", "sensitive_topics.csv", "text", None),
     ("toxic_comments", "labeled.csv", "comment", "toxic"),
@@ -152,7 +156,7 @@ def main():
         parser.error("--api-url и --provider задаются вместе")
     if args.output.suffix.lower() != ".xlsx" or args.output.exists():
         parser.error("--output должен указывать на новый файл .xlsx")
-    key = os.environ.get("PGUARD_API_KEY", "")
+    key = env_text("PGUARD_API_KEY")
     if args.api_url and not key:
         parser.error("Для запуска нужен PGUARD_API_KEY локального API")
     try:

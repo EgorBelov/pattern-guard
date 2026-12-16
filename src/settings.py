@@ -1,8 +1,33 @@
 import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+
+PROJECT_DIR = Path(__file__).resolve().parents[1]
+
+
+def load_config(project_dir: Path = PROJECT_DIR) -> None:
+    load_dotenv(project_dir / ".env", override=False)
+
+
+def env_text(name: str, default: str = "") -> str:
+    return os.environ.get(name, default)
+
+
+def database_url() -> str:
+    return os.environ["DATABASE_URL"]
+
+
+def env_switch(name: str) -> bool:
+    value = env_text(name).strip().lower() or "off"
+    if value not in ("on", "off"):
+        raise ValueError(f"{name} must be on or off")
+    return value == "on"
 
 
 def env_int(name: str, default: int | None, minimum: int, maximum: int | None = None) -> int | None:
-    raw = os.environ.get(name, "").strip()
+    raw = env_text(name).strip()
     if not raw:
         return default
     message = f"{name} must be an integer " + (

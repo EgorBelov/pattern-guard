@@ -1,5 +1,4 @@
 import asyncio
-import os
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -7,6 +6,11 @@ from pathlib import Path
 if __name__ == "__main__":
     project_dir = Path(__file__).resolve().parent
     sys.path.insert(0, str(project_dir / "src"))
+
+from settings import env_text, load_config
+
+if __name__ == "__main__":
+    load_config(project_dir)
 
 import httpx
 from fastapi import FastAPI
@@ -56,16 +60,16 @@ async def queue_worker(app: FastAPI, cache_settings: CacheSettings):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if app.state.require_api_key:
-        api_key = os.environ.get("PGUARD_API_KEY", "")
+        api_key = env_text("PGUARD_API_KEY", "")
         if not api_key:
             raise RuntimeError("PGUARD_API_KEY is required")
         app.state.api_key = api_key.encode()
 
-    app.state.tenant_id = os.environ.get("PGUARD_TENANT_ID", "local")
-    app.state.integration_id = os.environ.get("PGUARD_INTEGRATION_ID", "api")
+    app.state.tenant_id = env_text("PGUARD_TENANT_ID", "local")
+    app.state.integration_id = env_text("PGUARD_INTEGRATION_ID", "api")
     app.state.profiles = ProfileStore.from_env()
     cache_settings = CacheSettings()
-    app.state.database_configured = bool(os.environ.get("DATABASE_URL"))
+    app.state.database_configured = bool(env_text("DATABASE_URL"))
     settings = LLMSettings.from_env()
     storage = await connect_storage(Storage()) if app.state.database_configured else None
     app.state.storage = storage
@@ -83,9 +87,15 @@ async def lifespan(app: FastAPI):
             await app.state.storage.close()
 
 
-def create_app(*, require_api_key: bool = True) -> FastAPI:
+def configured_lifespan(app: FastAPI):
+    load_config()
+    return lifespan(app)
+
+
+def create_app(*, require_api_key: bool = True, read_env: bool = False) -> FastAPI:
     application = FastAPI(
-        title="Pattern Guard", version="0.1.0", lifespan=lifespan, docs_url="/docs", redoc_url=None,
+        title="Pattern Guard", version="0.1.0", lifespan=configured_lifespan if read_env else lifespan,
+        docs_url="/docs", redoc_url=None,
         exception_handlers=HANDLERS,
     )
     application.state.require_api_key = require_api_key
@@ -95,10 +105,8 @@ def create_app(*, require_api_key: bool = True) -> FastAPI:
 
 if __name__ == "__main__":
     import uvicorn
-    from dotenv import load_dotenv
 
-    load_dotenv(project_dir / ".env", override=False)
-    app = create_app(require_api_key=bool(os.environ.get("PGUARD_API_KEY")))
+    app = create_app(require_api_key=bool(env_text("PGUARD_API_KEY")))
     uvicorn.run(app, host="127.0.0.1")
 else:
-    app = create_app()
+    app = create_app(read_env=True)

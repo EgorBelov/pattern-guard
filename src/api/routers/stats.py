@@ -9,7 +9,8 @@ router = APIRouter()
 
 @router.get("/stats")
 async def get_stats(request: Request) -> dict[str, object]:
-    return request.app.state.gateway.stats.snapshot()
+    gateway = request.app.state.gateway
+    return {**gateway.stats.snapshot(), "concurrency": gateway.limiter.snapshot()}
 
 
 @router.get("/queue/stats")

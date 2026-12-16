@@ -8,6 +8,23 @@ from test_stats import AUTH, SIGNALS, response, with_provider
 
 
 class CloudTests(unittest.IsolatedAsyncioTestCase):
+    def test_provider_specific_model_and_key(self):
+        env = {"LLM_PROVIDER": "gigachat", "GIGACHAT_API_KEY": "cloud-test", "LLM_API_KEY": "other",
+               "LLM_MODEL": "deepseek-flash", "GIGACHAT_MODEL": "cloud-model"}
+        with patch.dict(os.environ, env, clear=True):
+            settings = LLMSettings.from_env()
+            self.assertEqual((settings.model, settings.key), ("cloud-model", "cloud-test"))
+            self.assertEqual(LLMSettings.from_env(model_override="cli").model, "cli")
+            os.environ["GIGACHAT_MODEL"] = ""
+            self.assertEqual(LLMSettings.from_env().model, "GigaChat/GigaChat-4-708B-A41")
+            os.environ["LLM_PROVIDER"] = "deepseek"
+            settings = LLMSettings.from_env()
+            self.assertEqual((settings.model, settings.key), ("deepseek-flash", "other"))
+            os.environ["LLM_PROVIDER"] = "gigachat"
+            del os.environ["GIGACHAT_MODEL"]
+            os.environ["LLM_MODEL"] = "legacy-cloud-model"
+            self.assertEqual(LLMSettings.from_env().model, "legacy-cloud-model")
+
     def test_requires_separate_key(self):
         with patch.dict(os.environ, {"LLM_PROVIDER": "gigachat", "LLM_API_KEY": "other"}, clear=True):
             with self.assertRaisesRegex(ValueError, "GIGACHAT_API_KEY"):

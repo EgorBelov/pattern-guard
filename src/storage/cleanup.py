@@ -2,12 +2,12 @@
 import argparse
 import asyncio
 import json
-import os
 
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from settings import database_url
 from .postgres import payload_hash
 
 
@@ -69,7 +69,7 @@ async def main():
                             ("analytics-days", 365), ("limit", 500)):
         parser.add_argument("--" + option, type=int, default=default)
     args = parser.parse_args()
-    async with await psycopg.AsyncConnection.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
+    async with await psycopg.AsyncConnection.connect(database_url(), row_factory=dict_row) as conn:
         print(json.dumps(await cleanup(conn, **vars(args))))
 
 

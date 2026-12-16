@@ -12,7 +12,7 @@ from itertools import permutations
 from pathlib import Path
 
 import httpx
-from dotenv import load_dotenv
+from settings import load_config
 
 from contracts.models import ClassifyRequest, Verdict
 from llm.config import LLMSettings
@@ -299,7 +299,7 @@ def main():
                          'Строк в исходнике': source_row_count,
                          **{f'Страта: {title}': amount for title, amount in SMALL_PILOT}})
     if args.run:
-        load_dotenv(ROOT / '.env')
+        load_config(ROOT)
         settings = replace(LLMSettings.from_env(), prompt_injection_guard=False, refinement_enabled=False)
         if settings.provider == 'mock':
             parser.error('--run требует настроенного внешнего провайдера')

@@ -1,12 +1,13 @@
 import hashlib
 import json
-import os
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from settings import env_text
 
 
 DEFAULT_REGISTRY_PATH = Path(__file__).with_name('classes.json')
@@ -96,5 +97,5 @@ def load_registry(path: Path) -> Registry:
 
 @lru_cache(maxsize=1)
 def get_registry() -> Registry:
-    custom = os.environ.get('PGUARD_REGISTRY_PATH', '').strip()
+    custom = env_text('PGUARD_REGISTRY_PATH', '').strip()
     return load_registry(Path(custom) if custom else DEFAULT_REGISTRY_PATH)

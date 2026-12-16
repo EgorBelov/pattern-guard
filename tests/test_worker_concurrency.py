@@ -44,7 +44,7 @@ class ProviderConcurrencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_semaphore_wait_is_included_in_timeout(self):
         async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: self.fail("unexpected HTTP"))) as client:
             gateway = Gateway(SETTINGS, client)
-            async with gateway.semaphore, gateway.semaphore:
+            async with gateway.limiter.slot(), gateway.limiter.slot():
                 with self.assertRaises(ProviderFailure) as caught:
                     await gateway.classify(MESSAGE)
         self.assertEqual(caught.exception.code, "provider_timeout")
@@ -58,7 +58,7 @@ class ProviderConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             gateway = Gateway(SETTINGS, client)
             with self.assertRaises(ProviderFailure):
                 await gateway.classify(MESSAGE)
-            deadline = gateway.cooldown_until
+            deadline = gateway.limiter.cooldown_until
             self.assertGreater(gateway.cooldown_remaining(), 0)
             claimed = asyncio.Event()
             times = []
@@ -79,7 +79,7 @@ class ProviderConcurrencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_cooldown_sleep_ends_on_shutdown(self):
         async with httpx.AsyncClient() as client:
             gateway = Gateway(SETTINGS, client)
-            gateway.cooldown_until = time.monotonic() + 60
+            gateway.limiter.cooldown_until = time.monotonic() + 60
             storage = AsyncMock(spec=Storage)
             async with asyncio.timeout(1):
                 async with background_worker(storage, gateway, ProfileStore()):

@@ -1,10 +1,9 @@
 import logging
-import os
 import time
 from collections import OrderedDict
 from typing import Protocol
 
-from settings import env_int
+from settings import env_int, env_text
 from storage.postgres import Storage
 
 
@@ -55,7 +54,7 @@ class PostgresSignalCache:
 
 class CacheSettings:
     def __init__(self) -> None:
-        self.mode = os.environ.get("PGUARD_CACHE", "").strip() or "memory"
+        self.mode = env_text("PGUARD_CACHE", "").strip() or "memory"
         if self.mode not in {"off", "memory", "postgres"}:
             raise ValueError("PGUARD_CACHE must be off, memory or postgres")
         self.size = env_int("PGUARD_CACHE_SIZE", 1000, 1)

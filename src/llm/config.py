@@ -1,9 +1,8 @@
-import os
 from dataclasses import dataclass
 from math import isfinite
 from typing import Literal
 
-from settings import env_int, worker_concurrency
+from settings import env_int, env_switch, env_text, worker_concurrency
 
 
 StructuredOutput = Literal["json_object", "json_schema"]
@@ -20,15 +19,8 @@ GROQ_GPT_OSS_EFFORTS = {"low", "medium", "high"}
 GROQ_STRICT_MODELS = {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
 
 
-def env_switch(name: str) -> bool:
-    value = os.environ.get(name, "").strip().lower() or "off"
-    if value not in ("on", "off"):
-        raise ValueError(f"{name} must be on or off")
-    return value == "on"
-
-
 def optional_sampling_value(name: str, maximum: float) -> float | None:
-    raw = os.environ.get(name, "").strip()
+    raw = env_text(name, "").strip()
     if not raw:
         return None
     try:
@@ -41,7 +33,7 @@ def optional_sampling_value(name: str, maximum: float) -> float | None:
 
 
 def optional_price(name: str) -> float | None:
-    raw = os.environ.get(name, "").strip()
+    raw = env_text(name, "").strip()
     if not raw:
         return None
     try:
@@ -75,29 +67,34 @@ class LLMSettings:
     refinement_price_input: float | None = None
     refinement_price_output: float | None = None
     refinement_price_cached_input: float | None = None
+    adaptive_concurrency: bool = False
+    min_concurrency: int = 1
+    initial_concurrency: int = 1
+    max_rps: int | None = None
 
     @property
     def max_calls_per_message(self) -> int:
         return 3 if self.refinement_enabled and self.provider != "mock" else 2
 
     @classmethod
-    def from_env(cls):
-        provider = os.environ.get("LLM_PROVIDER", "mock").strip().lower()
+    def from_env(cls, *, model_override: str | None = None):
+        provider = env_text("LLM_PROVIDER", "mock").strip().lower()
         if provider not in PROVIDER_DEFAULTS:
             raise ValueError("LLM_PROVIDER must be mock, deepseek, groq or gigachat")
         base_url, default_model = PROVIDER_DEFAULTS[provider]
         key_name = "GIGACHAT_API_KEY" if provider == "gigachat" else "LLM_API_KEY"
-        key = os.environ.get(key_name, "").strip()
+        key = env_text(key_name, "").strip()
         if provider != "mock" and not key:
             raise ValueError(f"{key_name} is required for the selected provider")
-        timeout = int(os.environ.get("LLM_TIMEOUT_SECONDS", "30"))
-        if not 1 <= timeout <= 120:
-            raise ValueError("LLM_TIMEOUT_SECONDS must be between 1 and 120")
-        model = os.environ.get("LLM_MODEL", "").strip() or default_model
+        timeout = env_int("LLM_TIMEOUT_SECONDS", 30, 1, 120)
+        configured_model = env_text("LLM_MODEL")
+        if provider == "gigachat":
+            configured_model = env_text("GIGACHAT_MODEL", configured_model)
+        model = (model_override or configured_model).strip() or default_model
         refinement = env_switch("PGUARD_REFINEMENT")
-        refinement_model = os.environ.get("LLM_REFINEMENT_MODEL", "").strip() or None
+        refinement_model = env_text("LLM_REFINEMENT_MODEL", "").strip() or None
         models = {model, refinement_model} if refinement and refinement_model else {model}
-        reasoning_effort = os.environ.get("LLM_REASONING_EFFORT", "").strip().lower() or None
+        reasoning_effort = env_text("LLM_REASONING_EFFORT", "").strip().lower() or None
         if provider == "gigachat" and reasoning_effort:
             raise ValueError("LLM_REASONING_EFFORT is not supported for GigaChat")
         for candidate in sorted(models):
@@ -115,11 +112,15 @@ class LLMSettings:
             top_p = 0.95 if top_p is None else top_p
         if provider == "deepseek" and top_p == 0:
             raise ValueError("LLM_TOP_P must be greater than 0 for DeepSeek")
-        structured = os.environ.get("LLM_STRUCTURED_OUTPUT", "").strip() or "json_object"
+        structured = env_text("LLM_STRUCTURED_OUTPUT", "").strip() or "json_object"
         if structured not in ("json_object", "json_schema"):
             raise ValueError("LLM_STRUCTURED_OUTPUT must be json_object or json_schema")
         if structured == "json_schema" and (provider != "groq" or not models <= GROQ_STRICT_MODELS):
             raise ValueError("LLM_STRUCTURED_OUTPUT=json_schema requires Groq GPT-OSS 20B or 120B for each model")
+        maximum = env_int("LLM_MAX_CONCURRENCY", worker_concurrency(), 1)
+        adaptive = env_switch("LLM_ADAPTIVE_CONCURRENCY")
+        minimum = env_int("LLM_MIN_CONCURRENCY", 1, 1, maximum) if adaptive else maximum
+        initial = env_int("LLM_INITIAL_CONCURRENCY", maximum, minimum, maximum) if adaptive else maximum
         return cls(
             provider, base_url, model, key, timeout,
             reasoning_effort=reasoning_effort, temperature=temperature, top_p=top_p,
@@ -130,7 +131,9 @@ class LLMSettings:
             refinement_price_output=optional_price("LLM_REFINEMENT_PRICE_OUTPUT_PER_1M"),
             refinement_price_cached_input=optional_price("LLM_REFINEMENT_PRICE_CACHED_INPUT_PER_1M"),
             structured_output=structured, max_tokens=env_int("LLM_MAX_TOKENS", 2500 if provider == "gigachat" else None, 1),
-            max_concurrency=env_int("LLM_MAX_CONCURRENCY", worker_concurrency(), 1),
+            max_concurrency=maximum, min_concurrency=minimum, initial_concurrency=initial,
+            adaptive_concurrency=adaptive,
+            max_rps=env_int("LLM_MAX_RPS", None, 1),
             prompt_injection_guard=env_switch("PGUARD_PROMPT_INJECTION_GUARD"),
             refinement_enabled=refinement, refinement_model=refinement_model,
         )

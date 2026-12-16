@@ -13,7 +13,7 @@ from statistics import median
 from tempfile import TemporaryDirectory
 
 import httpx
-from dotenv import load_dotenv
+from settings import load_config
 
 from contracts.models import ClassifyRequest
 from llm.config import LLMSettings
@@ -159,7 +159,7 @@ def main():
                     'Метрики качества': 'на одних и тех же полных тройках; формула не считается ручной оценкой'}
         results, stats = {}, tuple({} for _ in ARMS)
         if args.run:
-            load_dotenv(ROOT / '.env')
+            load_config(ROOT)
             settings = replace(LLMSettings.from_env(), prompt_injection_guard=False, refinement_enabled=False)
             if settings.provider != 'deepseek':
                 parser.error('--run требует LLM_PROVIDER=deepseek')

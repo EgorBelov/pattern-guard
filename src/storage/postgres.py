@@ -1,6 +1,5 @@
 import hashlib
 import json
-import os
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -11,7 +10,7 @@ from contracts.models import (
     LEGACY_SIGNAL_SCHEMA_VERSIONS, LEGACY_VERDICT_SCHEMA_VERSIONS,
     Feedback, JobResult, LocalVerdict, MessageEvent, MessageVersion, QueueCounts, QueueStats, WorkerCounts, StoredSignals, Verdict,
 )
-from settings import env_int
+from settings import database_url, env_int
 
 MAX_ATTEMPTS = 3
 LEGACY_DEFAULT_PROFILE_DIGEST = "b7fb6518b83f"
@@ -68,7 +67,7 @@ class Storage:
 
         self.limits = {q: env_int(f"PGUARD_MAX_{q.upper()}_QUEUE_SIZE", 0, 0) for q in ("live", "audit")}
         self.pool = AsyncConnectionPool(
-            os.environ["DATABASE_URL"],
+            database_url(),
             min_size=1,
             max_size=env_int("PGUARD_DB_POOL_MAX", 10, 1),
             timeout=3,
