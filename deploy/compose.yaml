@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: postgres:16
+    networks: [backend]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, postgres]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    stop_grace_period: 60s
+
+  api:
+    networks: [backend]
+    depends_on:
+      postgres: {condition: service_healthy}
+    stop_grace_period: 3m
+    healthcheck:
+      test: [CMD, python, -m, api.readiness]
+      interval: 10s
+      timeout: 15s
+      start_period: 15s
+      retries: 6
+
+  telegram-bot:
+    networks: [backend]
+    depends_on:
+      api: {condition: service_healthy}
+    stop_grace_period: 60s
+    healthcheck:
+      test: [CMD, python, -m, pguard_tg.app.readiness]
+      interval: 15s
+      timeout: 15s
+      start_period: 30s
+      retries: 4
+
+networks:
+  backend:
+    internal: true
+volumes:
+  pgdata:

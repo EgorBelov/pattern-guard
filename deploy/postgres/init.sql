@@ -1,0 +1,9 @@
+\getenv core_password CORE_PASSWORD
+\getenv bot_password BOT_PASSWORD
+CREATE ROLE guard LOGIN PASSWORD :'core_password';
+CREATE ROLE tg LOGIN PASSWORD :'bot_password';
+CREATE DATABASE pattern_guard OWNER guard;
+CREATE DATABASE tgbot OWNER tg;
+REVOKE ALL ON DATABASE pattern_guard FROM PUBLIC;
+REVOKE ALL ON DATABASE tgbot FROM PUBLIC;
+REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;

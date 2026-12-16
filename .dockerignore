@@ -1,0 +1,9 @@
+**
+!requirements.txt
+!main.py
+!src/**/*.py
+!src/llm/prompts/*.md
+!src/llm/prompts/classes/*.md
+!src/registry/classes.json
+!src/storage/schema.sql
+!src/storage/migrations/*.sql

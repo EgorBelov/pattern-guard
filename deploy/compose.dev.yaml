@@ -1,0 +1,23 @@
+name: pgd-dev
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: synthetic-admin
+      CORE_PASSWORD: synthetic-core
+      BOT_PASSWORD: synthetic-bot
+  api:
+    build: ..
+    environment:
+      DATABASE_URL: postgresql://guard:synthetic-core@postgres/pattern_guard
+      PGUARD_API_KEY: synthetic-internal-test-key-0000000000
+      LLM_PROVIDER: mock
+  telegram-bot:
+    build: ../apps/telegram-bot
+    environment:
+      TG_DATABASE_URL: postgresql://tg:synthetic-bot@postgres/tgbot
+      PGUARD_API_KEY: synthetic-internal-test-key-0000000000
+      TG_BOT_TOKEN: synthetic
+    volumes:
+      - ./dev.toml:/app/config.toml:ro
+      - ./mock_bot.py:/app/mock_bot.py:ro
+    command: [sh, -ec, 'python main.py check-config && python main.py migrate && exec python mock_bot.py']

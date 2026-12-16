@@ -1,0 +1,16 @@
+[service]
+url = "http://api:8000"
+profile_id = "default"
+
+[telegram]
+bot_id = 333333333
+owner_id = 111111111
+administrators = []
+
+[behavior]
+moderate_channel_posts = true
+moderate_comments = true
+deletion_enabled = false
+mode = "moderator_confirm"
+retention_days = 7
+stall_minutes = 10

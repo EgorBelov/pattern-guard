@@ -70,6 +70,15 @@ class TestConfig(unittest.TestCase):
                 self.toml.write_text(EXAMPLE.replace(old, new))
                 load_config(self.root)
 
+    def test_service_url_override(self):
+        (self.root / '.env').write_text('PGUARD_API_URL=http://api:8000\n')
+        self.assertEqual(load_config(self.root).settings.service.url.host, 'api')
+        os.environ['PGUARD_API_URL'] = 'http://guard:8000'
+        self.assertEqual(load_config(self.root).settings.service.url.host, 'guard')
+        for url in ('', 'http://public.example', 'https://user:pass@guard.example'):
+            with self.subTest(url=url), patch.dict(os.environ, PGUARD_API_URL=url), self.assertRaises(ConfigError):
+                load_config(self.root)
+
     def test_service_url(self):
         for url in ["http://localhost", "http://[::1]", "http://api:8000",
                     "http://10.1.2.3", "https://guard.example"]:

@@ -1,0 +1,31 @@
+name: pgd-local
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${PGD_ADMIN_PASSWORD:?Run make init-local}
+      CORE_PASSWORD: ${PGD_CORE_PASSWORD:?Run make init-local}
+      BOT_PASSWORD: ${PGD_BOT_PASSWORD:?Run make init-local}
+  api:
+    build: ..
+    env_file: ../.env
+    environment:
+      DATABASE_URL: postgresql://guard@postgres:5432/pattern_guard
+      PGPASSWORD: ${PGD_CORE_PASSWORD:?Run make init-local}
+    networks: [outbound]
+  telegram-bot:
+    build: ../apps/telegram-bot
+    env_file: ../apps/telegram-bot/.env
+    environment:
+      TG_DATABASE_URL: postgresql://tg@postgres:5432/tgbot
+      PGPASSWORD: ${PGD_BOT_PASSWORD:?Run make init-local}
+      PGUARD_API_URL: http://api:8000
+    volumes:
+      - type: bind
+        source: ../apps/telegram-bot/config.toml
+        target: /app/config.toml
+        read_only: true
+        bind: {create_host_path: false}
+    command: [sh, -ec, 'python main.py check-config && python main.py migrate && python main.py check && exec python main.py run']
+    networks: [outbound]
+networks:
+  outbound: {}

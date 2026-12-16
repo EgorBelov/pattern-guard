@@ -1,0 +1,77 @@
+name: pipeline
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  core:
+    uses: ./.github/workflows/tests.yml
+  bot:
+    uses: ./.github/workflows/telegram-bot.yml
+  integration:
+    uses: ./.github/workflows/integration.yml
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: make age
+      - run: python3 deploy/test_stack.py --images tested.json
+      - name: Save exactly the two tested image IDs
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker tag "$(jq -er '.api' tested.json)" "checked-api:$GITHUB_SHA"
+          docker tag "$(jq -er '."telegram-bot"' tested.json)" "checked-bot:$GITHUB_SHA"
+          docker save -o checked.tar "checked-api:$GITHUB_SHA" "checked-bot:$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: checked-${{ github.sha }}
+          path: |
+            tested.json
+            checked.tar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  publish:
+    needs: [core, bot, integration, containers]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked-${{ github.sha }}
+      - name: Verify the image pair
+        run: |
+          docker load -i checked.tar
+          test "$(docker image inspect -f '{{.Id}}' "checked-api:$GITHUB_SHA")" = "$(jq -er '.api' tested.json)"
+          test "$(docker image inspect -f '{{.Id}}' "checked-bot:$GITHUB_SHA")" = "$(jq -er '."telegram-bot"' tested.json)"
+      - name: Publish to GHCR and record immutable references
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          echo "PGD_COMMIT=$GITHUB_SHA" > release.env
+          for service in api bot; do
+            repo="ghcr.io/${GITHUB_REPOSITORY,,}-$service"
+            tag="$repo:sha-$GITHUB_SHA"
+            docker tag "checked-$service:$GITHUB_SHA" "$tag"
+            docker push "$tag"
+            ref=$(docker image inspect --format '{{json .RepoDigests}}' "$tag" | jq -er --arg repo "$repo" '.[] | select(startswith($repo + "@sha256:"))')
+            echo "PGD_${service^^}_IMAGE=$ref" >> release.env
+          done
+          cat release.env >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ github.sha }}
+          path: release.env
+          if-no-files-found: error
+          overwrite: true

@@ -1,5 +1,5 @@
 name: integration
-on: [push, pull_request]
+on: workflow_call
 jobs:
   http:
     runs-on: ubuntu-latest

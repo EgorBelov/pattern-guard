@@ -1,0 +1,5 @@
+name: pgd-dev
+include:
+  - path:
+      - deploy/compose.yaml
+      - deploy/compose.dev.yaml

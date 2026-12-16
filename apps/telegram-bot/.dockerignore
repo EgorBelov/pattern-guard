@@ -1,0 +1,5 @@
+**
+!requirements.txt
+!main.py
+!src/**/*.py
+!migrations/*.sql

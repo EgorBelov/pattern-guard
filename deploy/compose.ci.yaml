@@ -1,0 +1,5 @@
+services:
+  telegram-bot:
+    volumes:
+      - ./ci_bot.py:/app/ci_bot.py:ro
+    command: [sh, -ec, 'python main.py check-config && python main.py migrate && exec python ci_bot.py']

@@ -1,0 +1,24 @@
+name: pgd-prod
+services:
+  postgres:
+    env_file: ./config/postgres.env
+    restart: unless-stopped
+  api:
+    image: ${PGD_API_IMAGE:?Specify the tested API image}
+    env_file: ./config/api.env
+    networks: [outbound]
+    restart: unless-stopped
+  telegram-bot:
+    image: ${PGD_BOT_IMAGE:?Specify the tested bot image}
+    env_file: ./config/telegram-bot.env
+    networks: [outbound]
+    volumes:
+      - type: bind
+        source: ./config/telegram-bot.toml
+        target: /app/config.toml
+        read_only: true
+        bind: {create_host_path: false}
+    command: [sh, -ec, 'python main.py check-config && python main.py migrate && python main.py check && exec python main.py run']
+    restart: unless-stopped
+networks:
+  outbound: {}

@@ -114,12 +114,15 @@ def load_config(directory: Path = APP_DIR) -> Config:
     try:
         with (directory / "config.toml").open("rb") as stream:
             settings = Settings.model_validate(tomllib.load(stream))
+        local = read_local_env(directory)
+        url = os.environ.get('PGUARD_API_URL', local.get('PGUARD_API_URL'))
+        if url is not None:
+            settings.service = Service(url=url, profile_id=settings.service.profile_id)
     except FileNotFoundError:
         raise ConfigError("missing_config") from None
     except (OSError, ValueError, RecursionError, OverflowError):
         raise ConfigError("invalid_config") from None
 
-    local = read_local_env(directory)
     return Config(
         settings=settings,
         bot_token=secret("TG_BOT_TOKEN", local),

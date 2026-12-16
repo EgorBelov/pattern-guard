@@ -148,14 +148,14 @@ async def serve(pool, owner, telegram, guard, settings, stop):
         raise ApiError('runtime_failed') from None
 
 
-async def run(config):
+async def run(config, *, telegram_transport=None):
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     loop.add_signal_handler(signal.SIGTERM, stop.set)
     try:
         async with (open_pool(config.database_url) as pool,
                     bot_lock(config.database_url, config.settings.telegram.bot_id) as owner,
-                    clients(config) as (telegram, guard)):
+                    clients(config, telegram_transport) as (telegram, guard)):
             await serve(pool, owner, telegram, guard, config.settings, stop)
     finally:
         loop.remove_signal_handler(signal.SIGTERM)
