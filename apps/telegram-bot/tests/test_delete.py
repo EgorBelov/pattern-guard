@@ -178,6 +178,20 @@ class TestDelete(DeleteFlow):
         await self.execute()
         self.assertFalse(self.deletes)
 
+    async def test_wrong_version_at_execution(self):
+        await self.decide()
+        self.job['version'] += 1
+        await self.execute()
+        self.assertFalse(self.deletes, 'deleted wrong version')
+        await self.outcome('cancelled', 'failed')
+
+    async def test_withdrawn_review_at_execution(self):
+        await self.decide()
+        self.job['verdict'] = dict(self.job['verdict'], recommendation='allow')
+        await self.execute()
+        self.assertFalse(self.deletes, 'deleted without review')
+        await self.outcome('cancelled', 'failed')
+
     async def test_restart(self):
         await self.decide()
         await self.conn.execute("UPDATE moderation_actions SET status='sending'")

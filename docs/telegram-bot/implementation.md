@@ -33,14 +33,14 @@
 Прочитать разделы 1–2 [архитектуры](architecture.md) и [конфигурацию](../telegram-bot-plan.md#9-конфигурация). В `apps/telegram-bot/` создать `README.md`, `.gitignore`, `requirements.txt`, `.env.example`, `config.example.toml`, `src/pguard_tg/{__init__,__main__,config}.py` и `tests/test_config.py`. Не создавать пустые модули будущих этапов.
 
 1. В локальный `.gitignore` добавить `.env`, `.venv/`, `config.toml`, `__pycache__/` и журналы. Проверить через `git check-ignore`. Пример окружения содержит пустые `TG_BOT_TOKEN`, `PGUARD_API_KEY`, `TG_DATABASE_URL` и пояснение для `TG_TEST_DATABASE_URL`. В примере TOML удаление выключено.
-2. В локальном `requirements.txt` указать зависимости из раздела 2 архитектуры. Использовать совместимые с Python 3.11–3.12 диапазоны из [корневого списка](../../requirements.txt) для каждой нужной библиотеки. Не подключать сам корневой файл.
+2. В локальном `requirements.txt` указать зависимости из раздела 2 архитектуры. Использовать совместимые с Python 3.12 диапазоны из [корневого списка](../../requirements.txt) для каждой нужной библиотеки. Не подключать сам корневой файл.
 3. Реализовать `check-config`, вывести только результат и коды ошибок. Не падать на импорте без настроек. Сеть и БД при этой команде запрещены.
-4. Создать `.github/workflows/telegram-bot.yml` с отдельным job для Python 3.11 и 3.12. Рабочий каталог `apps/telegram-bot`. Устанавливать локальные зависимости в чистое окружение, запускать `PYTHONPATH=src python -m unittest discover -s tests -v`. Существующий workflow ядра оставить как есть. Не передавать секреты в тесты.
+4. Создать `.github/workflows/telegram-bot.yml` с отдельным job для Python 3.12. Рабочий каталог `apps/telegram-bot`. Устанавливать локальные зависимости в чистое окружение, запускать `PYTHONPATH=src python -m unittest discover -s tests -v`. Существующий workflow ядра оставить как есть. Не передавать секреты в тесты.
 
 ```bash
 # Команды после создания файлов. Запуск из корня репозитория.
 cd apps/telegram-bot
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 ```

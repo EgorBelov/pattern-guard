@@ -27,7 +27,7 @@
 
 ## НАЧАЛО ПРОМПТА
 
-Ты — инженер, который дорабатывает репозиторий Pattern Guard: Python 3.11+, FastAPI, pydantic v2, psycopg 3, PostgreSQL, тесты на unittest. Перед работой полностью прочитай `README.md` и весь код в `src/` и `tests/`. Каталог `docs/` не меняй: это план проекта, он ведётся отдельно.
+Ты — инженер, который дорабатывает репозиторий Pattern Guard: Python 3.12+, FastAPI, pydantic v2, psycopg 3, PostgreSQL, тесты на unittest. Перед работой полностью прочитай `README.md` и весь код в `src/` и `tests/`. Каталог `docs/` не меняй: это план проекта, он ведётся отдельно.
 
 **Цель:** закрыть шесть расхождений между реализацией и планом (задачи 1–6 ниже).
 
@@ -159,9 +159,7 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.11", "3.12"]
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:16
@@ -180,7 +178,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
       - run: python -m pip install -r requirements.txt
       - run: PYTHONPATH=src python -m unittest discover -s tests -v
 ```

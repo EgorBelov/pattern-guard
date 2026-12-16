@@ -345,7 +345,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await submit()).status_code, 409)
                 job = await app.state.storage.claim(10)
                 await app.state.storage.finish(job["id"], 1, "needs_review")
-                self.assertEqual((await submit(version=2)).status_code, 409)
+                self.assertEqual((await submit(version=2)).status_code, 409, "accepted feedback for wrong version")
                 self.assertEqual((await submit(job_id=str(uuid4()))).status_code, 404)
                 self.assertEqual((await submit(source="control")).status_code, 422)
                 results = await asyncio.gather(submit(), submit())

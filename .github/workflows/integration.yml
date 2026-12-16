@@ -1,0 +1,33 @@
+name: integration
+on: [push, pull_request]
+jobs:
+  http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: integration_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d integration_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGUARD_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/integration_test
+      TG_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bot_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: createdb --maintenance-db="$PGUARD_TEST_DATABASE_URL" bot_test
+      - run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          python -m venv apps/telegram-bot/.venv
+          apps/telegram-bot/.venv/bin/python -m pip install -r apps/telegram-bot/requirements.txt
+      - run: .venv/bin/python .github/integration.py

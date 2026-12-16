@@ -3,6 +3,8 @@ import os
 import unittest
 from unittest.mock import patch
 
+import httpx
+
 from llm.config import LLMSettings
 from test_stats import AUTH, SIGNALS, response, with_provider
 
@@ -44,3 +46,21 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
         async with with_provider(handler, "gigachat", GIGACHAT_API_KEY="cloud-test") as client:
             result = await client.post("/v1/classify", headers=AUTH, json={"text": "test"})
             self.assertEqual(result.json()["provider"], "gigachat")
+
+    async def test_filtered_completion_never_allows(self):
+        for reason in ("content_filter", "response_filter", "length"):
+            with self.subTest(reason=reason):
+                calls = 0
+
+                def handler(request):
+                    nonlocal calls
+                    calls += 1
+                    # Even a complete, schema-valid body cannot override the finish reason.
+                    return httpx.Response(200, json={"choices": [{"finish_reason": reason,
+                        "message": {"content": json.dumps(SIGNALS)}}]})
+
+                async with with_provider(handler, "gigachat", GIGACHAT_API_KEY="cloud-test") as client:
+                    result = await client.post("/v1/classify", headers=AUTH, json={"text": "test"})
+                self.assertEqual(result.status_code, 502, "filtered completion accepted")
+                self.assertEqual(result.json()["detail"], "invalid_model_output")
+                self.assertEqual(calls, 2)

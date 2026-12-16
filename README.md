@@ -33,10 +33,10 @@ API классифицирует русскоязычные комментари
 
 ## Локальный запуск
 
-Нужен Python 3.11+. Подготовьте окружение из корня репозитория.
+Нужен Python 3.12+. Подготовьте окружение из корня репозитория.
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
@@ -345,7 +345,21 @@ LLM_MAX_RPS=20
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Чтобы включить проверку очереди, пула и кэша PostgreSQL, передайте DSN отдельной пустой тестовой базы через `PGUARD_TEST_DATABASE_URL`. CI запускает эти же тесты на Python 3.11 и 3.12 с PostgreSQL 16.
+Чтобы включить проверку очереди, пула и кэша PostgreSQL, передайте DSN отдельной пустой тестовой базы через `PGUARD_TEST_DATABASE_URL`. CI запускает эти же тесты на Python 3.12 с PostgreSQL 16.
+
+### Мутационные и сквозные проверки
+
+Три задания GitHub Actions запускаются на push и pull request, каждое ограничено 10 минутами. После обычных тестов `tests` и `telegram-bot` запускают [точечные мутации](.github/mutations.py). Для каждого сценария сначала должен пройти исходный тест, затем скрипт убирает одну проверку во временной копии `src` и ожидает конкретную ошибку утверждения. Пропуск, сбой окружения, таймаут, выжившая мутация или изменившееся место замены ломают CI. Это проверка выбранных рисков, а не процент мутационного покрытия проекта.
+
+```bash
+# Из корня, с разными PGUARD_TEST_DATABASE_URL и TG_TEST_DATABASE_URL.
+.venv/bin/python .github/mutations.py core
+(cd apps/telegram-bot && .venv/bin/python ../../.github/mutations.py bot)
+```
+
+[Integration](.github/workflows/integration.yml) запускает настоящий HTTP API с воркером через временный Unix-сокет, с одноразовым ключом, тестовым профилем и `LLM_PROVIDER=mock`. Telegram имитируется. Проверяются шесть обновлений с правкой и отдельный сценарий ручного удаления комментария с потерей первого ответа на feedback. Повтор должен оставить одну запись отзыва и одно удаление.
+
+Для локального запуска нужны оба `.venv` и отдельные пустые БД `integration_test` (ядро, `PGUARD_TEST_DATABASE_URL`) и `bot_test` (бот, `TG_TEST_DATABASE_URL`). Из корня выполните `.venv/bin/python .github/integration.py`. Скрипт не очищает БД: для следующего запуска нужна новая пустая `integration_test`. Рабочие базы не используйте.
 
 ## Обновление схемы очереди
 
