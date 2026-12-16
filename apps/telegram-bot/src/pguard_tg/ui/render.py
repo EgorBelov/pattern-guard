@@ -1,0 +1,143 @@
+from html import escape
+import re
+
+from ..db.cases import OPTIONS
+
+LABELS = {'profanity': 'Мат', 'negative_intensity': 'Негатив', 'spam': 'Спам', 'harassment': 'Травля',
+          'politics': 'Политика', 'identity_attack': 'Групповая нападка'}
+REASONS = {'moderation_signal': 'Сработал профиль модерации', 'stop_word': 'Стоп-слово',
+           'missing_context': 'Не хватает контекста', 'context_unavailable': 'Контекст недоступен',
+           'possible_prompt_injection': 'Возможная попытка повлиять на инструкции модели',
+           'unresolved_refinement': 'После уточнения осталась неопределённость'}
+RULES = {'stop_word': 'Стоп-слово', 'blocked_domain': 'Запрещённый домен',
+         'known_spam_template': 'Шаблон спама'}
+
+
+def short(value, limit=80):
+    text = str(value) if isinstance(value, (str, int, float)) else '—'
+    return text if len(text) <= limit else text[:limit - 1] + '…'
+
+
+def button(text, data):
+    return {'text': text, 'callback_data': data}
+
+
+def keyboard(*rows):
+    return {'inline_keyboard': [list(row) for row in rows if row]}
+
+
+def _mapping(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _items(value):
+    return value if isinstance(value, list) else []
+
+
+def _label(code):
+    return LABELS.get(short(code), short(code, 36))
+
+
+def _explain(case, details):
+    verdict = _mapping(_mapping(case['result']).get('verdict'))
+    if not verdict:
+        return ['Нет достоверной оценки. Проверьте оригинал вручную.']
+    schema = verdict.get('schema_version')
+    if schema not in ('5', '7', '8'):
+        return ['Неизвестная схема ответа. Проверьте оригинал вручную и сообщите оператору.']
+    lines = []
+    if schema == '5':
+        lines.append('Локальное правило · вызовов модели: 0')
+        for rule in _items(verdict.get('matched_rules'))[:6]:
+            rule = _mapping(rule)
+            lines.append(f"{RULES.get(short(rule.get('kind')), 'Правило')}: {short(rule.get('value'), 120)}")
+    else:
+        signals = _mapping(verdict.get('signals'))
+        lines.append(REASONS.get(short(verdict.get('reason')), 'Нужна ручная проверка'))
+        matched = _items(verdict.get('matched_signals'))
+        codes = list(LABELS) + [k for k, v in signals.items() if k not in LABELS and type(v) is int][:6]
+        for code in codes:
+            score = signals.get(code)
+            if details or code in matched or (type(score) is int and score > 0):
+                lines.append(f"{_label(code)}: {score if type(score) is int else 'нет оценки'}")
+        words = _items(verdict.get('matched_stop_words'))
+        if words:
+            lines.append('Стоп-слова: ' + ', '.join(short(w, 42) for w in words[:6]))
+        refinement = _mapping(verdict.get('refinement'))
+        if schema == '8' and refinement:
+            labels = ', '.join(map(_label, _items(refinement.get('classes'))[:6]))
+            status = {'resolved': 'завершено', 'unresolved': 'остались сомнения', 'failed': 'ошибка'}
+            lines.append(f"Уточнение ({labels}): {status.get(short(refinement.get('status')), 'неизвестно')}")
+        for entry in _items(signals.get('evidence'))[:6]:
+            entry = _mapping(entry)
+            quote = entry.get('quote')
+            if (isinstance(quote, str) and quote and quote in (case['body'] or '')
+                    and entry.get('source_id') == f"{case['chat_id']}:{case['message_id']}"):
+                lines.append(f"{_label(entry.get('signal'))}, эта реплика: «{short(quote, 100)}»")
+    if details:
+        lines.append(f"Схема {schema} · профиль {short(verdict.get('profile_id'))}")
+        if schema != '5':
+            hit = verdict.get('cache_hit')
+            cache = 'да' if hit is True else 'нет' if hit is False else '—'
+            tokens = _mapping(verdict.get('usage')).get('total_tokens')
+            lines += [f"Модель: {short(verdict.get('model'))} · промпт: {short(verdict.get('prompt_version'))}",
+                      f"Реестр: {short(verdict.get('registry_version'))} · кэш: {cache}",
+                      f"Токены: {short(tokens)} · задержка: {short(verdict.get('latency_ms'))} мс"]
+    return lines
+
+
+def card(case, *, details=False, username=None, delete=False):
+    post = case['kind'] == 'post'
+    title = case['channel_title'] if post else case['group_title']
+    kind = 'Пост' if post else 'Комментарий'
+    cid = case['id']
+    lines = [f"#{cid} · {kind} · {short(title or case['chat_id'])}", f"{case['tg_date']:%d.%m.%Y %H:%M} UTC"]
+    context = _items(case['context_snapshot'])
+    if context:
+        lines.append('Родитель: ' + short(_mapping(context[0]).get('text'), 200))
+    lines += [kind + ': ' + short(case['body'], 700), '', *_explain(case, details)]
+    # Telegram counts UTF-16 units after entity decoding. Never slice an escaped entity.
+    raw = '\n'.join(lines)
+    if len(raw.encode('utf-16-le')) > 8100:
+        raw = raw.encode('utf-16-le')[:8096].decode('utf-16-le', 'ignore') + '…'
+    action = button('Закрыть', f'r:{cid}:a') if post else button('Оставить', f'r:{cid}:k')
+    link = None
+    if isinstance(username, str) and re.fullmatch('[a-zA-Z0-9_]{5,32}', username):
+        link = username
+    elif str(case['chat_id']).startswith('-100'):
+        link = 'c/' + str(case['chat_id'])[4:]
+    remove = button('Удалить пост', f'r:{cid}:p') if post else button('Удалить', f'r:{cid}:d')
+    markup = keyboard([remove] if delete else [],
+                      [action, button('Подробнее', f'r:{cid}:i')],
+                      [{'text': 'Перейти к сообщению', 'url': f"https://t.me/{link}/{case['message_id']}"}] if link else [])
+    return escape(raw), None if details else markup
+
+
+def closed(case):
+    if case and case['actionable']:
+        return f"Карточка отключена. Для повторной проверки: /case {case['id']}"
+    if not case or not case['decision']:
+        return 'Карточка устарела или недоступна.'
+    if case['decision'] == 'delete':
+        kind = 'Пост' if case['kind'] == 'post' else 'Комментарий'
+        text = {'success': f'{kind} удалён.', 'gone': f'{kind} не найден.',
+                'failed': 'Telegram отказал в удалении.', 'cancelled': 'Удаление отменено.',
+                'unknown': 'Исход удаления неизвестен. Проверьте вручную.'}.get(case['outcome'], 'Удаление ожидается.')
+        if case['outcome'] != 'success' and str(case['chat_id']).startswith('-100'):
+            text += f"\nhttps://t.me/c/{str(case['chat_id'])[4:]}/{case['message_id']}"
+    else:
+        text = 'Комментарий оставлен.' if case['decision'] == 'keep' else 'Уведомление закрыто.'
+    return text + f"\nРешение: модератор {case['decided_by']}."
+
+
+def question(case):
+    buttons = [button(label, f"r:{case['id']}:c:{code}") for code, label in OPTIONS[case['decision']].items()]
+    return keyboard(*(buttons[i:i + 2] for i in range(0, len(buttons), 2)))
+
+
+def confirm_post(case, token):
+    cid = case['id']
+    title = short(case['channel_title'] or case['channel_id'])
+    text = (f"Удалить пост №{case['message_id']} из канала «{title}»?\n{short(case['body'], 400)}"
+            "\n\nДействие необратимо. На подтверждение есть 2 минуты.")
+    return escape(text), keyboard([button('Да, удалить', f'r:{cid}:y:{token}'), button('Отмена', f'r:{cid}:x:{token}')])

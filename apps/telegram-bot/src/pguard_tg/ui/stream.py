@@ -1,0 +1,209 @@
+import asyncio
+import hashlib
+import math
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import partial
+from html import escape
+
+from ..app.diagnostics import require_admin
+from ..clients.common import ApiError
+from ..db import connections, reports
+from .dialog import DENIED, reply
+from .render import LABELS, REASONS, button, keyboard, short
+
+utcnow = partial(datetime.now, UTC)
+STOP = keyboard([button('Остановить ленту', '/stream stop')])
+
+
+@dataclass
+class StopMessage:
+    mid: int
+
+    async def send(self, telegram, user):
+        await telegram.edit(user, self.mid, 'Лента остановлена.')
+
+
+@dataclass
+class Pages:
+    messages: list[str]
+
+    async def send(self, telegram, user):
+        for text in self.messages:
+            await telegram.send(user, text)
+
+
+def _line(row):
+    status = row['status']
+    notes = ''
+    if row['stale'] or status == 'superseded':
+        icon = '🔁'
+    elif row['skip_reason']:
+        icon, notes = '—', row['skip_reason']
+    elif status in ('pending_submit', 'submitted', 'stalled', None):
+        icon = '⏳'
+    elif status == 'completed' and row['recommendation'] in ('allow', 'review'):
+        icon = '✅' if row['recommendation'] == 'allow' else '⚠'
+        matched = row['matched'] if isinstance(row['matched'], list) else []
+        notes = ', '.join(label for code, label in LABELS.items() if code in matched)
+        if not notes and row['recommendation'] == 'review':
+            notes = 'Локальное правило' if row['reason'] == 'local_rule' else REASONS.get(row['reason'], 'Проверка')
+    else:
+        icon = '❌'
+        notes = row['error'] or status
+        if not re.fullmatch('[a-z0-9_]{1,64}', notes):
+            notes = status
+    received = row['received_at']
+    source = 'пост' if row['kind'] == 'post' else 'чат'
+    body = short(' '.join((row['body'] or '—').split()), 60)
+    line = f'{icon} {received.astimezone(UTC):%H:%M:%S} UTC {source} · «{body}»'
+    if notes:
+        line += ' · ' + notes
+    if row['finished_at']:
+        line += f" · {max(0, (row['finished_at'] - received).total_seconds()):.1f} с"
+    return line
+
+
+def _pages(rows):
+    # Count UTF-16 units before HTML escaping, including the newline between rows.
+    pages, lines, size = [], [], 0
+    for row in rows:
+        line = _line(row)
+        units = len(line.encode('utf-16-le')) // 2 + 1
+        if size + units > 4096:
+            pages.append(lines)
+            lines, size = [], 0
+        lines.append(line)
+        size += units
+    pages.append(lines or ['Событий пока нет.'])
+    return Pages(['<pre>' + escape('\n'.join(page), quote=False) + '</pre>' for page in pages])
+
+
+def _local(hours, data):
+    latency = '—' if data['median'] is None else f"{max(0, data['median']):.1f} с"
+    card = ''
+    if data['median_card'] is not None:
+        card = f"От результата до карточки: медиана {data['median_card']:.1f} с · p95 {data['p95_card']:.1f} с\n"
+    return (f'<b>Бот · {hours} ч · доступные подключения</b>\n'
+            f"Получено: {data['received']} · allow: {data['allowed']} · review: {data['review']} · ошибок: {data['errors']}\n"
+            f'Медиана до результата: {latency}\n{card}'
+            f"Уникальные решения: оставить {data['kept']}, закрыть {data['closed']}, удалить {data['requested']}\n"
+            f"Удалено: {data['deleted']} · исход неизвестен: {data['unknown']}\n"
+            f"Причина: пропущено {data['skipped']}, без ответа {data['unanswered']}\n"
+            f"Аудит: выбрано allow {data['sampled_allow']}, review {data['sampled_review']}; "
+            f"ответов {data['answered']}, unsure {data['unsure']}, allow → review {data['missed']}")
+
+
+def _count(value):
+    if type(value) is not int or not 0 <= value < 2**63:
+        raise ValueError('invalid_counter')
+    return value
+
+
+async def _analytics(guard, hours):
+    title = f'<b>Ядро · {hours} ч · вся интеграция, live, включая повторы</b>\n'
+    try:
+        summary, signals, usage = await asyncio.gather(*(
+            guard.analytics(report, hours) for report in ('summary', 'signals', 'usage')))
+        counts = ', '.join(f'{label}: {_count(signals[key])}' for key, label in LABELS.items() if key in signals)
+        cost = usage['known_cost_usd']
+        if type(cost) not in (int, float) or not math.isfinite(cost) or cost < 0:
+            raise ValueError('invalid_cost')
+        return (title + f"Попыток: {_count(summary['classifications'])} · allow: {_count(summary['allowed'])} · "
+                f"review: {_count(summary['review'])} · ошибок: {_count(summary['errors'])}\n"
+                f"Сигналы: {counts or '—'}\nВызовов модели: {_count(usage['calls'])} · "
+                f"известная стоимость: {cost:.6g} USD · без цены: {_count(usage['unpriced_calls'])}")
+    except (ApiError, KeyError, TypeError, ValueError, OverflowError):
+        return title + 'Аналитика временно недоступна.'
+
+
+async def prepare(conn, dialog, telegram, settings, guard, now, pairs):
+    user, command = dialog.user, dialog.command
+    if not pairs:
+        return reply(DENIED)
+    channels = [p['channel_id'] for p in pairs]
+    last = re.fullmatch(r'/last(?: ([0-9]{1,2}))?', command)
+    if last and not 1 <= int(last[1] or 20) <= 50:
+        last = None
+    if not last and command not in ('/stream', '/stream stop', '/stopstream', '/stats'):
+        return reply('Используйте /stream, /stream stop, /last N (1–50) или /stats.')
+
+    # No HTTP inside the update transaction. Recheck the local scope before disclosure.
+    core = None
+    if command == '/stats' and user == settings.telegram.owner_id and guard is not None:
+        _, all_pairs = await reports.scope(conn, user, channels)
+        if all_pairs:
+            core = await asyncio.gather(*(_analytics(guard, hours) for hours in (1, 24)))
+
+    async def handle(conn, now):
+        chats, all_pairs = await reports.scope(conn, user, channels)
+        if not chats:
+            return DENIED, None
+        if command == '/stream stop':
+            mid = await reports.stop(conn, user, message_id=dialog.message_id if dialog.callback else None)
+            if mid:
+                return StopMessage(mid)
+            return 'Эта лента уже остановлена.' if dialog.callback else 'Лента остановлена.', None
+        if command == '/stream':
+            await reports.start(conn, user, now)
+            return None
+        if last:
+            return _pages(await reports.recent(conn, chats, now, int(last[1] or 20)))
+        sections = [_local(h, await reports.stats(conn, chats, now, h)) for h in (1, 24)]
+        if core and all_pairs:
+            sections.extend(core)
+        return '\n\n'.join(sections), None
+
+    return handle
+
+
+async def refresh_once(pool, telegram, settings, clock=utcnow):
+    async with pool.connection() as conn:
+        view = await reports.claim(conn, clock())
+        if not view:
+            return 0
+        user, token = view['user_id'], view['token']
+        pairs = await connections.pairs(conn, user=user)
+    channels = []
+    sending = False
+    try:
+        for pair in pairs:
+            if pair['state'] == 'disconnected':
+                continue
+            try:
+                await require_admin(telegram, pair['channel_id'], user)
+            except ApiError as exc:
+                if exc.retryable:
+                    raise
+                continue
+            channels.append(pair['channel_id'])
+        async with pool.connection() as conn:
+            chats, _ = await reports.scope(conn, user, channels)
+            if not chats:
+                await reports.stop(conn, user, token)
+                return 1
+            text = _pages(await reports.recent(conn, chats, clock(), 15)).messages[0]
+            digest = hashlib.sha256(text.encode()).hexdigest()
+            if digest == view['last_render_hash']:
+                await reports.finish(conn, view, clock())
+                return 1
+            if not await reports.ready(conn, view, clock()):
+                return 1
+        if view['message_id'] is None:
+            sending = True
+            view['message_id'] = await telegram.send(user, text, STOP)
+        else:
+            await telegram.edit(user, view['message_id'], text, STOP, parse_mode='HTML')
+        view['last_render_hash'] = digest
+    except ApiError as exc:
+        async with pool.connection() as conn:
+            if exc.status == 429 or (exc.retryable and not sending):
+                await reports.finish(conn, view, clock(), exc.retry_after)
+            else:
+                # A timeout on sendMessage may mean it reached the chat. Never send a duplicate.
+                await reports.stop(conn, user, token)
+        return 1
+    async with pool.connection() as conn:
+        await reports.finish(conn, view, clock())
+    return 1

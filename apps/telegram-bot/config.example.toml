@@ -1,0 +1,22 @@
+[service]
+url = "http://127.0.0.1:8000"
+profile_id = "default"
+
+[telegram]
+bot_id = 333333333
+# Telegram ID владельца. ID канала и группы бот получит в личном диалоге.
+owner_id = 111111111
+# Дополнительные пользователи, которым разрешено подключать свои каналы.
+administrators = []
+
+[behavior]
+moderate_channel_posts = true
+moderate_comments = true
+deletion_enabled = false
+mode = "moderator_confirm"
+retention_days = 7
+# Независимые вероятности отбора каждой актуальной версии для /audit (0–1).
+# Для проверки на синтетических данных можно задать обе равными 1.0.
+audit_allow_fraction = 0.05
+audit_review_fraction = 0.20
+stall_minutes = 10
