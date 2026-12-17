@@ -1,8 +1,10 @@
 import asyncio
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
+from .. import timing
 from ..app.diagnostics import check_delete, require_admin
 from ..clients.common import ApiError
 from ..db import actions, cases
@@ -12,36 +14,69 @@ logger = logging.getLogger(__name__)
 utcnow = partial(datetime.now, UTC)
 
 
+class CardPacer:
+    """One bot process owns polling. Budget: three immediate cards, then one per second per chat."""
+
+    def __init__(self):
+        self.until = {}
+        self.pause_until = 0.0
+
+    def blocked(self, now):
+        self.until = {user: end for user, end in self.until.items() if end > now}
+        return [user for user, end in self.until.items() if end > now + 2]
+
+    def reserve(self, user, now):
+        end = max(now, self.until.get(user, now))
+        if now < self.pause_until or end > now + 2:
+            return False
+        self.until[user] = end + 1
+        return True
+
+    def pause(self, seconds):
+        self.pause_until = max(self.pause_until, time.monotonic() + max(1, seconds))
+
+    def delay(self):
+        now = time.monotonic()
+        deadlines = [end - 2 for end in self.until.values() if end > now + 2]
+        if self.pause_until > now:
+            return min(0.5, self.pause_until - now)
+        return min([0.5, *(end - now for end in deadlines)])
+
+
 async def recover(conn):
     await conn.execute("UPDATE notifications SET delivery_status='unknown' WHERE delivery_status='sending'")
 
 
-async def notify_once(pool, telegram, clock=utcnow, *, settings=None, checking=None):
+async def notify_once(pool, telegram, clock=utcnow, *, settings=None, checking=None, pacer=None):
+    if pacer and pacer.pause_until > time.monotonic():
+        return 0
     if checking is None:
         checking = set()
     async with pool.connection() as conn:
         cur = await conn.execute('''
-            SELECT n.case_id,n.moderator_id,d.channel_id,d.chat_id,n.preflight_failures FROM notifications n
+            SELECT n.case_id,n.moderator_id,d.channel_id,d.chat_id,n.preflight_failures,d.submission_id FROM notifications n
             JOIN case_details d ON d.id=n.case_id JOIN recipients r ON r.user_id=n.moderator_id
             WHERE n.delivery_status='pending' AND n.next_at<=%s AND r.active AND d.state='active'
             AND (n.requested OR d.notify) AND n.moderator_id=ANY(d.moderators) AND d.current_version
             AND d.expires_at>%s AND r.private_chat_id=n.notification_chat_id AND r.private_chat_id=r.user_id
-            AND NOT (n.case_id=ANY(%s::bigint[]))
+            AND NOT (n.case_id=ANY(%s::bigint[])) AND NOT (n.moderator_id=ANY(%s::bigint[]))
             ORDER BY n.requested DESC,n.next_at,n.case_id LIMIT 1
-        ''', (clock(), clock(), list(checking)))
+        ''', (clock(), clock(), list(checking), pacer.blocked(time.monotonic()) if pacer else []))
         candidate = await cur.fetchone()
         offer = candidate and await actions.target(conn, candidate[0], clock(), settings, user=candidate[1])
     if not candidate or candidate[0] in checking:
         return 0
+    if pacer and not pacer.reserve(candidate[1], time.monotonic()):
+        return 0
     checking.add(candidate[0])
     try:
-        return await _notify(pool, telegram, clock, settings, candidate, offer)
+        return await _notify(pool, telegram, clock, settings, candidate, offer, pacer)
     finally:
         checking.remove(candidate[0])
 
 
-async def _notify(pool, telegram, clock, settings, candidate, offer):
-    cid, user, channel, chat, failures = candidate
+async def _notify(pool, telegram, clock, settings, candidate, offer, pacer):
+    cid, user, channel, chat, failures, submission = candidate
     started = clock()
     try:
         if offer:
@@ -57,6 +92,8 @@ async def _notify(pool, telegram, clock, settings, candidate, offer):
         if source.get('id') != chat:
             raise ApiError('telegram_protocol')
     except ApiError as exc:
+        if pacer and exc.status == 429:
+            pacer.pause(exc.retry_after)
         delay = max(exc.retry_after, 2 ** min(failures, 5) if exc.retryable else 60)
         logger.warning('card_preflight code=%s delay=%s', exc.code, delay)
         async with pool.connection() as conn:
@@ -83,9 +120,14 @@ async def _notify(pool, telegram, clock, settings, candidate, offer):
             offer = None
     mid, status, due = None, 'sent', clock()
     try:
+        sending = time.monotonic()
+        if pacer and pacer.pause_until > sending:
+            raise ApiError('telegram_rate_limit', status=429, retry_after=pacer.pause_until - sending)
         mid = await telegram.send(dest[0], *render.card(case, username=source.get('username'), delete=bool(offer)))
     except ApiError as exc:
         if exc.status == 429:
+            if pacer:
+                pacer.pause(exc.retry_after)
             status, due = 'pending', clock() + timedelta(seconds=max(1, exc.retry_after))
         elif exc.status == 403:
             status = 'pending'
@@ -94,6 +136,9 @@ async def _notify(pool, telegram, clock, settings, candidate, offer):
         else:
             status = 'failed' if 400 <= exc.status < 500 else 'unknown'
     sent_at = clock() if mid else None
+    if sent_at:
+        timing.emit('card', submission, sent=round(sent_at.timestamp()*1000), send_ms=timing.elapsed(sending),
+                    checks=failures, checking=round(started.timestamp()*1000))
     async with pool.connection() as conn:
         await conn.execute('''
             UPDATE notifications SET delivery_status=CASE WHEN needs_edit AND %s THEN 'cancelled' ELSE %s END,

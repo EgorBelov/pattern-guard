@@ -191,6 +191,7 @@ class CapabilitiesTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(data["registry_digest"], registry.digest)
             self.assertEqual([item["code"] for item in data["signals"]], list(registry.codes))
             fields = ClassifyRequest.model_json_schema()["properties"]
+            self.assertEqual(data["limits"]["job_wait_seconds"], 5)
             self.assertEqual(data["limits"]["context"], fields["context"]["maxItems"])
             self.assertEqual(data["limits"]["text"], fields["text"]["maxLength"])
 

@@ -1,3 +1,4 @@
+import asyncio
 import json
 from copy import deepcopy
 from datetime import timedelta
@@ -43,6 +44,33 @@ class TestDelivery(FlowCase):
             await self.submit(client)
         self.now += timedelta(seconds=1)
         return events
+
+    async def test_four_parallel_submissions_and_version_fence(self):
+        for i in range(4):
+            update = deepcopy(self.updates[0])
+            update['update_id'] += i
+            update['channel_post']['message_id'] += i
+            await self.apply(update)
+        active = set()
+        ready, release = asyncio.Event(), asyncio.Event()
+
+        async def handler(req):
+            active.add(json.loads(req.content)['message_id'])
+            if len(active) == 4:
+                ready.set()
+            await release.wait()
+            return httpx.Response(202, json={'job_id': str(uuid4())})
+
+        client = self.guard(handler)
+        async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+            for _ in range(4):
+                group.create_task(self.submit(client))
+            await ready.wait()
+            await self.apply({'update_id': 509, 'edited_channel_post': {**self.updates[0]['channel_post'], 'text': 'new'}})
+            self.assertEqual(await self.submit(client), 0)
+            release.set()
+        self.assertEqual(await self.submit(client), 1)
+        self.assertEqual(await self.scalar("SELECT count(*) FROM submissions WHERE status='submitted'"), 4)
 
     async def test_timeout_keeps_exact_payload_after_parent_edit(self):
         await self.apply(self.updates[0])

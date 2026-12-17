@@ -282,6 +282,7 @@ class QueueStats(Contract):
 
 
 MAX_BATCH = 100
+MAX_JOB_WAIT = 5
 
 
 class JobBatch(Contract):

@@ -32,6 +32,7 @@ def _error(response, data) -> ApiError:
 class GuardClient:
     def __init__(self, base_url: str, api_key: SecretStr, transport=None):
         quiet_http_logs()
+        self.supports_wait = False
         self.http = httpx.AsyncClient(base_url=base_url, transport=transport, follow_redirects=False,
                                       trust_env=False, headers={'Authorization': 'Bearer ' + api_key.get_secret_value()})
 
@@ -52,7 +53,7 @@ class GuardClient:
             data = None
         if response.status_code != expected:
             raise _error(response, data)
-        if not isinstance(data, list if path == 'v1/jobs/batch' else dict):
+        if not isinstance(data, list if path in ('v1/jobs/batch', 'v1/jobs/wait') else dict):
             raise ApiError('api_protocol')
         return data
 
@@ -67,7 +68,11 @@ class GuardClient:
             raise ApiError('api_not_ready')
 
     async def capabilities(self):
-        return await self._request('v1/capabilities')
+        caps = await self._request('v1/capabilities')
+        limits = caps.get('limits')
+        seconds = limits.get('job_wait_seconds') if isinstance(limits, dict) else None
+        self.supports_wait = type(seconds) is int and seconds >= 1
+        return caps
 
     async def queue_stats(self):
         return await self._request('v1/queue/stats')
@@ -100,7 +105,17 @@ class GuardClient:
 
     async def batch(self, ids: list[UUID]) -> dict[UUID, JobResult | MissingJob | None]:
         # Absent keys are retried. None marks a malformed or duplicate result for a known job.
-        data = await self._request('v1/jobs/batch', {'job_ids': [str(i) for i in ids]})
+        body = {'job_ids': [str(i) for i in ids]}
+        if self.supports_wait:
+            try:
+                data = await self._request('v1/jobs/wait', dict(body, timeout_seconds=1))
+            except ApiError as exc:
+                if exc.status not in (404, 405):
+                    raise
+                self.supports_wait = False
+                data = await self._request('v1/jobs/batch', body)
+        else:
+            data = await self._request('v1/jobs/batch', body)
         expected = set(ids)
         results = {}
         for item in data:

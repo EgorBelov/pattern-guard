@@ -7,7 +7,7 @@ else
 $(error MODE must be dev or local)
 endif
 
-.PHONY: dev init-local local up restart status logs stop-apps down smoke test age keygen backup restore
+.PHONY: dev init-local local up restart status logs timings stop-apps down smoke test age keygen backup restore
 
 dev:
 	@$(MAKE) MODE=dev up
@@ -30,6 +30,9 @@ status:
 
 logs:
 	$(DC) logs -f --tail 50
+
+timings:
+	@$(DC) logs --no-color --since 1h api telegram-bot | python3 deploy/timings.py
 
 stop-apps:
 	$(DC) stop telegram-bot api

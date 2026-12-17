@@ -16,6 +16,10 @@ async def claim(conn, now, *, submit=False, limit=50, profiles=None):
                 JOIN connections c ON s.chat_id IN (c.channel_id,c.discussion_chat_id) AND c.state='active'
                 WHERE s.status=ANY(%s) AND s.next_at<=%s
                 AND (%s::text[] IS NULL OR s.payload->>'profile_id'=ANY(%s::text[]))
+                AND (s.status <> 'pending_submit' OR NOT EXISTS (
+                    SELECT 1 FROM submissions prior WHERE prior.chat_id=s.chat_id
+                    AND prior.message_id=s.message_id AND prior.version<s.version
+                    AND prior.status='pending_submit'))
                 AND (s.lease_until IS NULL OR s.lease_until<=now())
                 ORDER BY s.next_at,s.id LIMIT %s FOR UPDATE OF s SKIP LOCKED
             )

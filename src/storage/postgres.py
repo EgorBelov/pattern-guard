@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 from pathlib import Path
@@ -65,6 +66,7 @@ class Storage:
     def __init__(self) -> None:
         from psycopg_pool import AsyncConnectionPool
 
+        self._waiters: dict[UUID, set[asyncio.Event]] = {}
         self.limits = {q: env_int(f"PGUARD_MAX_{q.upper()}_QUEUE_SIZE", 0, 0) for q in ("live", "audit")}
         self.pool = AsyncConnectionPool(
             database_url(),
@@ -219,6 +221,33 @@ class Storage:
             )
             return {row["job_id"]: decode_job_result(row) for row in await cur.fetchall()}
 
+    async def wait_results(self, tenant_id, integration_id, job_ids, timeout):
+        # Subscribe before reading: a commit during the SELECT must not be missed.
+        changed = asyncio.Event()
+        keys = set(job_ids)
+        for key in keys:
+            self._waiters.setdefault(key, set()).add(changed)
+        try:
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + timeout
+            while True:
+                changed.clear()
+                rows = await self.results(tenant_id, integration_id, job_ids)
+                remaining = deadline - loop.time()
+                if (remaining <= 0 or len(rows) != len(keys) or
+                        any(not r.is_current or r.status not in ('running', 'queued') for r in rows.values())):
+                    return rows
+                try:
+                    # Standalone workers cannot signal this process.
+                    await asyncio.wait_for(changed.wait(), min(remaining, 0.5))
+                except TimeoutError:
+                    pass
+        finally:
+            for key in keys:
+                self._waiters[key].discard(changed)
+                if not self._waiters[key]:
+                    del self._waiters[key]
+
     async def retry(self, tenant_id: str, integration_id: str, job_id: UUID, expected: int) -> bool:
         async with self.pool.connection() as conn:
             cur = await conn.execute("""
@@ -296,7 +325,11 @@ class Storage:
                 """,
                 (status, data, error, status != "queued", retry_delay, job_id, attempt),
             )
-            return cur.rowcount == 1
+            saved = cur.rowcount == 1
+        if saved and status != 'queued':
+            for changed in self._waiters.get(job_id, ()):
+                changed.set()
+        return saved
 
     async def get_cached_signals(self, key: str, ttl: int) -> dict | None:
         async with self.pool.connection() as conn:

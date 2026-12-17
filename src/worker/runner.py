@@ -15,6 +15,7 @@ from llm.config import LLMSettings
 from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure, warn_provider_data
 from moderation.classifier import classify_message
 from moderation.profile import ProfileStore, UnknownProfile
+from observability import timing
 from observability.history import History, observed_classification
 from settings import worker_concurrency
 from storage.postgres import MAX_ATTEMPTS, Storage
@@ -162,7 +163,8 @@ async def _consume(
         try:
             job = await storage.claim(lease_seconds)
             if job is not None:
-                await process_job(storage, gateway, profiles, job, memo)
+                with timing.attempt(job["id"], job["attempts"]):
+                    await process_job(storage, gateway, profiles, job, memo)
                 continue
         except OperationalError:
             logger.warning("Database unavailable")

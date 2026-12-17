@@ -145,6 +145,9 @@ class BaselineTests(unittest.TestCase):
         self.assertIn({"HTTPBearer": []}, capabilities["security"])
         self.assertIn("signals", schemas.pop("Capabilities")["required"])
         self.assertIn("max_score", schemas.pop("SignalInfo")["required"])
+        wait = actual["paths"].pop("/v1/jobs/wait")["post"]
+        self.assertIn({"HTTPBearer": []}, wait["security"])
+        self.assertEqual(schemas.pop("JobWait")["properties"]["timeout_seconds"]["maximum"], 5)
         batch = actual["paths"].pop("/v1/jobs/batch")["post"]
         self.assertIn({"HTTPBearer": []}, batch["security"])
         self.assertEqual(schemas.pop("JobBatch")["properties"]["job_ids"]["maxItems"], 100)

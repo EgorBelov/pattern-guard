@@ -257,6 +257,65 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(stats["workers"]["active"], 1)
                 initial.return_value.close.assert_awaited_once()
 
+    async def test_wait_cleanup_and_external_finish(self):
+        from storage.postgres import Storage
+
+        with patch('main.background_worker', return_value=nullcontext()):
+            async with queue_client() as client:
+                event = dict(message_id='external', event_id='external', version=1, text='test')
+                accepted = await client.post('/v1/messages', headers=AUTHORIZATION, json=event)
+                key = UUID(accepted.json()['job_id'])
+                db = app.state.storage
+                external = Storage()
+                await external.open()
+                self.addAsyncCleanup(external.close)
+                job = await external.claim(30)
+                self.assertEqual(job['id'], key)
+                async with asyncio.timeout(4):
+                    def wait():
+                        return asyncio.create_task(db.wait_results(app.state.tenant_id, app.state.integration_id, [key], 5))
+                    first, second = wait(), wait()
+                    while len(db._waiters.get(key, ())) != 2:
+                        await asyncio.sleep(.01)
+                    first.cancel()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await first
+                    self.assertEqual(len(db._waiters[key]), 1)
+                    await external.finish(key, 1, 'failed', error='test')
+                    self.assertEqual((await second)[key].status, 'failed')
+                    self.assertFalse(db._waiters)
+
+    async def test_wait_contract_and_worker_notification(self):
+        with patch("main.background_worker", return_value=nullcontext()):
+            async with queue_client() as client:
+                event = dict(message_id='wait', event_id='wait', version=1, text='test')
+                accepted = await client.post('/v1/messages', headers=AUTHORIZATION, json=event)
+                key = accepted.json()['job_id']
+                path = '/v1/jobs/wait'
+                body = dict(job_ids=[key, key], timeout_seconds=1)
+                self.assertEqual((await client.post(path, json=body)).status_code, 401)
+                for invalid in (0, 6, True, '1'):
+                    r = await client.post(path, headers=AUTHORIZATION, json=dict(body, timeout_seconds=invalid))
+                    self.assertEqual(r.status_code, 422)
+                db = app.state.storage
+                hidden = await db.wait_results('other', 'test-integration', [UUID(key)], 1)
+                self.assertEqual(hidden, {})
+                r = await client.post(path, headers=AUTHORIZATION, json=body)
+                self.assertEqual([x['status'] for x in r.json()], ['queued', 'queued'])
+                self.assertFalse(db._waiters)
+                await db.claim(30)
+                task = asyncio.create_task(client.post(path, headers=AUTHORIZATION, json=body))
+                async with asyncio.timeout(3):
+                    while not db._waiters:
+                        await asyncio.sleep(.01)
+                    signal, = db._waiters[UUID(key)]
+                    await db.finish(UUID(key), 1, 'failed', error='test')
+                    self.assertTrue(signal.is_set())
+                    rows = (await task).json()
+                self.assertEqual([x['status'] for x in rows], ['failed', 'failed'])
+                self.assertFalse(db._waiters)
+                self.assertEqual(await db.wait_results('other', 'test-integration', [UUID(key)], 1), {})
+
     async def test_batch_in_order_with_duplicates_and_hidden_ids(self):
         with patch("main.background_worker", return_value=nullcontext()):
             async with queue_client() as client:

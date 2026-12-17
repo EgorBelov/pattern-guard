@@ -1,5 +1,8 @@
+import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from .. import timing
 from ..clients.common import ApiError
 from ..db import cases, connections, inbox
 from ..ui import audit, commands
@@ -12,13 +15,19 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
+@dataclass(frozen=True)
+class Enqueued:
+    submission: int
+    stamp: int | None
+
+
 async def _enqueue(conn, row, settings, now):
     context = await inbox.context(conn, row, now)
     payload = build_event(row, context, settings.service.profile_id)
-    await inbox.enqueue(conn, row, payload, now)
+    return await inbox.enqueue(conn, row, payload, now)
 
 
-async def _ingest(conn, settings, message, update_id, now):
+async def _ingest(conn, settings, message, update_id, now, stamp):
     if isinstance(message, str):
         return message
     channel = settings.telegram.channel_id
@@ -60,8 +69,7 @@ async def _ingest(conn, settings, message, update_id, now):
         return skip
     if row['link_status'] == 'pending_link':
         return 'pending_link'
-    await _enqueue(conn, row, settings, now)
-    return 'enqueued'
+    return Enqueued(await _enqueue(conn, row, settings, now), stamp)
 
 
 async def _source(conn, settings, update, uid, now):
@@ -86,15 +94,17 @@ async def _source(conn, settings, update, uid, now):
                 await conn.execute("""UPDATE messages SET body=NULL,skip_reason='paused_edit',link_status='unlinked'
                     WHERE chat_id=%s AND message_id=%s AND link_status='pending_link'""", (chat_id, mid))
         return 'other_chat'
-    return await _ingest(conn, scoped, parse_update(update, scoped), uid, now)
+    stamp = raw.get('edit_date' if fields[0].startswith('edited_') else 'date')
+    return await _ingest(conn, scoped, parse_update(update, scoped), uid, now, stamp)
 
 
-async def apply_update(conn, settings, update, now, *, advance=False, handler=None):
+async def apply_update(conn, settings, update, now, *, advance=False, handler=None, received=None):
     uid = update.get('update_id') if isinstance(update, dict) else None
     if type(uid) is not int or not 0 <= uid < 2**63 - 1:
         raise ApiError('invalid_update_id')
     bot = settings.telegram.bot_id
-    response = None
+    response = event = None
+    started = time.monotonic()
     async with conn.transaction():
         cur = await conn.execute('''
             INSERT INTO telegram_updates(bot_id,update_id,outcome,received_at) VALUES (%s,%s,'received',%s)
@@ -107,6 +117,8 @@ async def apply_update(conn, settings, update, now, *, advance=False, handler=No
                 outcome = 'private'
             else:
                 outcome = await _source(conn, settings, update, uid, now)
+                if isinstance(outcome, Enqueued):
+                    event, outcome = outcome, 'enqueued'
             await conn.execute('UPDATE telegram_updates SET outcome=%s WHERE bot_id=%s AND update_id=%s',
                                (outcome, bot, uid))
         if advance:
@@ -118,6 +130,11 @@ async def apply_update(conn, settings, update, now, *, advance=False, handler=No
             ''', (now - timedelta(days=7), uid + 1, uid + 1, now, now, bot))
             if cur.rowcount != 1:
                 raise ApiError('polling_identity_mismatch')
+    if event is not None:
+        stamp = event.stamp
+        start = (received or now).timestamp()
+        age = round((start - stamp) * 1000) if type(stamp) is int and 0 < stamp <= start else None
+        timing.emit('intake', event.submission, start=round(start * 1000), age_ms=age, db_ms=timing.elapsed(started))
     return response if handler else outcome
 
 
@@ -143,6 +160,7 @@ async def receive_once(pool, telegram, settings, clock=utcnow, *, guard=None):
     async with pool.connection() as conn:
         offset = await inbox.read_offset(conn, clock())
     updates = await telegram.get_updates(offset)
+    received = clock()
     async with pool.connection() as conn:
         now = clock()
         await conn.execute("""UPDATE polling_state SET delete_after=%s WHERE last_poll_at<=%s
@@ -158,7 +176,7 @@ async def receive_once(pool, telegram, settings, clock=utcnow, *, guard=None):
                 if isinstance(chat, dict) and type(chat.get('id')) is int and -(2**63) < chat['id'] < 0:
                     await recheck(pool, telegram, settings, chat['id'])
                 user, handler = await commands.prepare(conn, update, telegram, settings, guard, clock())
-            response = await apply_update(conn, settings, update, clock(), advance=True, handler=handler)
+            response = await apply_update(conn, settings, update, clock(), advance=True, handler=handler, received=received)
             if handler and response:
                 try:
                     await respond(conn, telegram, user, update, response)
@@ -191,5 +209,7 @@ async def resolve_links_once(pool, settings, clock=utcnow):
                 row['root_message_id'] = root
                 scoped = await connections.scoped_settings(conn, settings, chat)
                 if scoped and scoped.behavior.moderate_comments:
-                    await _enqueue(conn, row, scoped, now)
+                    submission = await _enqueue(conn, row, scoped, now)
+                    timing.emit('intake', submission, start=round(row['received_at'].timestamp() * 1000),
+                                age_ms=None, db_ms=None)
     return len(pending)

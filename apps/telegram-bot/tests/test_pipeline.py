@@ -70,6 +70,7 @@ class TestPipeline(FlowCase):
                 return telegram_response(req, [pending.pop()])
             return telegram_response(req)
 
+        trace = self.enterContext(self.assertLogs("pguard_tg.timing", "INFO"))
         recommendations = []
         async with clients(cfg, httpx.MockTransport(telegram), transport) as (tg, guard):
             await probe(tg, guard, self.settings, await connections.pairs(self.conn))
@@ -119,6 +120,14 @@ class TestPipeline(FlowCase):
                     self.assertEqual(await cards.refresh_once(self.pool, tg, self.clock), 1)
                     self.assertEqual(edited[0]['message_id'], 32)
                     self.assertEqual(edited[0]['reply_markup'], {'inline_keyboard': []})
+        events = [json.loads(r.getMessage().split(' ', 1)[1]) for r in trace.records]
+        card, = [e for e in events if e['stage'] == 'card']
+        stages = {e['stage']: e for e in events if e['submission'] == card['submission']}
+        self.assertEqual(set(stages), {'intake', 'submit', 'result', 'card'})
+        self.assertEqual(stages['submit']['job'], stages['result']['job'])
+        self.assertGreaterEqual(card['sent'], stages['result']['received'])
+        self.assertNotIn('тестмаркер', json.dumps(events, ensure_ascii=False))
+        self.assertNotIn(str(OWNER), str(events))
         self.assertEqual(recommendations, ['allow', 'review', 'allow', 'allow'])
         self.assertEqual(await self.scalar('SELECT next_offset FROM polling_state'), 507)
         self.assertEqual(await self.scalar('SELECT count(*) FROM submissions WHERE payload IS NOT NULL'), 0)

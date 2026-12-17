@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import Field
 
-from contracts.models import Accepted, Contract, Feedback, JobBatch, JobResult, MissingJob
+from contracts.models import MAX_JOB_WAIT, Accepted, Contract, Feedback, JobBatch, JobResult, MissingJob
 from storage.postgres import EventConflict
 
 from ..dependencies import QueueStorage
@@ -25,6 +25,17 @@ async def get_job(job_id: UUID, request: Request, storage: QueueStorage) -> JobR
 async def batch_jobs(batch: JobBatch, request: Request, storage: QueueStorage) -> list[JobResult | MissingJob]:
     state = request.app.state
     results = await storage.results(state.tenant_id, state.integration_id, batch.job_ids)
+    return [results.get(job_id) or MissingJob(job_id=job_id) for job_id in batch.job_ids]
+
+
+class JobWait(JobBatch):
+    timeout_seconds: int = Field(default=1, strict=True, ge=1, le=MAX_JOB_WAIT)
+
+
+@router.post("/jobs/wait")
+async def wait_jobs(batch: JobWait, request: Request, storage: QueueStorage) -> list[JobResult | MissingJob]:
+    state = request.app.state
+    results = await storage.wait_results(state.tenant_id, state.integration_id, batch.job_ids, batch.timeout_seconds)
     return [results.get(job_id) or MissingJob(job_id=job_id) for job_id in batch.job_ids]
 
 

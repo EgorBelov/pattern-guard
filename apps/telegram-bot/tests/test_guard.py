@@ -16,6 +16,25 @@ class TestGuard(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(client.close)
         return client
 
+    async def test_wait_capability_and_downgrade(self):
+        paths = []
+        key = uuid4()
+
+        def handler(req):
+            paths.append(req.url.path)
+            if req.url.path == '/v1/capabilities':
+                return httpx.Response(200, json={'limits': {'job_wait_seconds': 5}})
+            if req.url.path == '/v1/jobs/wait':
+                self.assertEqual(json.loads(req.content), {'job_ids': [str(key)], 'timeout_seconds': 1})
+                return httpx.Response(404, json={})
+            return httpx.Response(200, json=[{'job_id': str(key), 'error': 'not_found'}])
+
+        guard = self.client(handler)
+        await guard.capabilities()
+        for _ in range(2):
+            self.assertIsInstance((await guard.batch([key]))[key], MissingJob)
+        self.assertEqual(paths, ['/v1/capabilities', '/v1/jobs/wait', '/v1/jobs/batch', '/v1/jobs/batch'])
+
     async def test_queue_requests(self):
         event = SCENARIO['expected_events'][0]
         key, missing = uuid4(), uuid4()

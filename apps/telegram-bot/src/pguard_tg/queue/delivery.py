@@ -1,10 +1,12 @@
 import logging
 import random
+import time
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
 from psycopg.errors import UniqueViolation
 
+from .. import timing
 from ..clients.common import ApiError
 from ..clients.contracts import MissingJob
 from ..db import jobs
@@ -49,6 +51,7 @@ async def submit_once(pool, guard, clock=utcnow, *, profiles=None):
         await _finish(pool, job, clock(), status='expired')
         return 1
     try:
+        start = time.monotonic()
         job_id = await guard.submit(job['payload'])
     except ApiError as exc:
         now = clock()
@@ -58,13 +61,16 @@ async def submit_once(pool, guard, clock=utcnow, *, profiles=None):
     else:
         now = clock()
         try:
-            await _finish(pool, job, now, status='submitted', job_id=job_id, next_at=now + timedelta(seconds=1))
+            duration = timing.elapsed(start)
+            due = now if guard.supports_wait else now + timedelta(seconds=1)
+            if await _finish(pool, job, now, status='submitted', job_id=job_id, next_at=due):
+                timing.emit('submit', job['id'], job=str(job_id), api_ms=duration, accepted=round(now.timestamp()*1000))
         except UniqueViolation:
             await _finish(pool, job, now, status='protocol_error', error='duplicate_job_id')
     return 1
 
 
-def _result(job, results, now, settings):
+def _result(job, results, now, settings, *, waiting=False):
     job_id = job['job_id']
     if job_id not in results:
         return _recover(job, ApiError('batch_incomplete', retryable=True), now)
@@ -77,17 +83,20 @@ def _result(job, results, now, settings):
         return dict(status='superseded')
     if item.status in ('queued', 'running'):
         stalled = now - job['submitted_at'] >= timedelta(minutes=settings.behavior.stall_minutes)
-        delay = 30 if stalled else (1 if job['attempts'] < 10 else 2)
+        delay = 0 if waiting else (1 if job['attempts'] < 10 else 2)
+        if stalled:
+            delay = 30
         return dict(status='stalled' if stalled else 'submitted', next_at=now + timedelta(seconds=delay))
     return dict(status=item.status, result=item.model_dump(mode='json'), error=item.error)
 
 
-async def poll_once(pool, guard, settings, limit=50, clock=utcnow):
+async def poll_once(pool, guard, settings, limit=50, clock=utcnow, *, notify=None):
     async with pool.connection() as conn:
         claimed = await jobs.claim(conn, clock(), limit=limit)
     if not claimed:
         return 0
     try:
+        start = time.monotonic()
         results = await guard.batch([job['job_id'] for job in claimed])
     except ApiError as exc:
         for job in claimed:
@@ -96,7 +105,19 @@ async def poll_once(pool, guard, settings, limit=50, clock=utcnow):
         if _pause(exc):
             raise
     else:
+        duration = timing.elapsed(start)
+        received = round(clock().timestamp() * 1000)
         for job in claimed:
             now = clock()
-            await _finish(pool, job, now, behavior=settings.behavior, **_result(job, results, now, settings))
+            fields = _result(job, results, now, settings, waiting=guard.supports_wait)
+            saved = await _finish(pool, job, now, behavior=settings.behavior, **fields)
+            if saved and (result := fields.get('result')):
+                review = (result.get('verdict') or {}).get('recommendation') == 'review'
+                if notify and (fields['status'] == 'needs_review' or review):
+                    notify()
+                timing.emit('result', job['id'], job=str(job['job_id']), status=fields['status'],
+                            attempts=result['attempts'], received=received, poll_ms=duration,
+                            created=timing.timestamp(result.get('created_at')),
+                            started=timing.timestamp(result.get('started_at')),
+                            finished=timing.timestamp(result.get('finished_at')))
     return len(claimed)

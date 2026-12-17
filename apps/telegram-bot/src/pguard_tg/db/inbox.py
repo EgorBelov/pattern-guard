@@ -103,11 +103,12 @@ async def insert_message(conn, message, version, event_id, parent, root, skip, n
 
 
 async def enqueue(conn, message, payload, now):
-    await conn.execute('''
+    cur = await conn.execute('''
         INSERT INTO submissions(chat_id,message_id,version,status,payload,context_snapshot,next_at)
-        VALUES (%s,%s,%s,'pending_submit',%s,%s,%s)
+        VALUES (%s,%s,%s,'pending_submit',%s,%s,%s) RETURNING id
     ''', (message['chat_id'], message['message_id'], message['version'],
           Jsonb(payload), Jsonb(payload['context']), now))
+    return (await cur.fetchone())[0]
 
 
 async def pending(conn, now):

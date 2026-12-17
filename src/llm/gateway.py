@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from contracts.models import (
     ContextMessage, MessageWithContext, RoutingSignals, Signals, SignalsBase, Usage, build_signals_model,
 )
+from observability import timing
 from observability.stats import Stats
 from registry import Registry, get_registry
 from utils.masking import mask_texts
@@ -209,6 +210,7 @@ class Gateway:
             body["max_tokens"] = settings.max_tokens
 
         payload, metrics = await self._complete(body, retry_format=retry_format, refinement=refinement)
+        validating = time.monotonic()
         try:
             signals = parse_signals(payload, local_message, signal_model)
             for entry in signals.evidence:
@@ -223,6 +225,8 @@ class Gateway:
                            exc.reason, settings.provider, model, 2 if retry_format else 1)
             exc.metrics = metrics
             raise
+        finally:
+            timing.elapsed("validation_ms", validating)
         return ModelResult(signals, metrics.usage, metrics.latency_ms)
 
     async def _complete(self, body: dict, *, retry_format: bool, refinement: bool) -> tuple[object, CallMetrics]:
@@ -231,9 +235,12 @@ class Gateway:
         failure = None
         payload = None
         usage = None
+        waiting = time.monotonic()
         try:
             async with asyncio.timeout(settings.timeout):
                 async with self.limiter.slot() as generation:
+                    timing.elapsed("limiter_ms", waiting)
+                    timing.record("calls")
                     if retry_format:
                         self.stats.format_retries += 1
                     started = time.monotonic()
@@ -260,13 +267,18 @@ class Gateway:
                 usage = read_usage(payload, settings.provider)
             else:
                 status = response.status_code
+                if status == 429:
+                    timing.record("throttled")
                 failure = ProviderFailure(
                     f"provider_http_{status}",
                     temporary=status in (408, 429) or 500 <= status < 600,
                     retry_after=retry_after_seconds(response.headers.get("Retry-After")),
                 )
         finally:
-            if latency_ms is not None:
+            if latency_ms is None:
+                timing.elapsed("limiter_ms", waiting)
+            else:
+                timing.record("provider_ms", latency_ms)
                 self.stats.record_call(latency_ms, usage)
                 stage = "refinement" if refinement else "format_retry" if retry_format else "first"
                 self.stats.economics.record(settings.provider, body["model"], stage, usage,

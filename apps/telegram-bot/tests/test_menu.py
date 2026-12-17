@@ -85,6 +85,25 @@ class TestMenu(UIFlow):
         await self.notify()
         self.assertEqual(await self.scalar('SELECT sent_at-first_sent_at FROM notifications'), timedelta(minutes=1))
 
+    async def test_card_budget_and_retry_after(self):
+        budget = cards.CardPacer()
+        for _ in range(3):
+            self.assertTrue(budget.reserve(1, 100))
+        self.assertFalse(budget.reserve(1, 100.9))
+        self.assertTrue(budget.reserve(2, 100.9))
+        self.assertEqual(budget.blocked(100.9), [1])
+        self.assertTrue(budget.reserve(1, 101))
+        budget = cards.CardPacer()
+        await self.review(post=True, mid=44)
+        await self.review(post=True, mid=45)
+        error = ApiError('telegram_rate_limit', status=429, retryable=True, retry_after=20)
+        with patch.object(self.telegram, 'send', side_effect=error) as send:
+            for expected in (1, 0):
+                self.assertEqual(await cards.notify_once(self.pool, self.telegram, self.clock, pacer=budget), expected)
+            send.assert_awaited_once()
+        self.assertEqual(await self.scalar("SELECT count(*) FROM notifications WHERE delivery_status='pending'"), 2)
+        self.assertEqual(await self.scalar('SELECT max(next_at) FROM notifications'), self.now + timedelta(seconds=20))
+
     async def test_slow_check_does_not_block_second_card(self):
         first = await self.review(post=True, mid=44)
         second = await self.review(post=True, mid=45)

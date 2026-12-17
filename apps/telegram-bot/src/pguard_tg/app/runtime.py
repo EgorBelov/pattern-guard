@@ -47,22 +47,36 @@ class Availability:
     accepting: bool = False
     retry_at: float = 0
     profiles: tuple[str, ...] = ()
+    paused_until: float = 0
 
     async def refresh(self, guard):
         try:
             status = await guard.status()
-            self.batch, self.accepting = await check_guard(guard, status)
+            batch, accepting = await check_guard(guard, status)
+            if asyncio.get_running_loop().time() < self.paused_until:
+                return
+            self.batch, self.accepting = batch, accepting
             self.profiles = tuple(status.profiles)
         except ApiError as exc:
             self.batch, self.accepting = 0, False
             logger.warning('guard_unavailable code=%s', exc.code)
-            self.retry_at = asyncio.get_running_loop().time() + max(30, exc.retry_after)
+            self.retry_at = max(self.paused_until, asyncio.get_running_loop().time() + max(30, exc.retry_after))
         else:
             self.retry_at = asyncio.get_running_loop().time() + 30
 
 
-async def _repeat(step, interval=0.5):
+class Wakeup:
+    def __init__(self):
+        self.event = asyncio.Event()
+
+    def signal(self):
+        self.event.set()
+        self.event = asyncio.Event()
+
+
+async def _repeat(step, interval=0.5, *, wake=None):
     while True:
+        event = wake.event if wake else None
         try:
             worked = await step()
         except (psycopg.OperationalError, PoolTimeout):
@@ -74,7 +88,15 @@ async def _repeat(step, interval=0.5):
             logger.warning('temporary_failure code=%s', exc.code)
             await asyncio.sleep(max(1, exc.retry_after))
         else:
-            await asyncio.sleep(0 if worked else interval)
+            if worked:
+                await asyncio.sleep(0)
+            elif event is None:
+                await asyncio.sleep(interval)
+            else:
+                try:
+                    await asyncio.wait_for(event.wait(), interval() if callable(interval) else interval)
+                except TimeoutError:
+                    pass
 
 
 async def serve(pool, owner, telegram, guard, settings, stop):
@@ -87,6 +109,15 @@ async def serve(pool, owner, telegram, guard, settings, stop):
     state = Availability()
     installed = {}
     checking = set()
+    pacer = cards.CardPacer()
+    outgoing, results, notices = Wakeup(), Wakeup(), Wakeup()
+
+    async def receive():
+        count = await ingest.receive_once(pool, telegram, settings, guard=guard)
+        if count:
+            outgoing.signal()
+            notices.signal()
+        return count
 
     async def monitor():
         while True:
@@ -98,6 +129,8 @@ async def serve(pool, owner, telegram, guard, settings, stop):
         while True:
             if asyncio.get_running_loop().time() >= state.retry_at:
                 await state.refresh(guard)
+                outgoing.signal()
+                results.signal()
             await asyncio.sleep(1)
 
     async def deliver(submit):
@@ -105,14 +138,19 @@ async def serve(pool, owner, telegram, guard, settings, stop):
             return 0
         try:
             if submit:
-                return await delivery.submit_once(pool, guard, profiles=state.profiles)
-            return await delivery.poll_once(pool, guard, settings, state.batch)
+                count = await delivery.submit_once(pool, guard, profiles=state.profiles)
+                if count:
+                    results.signal()
+                return count
+            return await delivery.poll_once(pool, guard, settings, state.batch, notify=notices.signal)
         except ApiError as exc:
             # Queue saturation must not stop reading already accepted jobs.
             if not submit or exc.status != 429:
                 state.batch = 0
             state.accepting = False
-            state.retry_at = asyncio.get_running_loop().time() + max(1 if exc.status == 429 else 30, exc.retry_after)
+            delay = max(1 if exc.status == 429 else 30, exc.retry_after)
+            state.paused_until = max(state.paused_until, asyncio.get_running_loop().time() + delay)
+            state.retry_at = state.paused_until
             logger.warning('delivery_paused code=%s', exc.code)
             return 0
 
@@ -121,8 +159,7 @@ async def serve(pool, owner, telegram, guard, settings, stop):
         await recheck(pool, telegram, settings)
 
     async def notify():
-        if await cards.notify_once(pool, telegram, settings=settings, checking=checking):
-            await asyncio.sleep(1)
+        return await cards.notify_once(pool, telegram, settings=settings, checking=checking, pacer=pacer)
 
     async def resolve():
         await ingest.resolve_links_once(pool, settings)
@@ -130,13 +167,15 @@ async def serve(pool, owner, telegram, guard, settings, stop):
     try:
         async with asyncio.TaskGroup() as group:
             tasks = [group.create_task(coro) for coro in (
-                monitor(), refresh(), _repeat(lambda: ingest.receive_once(pool, telegram, settings, guard=guard)),
-                _repeat(verify), _repeat(notify), _repeat(notify), _repeat(lambda: cards.refresh_once(pool, telegram, settings=settings)),
+                monitor(), refresh(), _repeat(receive),
+                _repeat(verify), *(_repeat(notify, pacer.delay, wake=notices) for _ in range(2)),
+                _repeat(lambda: cards.refresh_once(pool, telegram, settings=settings)),
                 _repeat(lambda: decisions.execute_once(pool, telegram, guard, settings)),
                 _repeat(lambda: feedback.finalize_once(pool)), _repeat(lambda: feedback.send_once(pool, guard)),
                 _repeat(lambda: menu.sync(pool, telegram, settings, installed), 5),
                 _repeat(lambda: stream.refresh_once(pool, telegram, settings)),
-                _repeat(resolve, 5), _repeat(lambda: deliver(True)), _repeat(lambda: deliver(False)),
+                _repeat(resolve, 5), *(_repeat(lambda: deliver(True), wake=outgoing) for _ in range(4)),
+                _repeat(lambda: deliver(False), wake=results),
             )]
             await stop.wait()
             for task in tasks:
