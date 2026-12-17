@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pattern Guard — защита прототипа</title>
-<meta name="description" content="Слайды об архитектуре Pattern Guard, обработке сообщений, первом пилоте и переходе к продукту.">
+<meta name="description" content="Слайды об архитектуре Pattern Guard, обработке сообщений, Telegram, качестве DeepSeek и GigaChat, задержках и планах.">
 <style>
 :root {
   color-scheme: light;
@@ -118,6 +118,18 @@ th:first-child, td:first-child { padding-left: 0 }
   .lead { font-size: 14pt }
   .two { grid-template-columns: minmax(0,1.14fr) minmax(0,1fr) }
 }
+.slide { overflow-wrap: anywhere }
+.slide table { font-size: 1em; font-variant-numeric: tabular-nums }
+thead { color: var(--accent) }
+tbody th { font-weight: 550 }
+tbody tr:nth-child(even) { background: var(--card) }
+.slide-footer:empty { display: none }
+@media screen and (max-width: 600px) {
+  .slide table { font-size: .88em; table-layout: fixed }
+  .slide th, .slide td { padding-inline: .16em }
+  .slide th:first-child { width: 34% }
+  .slide h1 { font-size: clamp(2rem, 11vw, 3rem) }
+}
 </style>
 </head>
 <body>
@@ -133,134 +145,369 @@ th:first-child, td:first-child { padding-left: 0 }
   </header>
   <main class="deck" id="deck" aria-label="Презентация Pattern Guard">
     <section class="slide intro" id="start" aria-labelledby="start-title">
-      <p class="eyebrow">Защита текущего этапа · декабрь 2026</p>
+      <p class="eyebrow">01 / Закрытый стенд · 17 декабря 2026</p>
       <h1 id="start-title" tabindex="-1">Pattern Guard</h1>
-      <p class="lead">Помощник модератора для русскоязычных комментариев</p>
-      <p class="callout">Ядро классификации работает. Первую оценку качества получили на выборке из 300 реплик. Следующая веха — интерфейс модератора в Telegram и подключение к каналу.</p>
-      <p class="mono">Докладчик: Белов Егор · команда из 4 человек</p>
-      <template class="note">Начни с границы этапа: показываем работающее ядро и результаты ручной сверки. Готовый Telegram-бот и продакшен пока не заявляем.</template>
+      <p class="lead">Какие сообщения отправить модератору, если обсуждение идёт быстрее, чем человек успевает его читать?</p>
+      <p class="mono">Telegram · Python / FastAPI · PostgreSQL · GigaChat</p>
+      <p class="callout">Модель выделяет признаки. Правила сообщества определяют, что показать. Действие подтверждает человек.</p>
+      <div class="slide-footer sources"><a href="defense-guide.md">Архитектура и код</a><a href="#pilot">Сравнение моделей</a><a href="#latency">Задержка</a><a href="#next">Планы</a></div>
+      <template class="note">Начните с двух похожих сообщений на следующем слайде. Для короткой защиты маршрут указан в памятке. Стрелки переключают слайды, N открывает заметки.</template>
     </section>
 
     <section class="slide" id="why" aria-labelledby="why-title">
-      <p class="eyebrow">01 / Проект</p>
-      <h2 id="why-title" tabindex="-1">Что проверять вручную?</h2>
-      <p class="lead">Когда комментариев много, администратору канала сложно быстро найти сообщения, требующие внимания, и не принять обычную критику за нарушение.</p>
-      <div class="grid three">
-        <article class="card"><p class="marker">01</p><h3>На входе</h3><p>Комментарий и, если доступно, контекст ветки.</p></article>
-        <article class="card"><p class="marker">02</p><h3>На выходе</h3><p>Оценки по признакам, цитата из реплики при необходимости и причина рекомендации.</p></article>
-        <article class="card"><p class="marker">03</p><h3>Решение за человеком</h3><p><code>allow</code> — оставить без ручной проверки, <code>review</code> — показать модератору. Ядро ничего не удаляет.</p></article>
+      <p class="eyebrow">02 / Демонстрация · вымышленные примеры</p>
+      <h2 id="why-title" tabindex="-1">Критика или личный выпад?</h2>
+      <p class="lead">Обе реплики выражают недовольство. Только одна направлена против человека.</p>
+      <div class="grid">
+        <article class="card"><h3>«В расчёте неверный итог»</h3><p>Негатив 1, травля 0. Автор указывает на ошибку. В стандартном профиле карточка не нужна.</p></article>
+        <article class="card"><h3>«Ты идиот, считать не умеешь»</h3><p>Травля 2, мат 0. Прямое оскорбление без обсценной лексики. Модератор получает карточку.</p></article>
       </div>
-      <p class="slide-footer">Первые пользователи — владельцы Telegram-каналов и модераторы их сообществ.</p>
-      <template class="note">Сформулируй пользу без слова «блокировка»: мы экономим время модератора и показываем, почему реплика привлекла внимание. Негатив в адрес продукта сам по себе не равен травле человека.</template>
+      <p class="callout">Это ожидаемые оценки по инструкции, а не сохранённые ответы модели.</p>
+      <div class="slide-footer sources"><a href="defense-guide.md#classes">Шкалы и примеры</a><a href="../src/registry/classes.json">Реестр</a></div>
+      <template class="note">Если отбирать всё негативное, модератор получит и полезную критику. Поиск только мата, наоборот, пропустит вторую реплику. Предполагаем, что других оснований для проверки нет.</template>
     </section>
 
     <section class="slide" id="core" aria-labelledby="core-title">
-      <p class="eyebrow">02 / Что работает сейчас</p>
-      <h2 id="core-title" tabindex="-1">Сигналы модели и правила модерации</h2>
-      <div class="grid">
-        <article class="card"><h3>Модель оценивает</h3><p>Четыре независимых сигнала — мат, спам, травля и интенсивность негатива. Модель возвращает оценки и подтверждающие цитаты.</p></article>
-        <article class="card"><h3>Код применяет профиль</h3><p>Пороговые значения и стоп-слова сообщества определяют, когда нужна ручная проверка.</p></article>
+      <p class="eyebrow">03 / Реализовано · контракт</p>
+      <h2 id="core-title" tabindex="-1">Что именно решает система</h2>
+      <p class="lead">Одна реплика может получить несколько ненулевых оценок. Это не выбор одного класса из шести.</p>
+      <div class="grid three">
+        <article class="card"><h3>Сигналы</h3><p>Модель указывает баллы, фрагменты реплики и потребность в контексте. Шкала описывает выраженность, а не вероятность.</p></article>
+        <article class="card"><h3>Рекомендация</h3><p>Профиль <code>default</code> направляет на проверку мат, спам или травлю выше нуля. Остальные три оценки сохраняет.</p></article>
+        <article class="card"><h3>Действие</h3><p><code>allow</code> не требует карточки. При <code>review</code> человек может оставить сообщение. Автоматического удаления нет.</p></article>
       </div>
-      <p class="callout">Например, профиль <code>default</code> направит травлю модератору, а негатив о продукте без других срабатываний получит <code>allow</code>.</p>
-      <template class="note">На одной и той же оценке два сообщества могут получить разные рекомендации. Профили позволяют задавать правила без изменения промпта.</template>
+      <p class="callout"><code>needs_review</code> — состояние задания без пригодного вердикта. Бот тоже открывает кейс, но не приписывает модели нарушение.</p>
+      <div class="slide-footer sources"><a href="defense-guide.md">Архитектура и код</a></div>
+      <template class="note">Порог можно изменить для отдельного сообщества. Например, включить групповую нападку с уровня 2. Совпадения со стоп-словами, нехватка ожидаемого контекста и защитные проверки рассматриваются отдельно.</template>
+    </section>
+
+    <section class="slide" id="binary" aria-labelledby="binary-title">
+      <p class="eyebrow">04 / Классы · 1 и 2 из 6</p>
+      <h2 id="binary-title" tabindex="-1">Мат и спам: два разных вопроса</h2>
+      <p class="lead">Для каждого признака 0 означает отсутствие, 1 — наличие.</p>
+      <div class="grid">
+        <article class="card"><h3>Мат · profanity</h3><p>Русская обсценная лексика и производные, включая замены букв, транслит и разрывы. Считается даже в цитате или похвале. «Блин» и «идиот» сами по себе не мат.</p></article>
+        <article class="card"><h3>Спам · spam</h3><p>Нерелевантная реклама, шаблонные приглашения, мошеннические предложения. Важны связь с темой и призыв перейти. Одна ссылка не доказывает спам.</p></article>
+      </div>
+      <p class="callout">«Вот инструкция по установке» со ссылкой в ответ на вопрос уместно. Приглашение заработать в той же ветке — повод проверить спам.</p>
+      <div class="slide-footer sources"><a href="defense-guide.md#classes">Шкалы и примеры</a><a href="../src/registry/classes.json">Реестр</a></div>
+      <template class="note">Один текст не доказывает массовую рассылку. Повторяемость надо устанавливать по серии событий. Оба бинарных сигнала включены в стандартном профиле.</template>
+    </section>
+
+    <section class="slide" id="tone" aria-labelledby="tone-title">
+      <p class="eyebrow">05 / Классы · 3 и 4 из 6</p>
+      <h2 id="tone-title" tabindex="-1">Насколько резко и против кого?</h2>
+      <p class="lead">Негатив измеряет тон автора. Травля требует выпада против конкретного участника.</p>
+      <table><thead><tr><th scope="col">Балл</th><th scope="col">Негатив · negative_intensity</th><th scope="col">Травля · harassment</th></tr></thead><tbody>
+        <tr><th scope="row">0</th><td>Нейтрально или позитивно</td><td>Нет личной нападки</td></tr>
+        <tr><th scope="row">1</th><td>Спокойное замечание о недостатке</td><td>Колкость, снисходительность</td></tr>
+        <tr><th scope="row">2</th><td>Явная отрицательная оценка, раздражение</td><td>Прямое оскорбление, унижение</td></tr>
+        <tr><th scope="row">3</th><td>Резкое неприятие, враждебность</td><td>Преследование, призыв присоединиться к нападке</td></tr>
+      </tbody></table>
+      <p class="callout">«Это ужасное обновление!!!» может получить негатив 3 и травлю 0. Сильная эмоция не доказывает нападку.</p>
+      <div class="slide-footer sources"><a href="defense-guide.md#classes">Шкалы и примеры</a><a href="../src/registry/classes.json">Реестр</a></div>
+      <template class="note">Для травли учитываем видимые повторы против одного адресата. Осуждение чужого оскорбления не равно собственной атаке. Негатив в default сам по себе не открывает кейс.</template>
+    </section>
+
+    <section class="slide" id="topics" aria-labelledby="topics-title">
+      <p class="eyebrow">06 / Классы · 5 и 6 из 6</p>
+      <h2 id="topics-title" tabindex="-1">Тема разговора и групповая нападка</h2>
+      <p class="lead">Для политики важна роль темы, для нападки — связь унижения с принадлежностью к группе.</p>
+      <table><thead><tr><th scope="col">Балл</th><th scope="col">Политика · politics</th><th scope="col">Нападка · identity_attack</th></tr></thead><tbody>
+        <tr><th scope="row">0</th><td>Темы нет. «Политика возвратов» не подходит</td><td>Упоминание группы без выпада</td></tr>
+        <tr><th scope="row">1</th><td>Выборы упомянуты между делом</td><td>Уничижительный стереотип</td></tr>
+        <tr><th scope="row">2</th><td>Решение органа власти — основная тема</td><td>Прямое унижение из-за признака</td></tr>
+        <tr><th scope="row">3</th><td>Такого уровня нет</td><td>Дегуманизация, призыв изгнать или причинить вред</td></tr>
+      </tbody></table>
+      <p class="callout">Критика правительства не означает нападку на народ. Для ненулевой оценки нужен фрагмент самой реплики.</p>
+      <div class="slide-footer sources"><a href="defense-guide.md#classes">Шкалы и примеры</a><a href="../src/registry/classes.json">Реестр</a></div>
+      <template class="note">Не выводим убеждения автора или его принадлежность к группе. Упоминание страны не доказывает политическую тему. Оба класса отключены для маршрутизации по умолчанию, но не для оценки.</template>
     </section>
 
     <section class="slide" id="architecture" aria-labelledby="architecture-title">
-      <p class="eyebrow">03 / Архитектура</p>
-      <h2 id="architecture-title" tabindex="-1">Два маршрута в один классификатор</h2>
-      <div class="architecture">
-        <div class="stack">
-          <article class="card"><h3>Прямой API</h3><p>FastAPI · <code>POST /v1/classify</code></p></article>
-          <article class="card"><h3>Очередь</h3><p>FastAPI · <code>POST /v1/messages</code></p><p>PostgreSQL хранит задания, воркер забирает их в обработку.</p></article>
-        </div>
-        <span class="flow-arrow" aria-hidden="true">→</span>
-        <article class="card callout"><h3>Общий классификатор</h3><p>Кэш оценок и правила профиля</p></article>
-        <span class="flow-arrow" aria-hidden="true">↔</span>
-        <article class="card"><h3>LLM-шлюз</h3><p>Готовит запрос и проверяет ответ.</p><p>Провайдер выбирается в конфигурации · DeepSeek или Groq.</p></article>
+      <p class="eyebrow">07 / Реализовано · Docker Compose</p>
+      <h2 id="architecture-title" tabindex="-1">Три контейнера, две границы данных</h2>
+      <p class="lead">Бот знает Telegram. Ядро знает правила классификации. Между приложениями — только HTTP v1 с ключом.</p>
+      <div class="grid three">
+        <article class="card"><h3>telegram-bot</h3><p>Принимает обновления, связывает комментарий с постом, хранит версии, права, карточки и решения в своей базе.</p></article>
+        <article class="card"><h3>api</h3><p>FastAPI принимает события. Встроенный воркер забирает задания и обращается к провайдеру. Можно запустить воркер отдельно.</p></article>
+        <article class="card"><h3>postgres</h3><p>Один сервер PostgreSQL 16, две базы и разные роли. Бот не читает таблицы ядра. Сервер остаётся общей точкой отказа.</p></article>
       </div>
-      <p class="slide-footer">Прямой запрос возвращает вердикт сразу. Очередь выдаёт <code>job_id</code>, результат доступен через <code>GET /v1/jobs/{job_id}</code>.</p>
-      <template class="note">Прямой путь работает без PostgreSQL. В режиме очереди воркер сохраняет готовый вердикт в БД. Оба пути вызывают одну функцию classify_message и используют один формат вердикта.</template>
+      <p class="callout">Для MAX или блога нужен новый адаптер событий и действий. Переносить в него классификатор не требуется.</p>
+      <div class="slide-footer sources"><a href="defense-guide.md">Архитектура и код</a><a href="deployment.md">Развёртывание</a></div>
+      <template class="note">Разные зависимости, образы и жизненные циклы позволяют обновлять приложения отдельно при совместимом контракте. Цена — сетевые ошибки, повторная доставка и необходимость сверять версии. GigaChat — внешний сервис, не четвёртый контейнер.</template>
+    </section>
+
+    <section class="slide" id="routes" aria-labelledby="routes-title">
+      <p class="eyebrow">08 / Реализовано · HTTP v1</p>
+      <h2 id="routes-title" tabindex="-1">Два входа в один классификатор</h2>
+      <p class="lead">Прямой запрос удобен для проверки одной реплики. Для Telegram важно пережить перезапуск и задержку модели.</p>
+      <div class="grid">
+        <article class="card"><h3>Синхронно</h3><p><code>POST /v1/classify</code><br>Клиент ждёт вердикт в том же запросе. Прямой путь возможен и без PostgreSQL.</p></article>
+        <article class="card"><h3>Через очередь</h3><p><code>POST /v1/messages</code><br>Бот получает <code>job_id</code>. Через <code>/v1/jobs/wait</code> ждёт изменения сразу по группе заданий.</p></article>
+      </div>
+      <p class="callout">Оба пути вызывают <code>classify_message()</code>. Различаются доставка и обработка ошибок, а не критерии модерации.</p>
+      <div class="slide-footer sources"><a href="defense-guide.md">Архитектура и код</a><a href="../src/moderation/classifier.py">classifier.py</a></div>
+      <template class="note">Клиент узнаёт поддержку ожидания через capabilities. При старом API использует jobs/batch. Во время сна сервер не занимает соединение с базой. При недоступности очереди бот сохраняет события в собственной БД.</template>
+    </section>
+
+    <section class="slide" id="storage" aria-labelledby="storage-title">
+      <p class="eyebrow">09 / Реализовано · надёжность</p>
+      <h2 id="storage-title" tabindex="-1">Что произойдёт при повторе или сбое?</h2>
+      <p class="lead">В PostgreSQL версия сообщения, задание и квитанция приёма фиксируются вместе.</p>
+      <div class="grid three">
+        <article class="card"><h3>Повтор события</h3><p><code>accept()</code> возвращает прежний job_id при повторной доставке того же события. Правка — новая версия.</p></article>
+        <article class="card"><h3>Два воркера</h3><p><code>claim()</code> пропускает заблокированные строки через <code>SKIP LOCKED</code>. Приоритет у live перед audit.</p></article>
+        <article class="card"><h3>Зависшая попытка</h3><p>После истечения аренды задание можно забрать снова. <code>finish()</code> сверяет номер попытки и срок аренды.</p></article>
+      </div>
+      <p class="callout">Старый воркер не перезапишет новый результат. Сам запрос к модели при сбое может повториться.</p>
+      <div class="slide-footer sources"><a href="../src/storage/postgres.py">Код очереди</a><a href="queue-options.md">PostgreSQL и Redis Streams</a></div>
+      <template class="note">Например, модель успела ответить, но процесс завершился до записи. Получаем повторяемую обработку с защитой результата, а не гарантию одного платного вызова. Транзакция не открыта на время ожидания модели.</template>
     </section>
 
     <section class="slide" id="processing" aria-labelledby="processing-title">
-      <p class="eyebrow">04 / Обработка сообщения</p>
-      <h2 id="processing-title" tabindex="-1">Как работает сервис внутри</h2>
-      <ol class="grid pipeline">
-        <li class="card"><h3>Проверить запрос</h3><p>Сервис принимает реплику и контекст, выбирает профиль и ищет готовые оценки в кэше.</p></li>
-        <li class="card"><h3>Получить оценки</h3><p>При промахе кэша шлюз маскирует распознанные ФИО и телефоны и отправляет текст модели. При включённой защите используется промпт v3.</p></li>
-        <li class="card"><h3>Проверить ответ</h3><p>Сервис проверяет JSON и сверяет цитаты с репликой. При некорректном ответе делает один повтор.</p></li>
-        <li class="card"><h3>Выдать рекомендацию</h3><p>Код применяет профиль и, если включена защита, проверяет возможную промпт-инъекцию. В вердикте есть <code>allow</code> или <code>review</code> и причина.</p></li>
-      </ol>
-      <template class="note">Кэш хранит оценки, поэтому профиль и локальная защита применяются при каждой классификации. После двух некорректных ответов прямой API возвращает ошибку, а задание в очереди получает статус needs_review. После этих слайдов можно отдельно показать доску GitHub.</template>
+      <p class="eyebrow">10 / Реализовано · код ядра</p>
+      <h2 id="processing-title" tabindex="-1">От текста к проверяемому вердикту</h2>
+      <p class="lead">Каждый этап отвечает на один вопрос.</p>
+      <table><thead><tr><th scope="col">Модуль</th><th scope="col">Что проверяет</th></tr></thead><tbody>
+        <tr><th scope="row">level_zero.py</th><td>Есть явное локальное правило? При совпадении — review без модели, signals: null.</td></tr>
+        <tr><th scope="row">classifier.py</th><td>Есть проверенные сигналы в кэше? Иначе запрашивает первый проход.</td></tr>
+        <tr><th scope="row">gateway.py</th><td>Отправляет маскированную копию. Проверяет формат, шкалы и цитаты из текущей реплики.</td></tr>
+        <tr><th scope="row">refinement.py</th><td>При включённом каскаде уточняет спорные классы той же или другой моделью того же провайдера.</td></tr>
+        <tr><th scope="row">attention.py</th><td>Сверяет пороги, стоп-слова и основания для проверки. Возвращает рекомендацию и причину.</td></tr>
+      </tbody></table>
+      <p class="callout">Повтор при ошибке формата исправляет ответ. Уточнение разбирает смысл. Это разные вызовы.</p>
+      <div class="slide-footer sources"><a href="defense-guide.md">Архитектура и код</a><a href="../src/moderation/attention.py">decide()</a></div>
+      <template class="note">Уровень 0 включают явно, например для домена. Отсутствие совпадения не разрешает сообщение автоматически. После двух невалидных ответов прямой API возвращает ошибку, а очередь направляет случай человеку.</template>
+    </section>
+
+    <section class="slide" id="context" aria-labelledby="context-title">
+      <p class="eyebrow">11 / Реализовано · граница данных</p>
+      <h2 id="context-title" tabindex="-1">Чьи слова оценивает модель?</h2>
+      <p class="lead">Родитель помогает понять отсылку, но не служит доказательством нарушения в ответе.</p>
+      <div class="grid">
+        <article class="card"><h3>Комментарий</h3><p>Если модель запросила контекст и он ожидается, профиль направляет реплику на проверку с причиной <code>missing_context</code>.</p></article>
+        <article class="card"><h3>Самостоятельный пост</h3><p>При <code>context_expected=false</code> запрос контекста сам по себе не открывает кейс. Другие основания по-прежнему действуют.</p></article>
+      </div>
+      <p class="callout">Ядро не ищет историю само. Перед отправкой оно заменяет ID локальными метками и маскирует распознанные ФИО и телефоны.</p>
+      <div class="slide-footer sources"><a href="defense-guide.md">Архитектура и код</a></div>
+      <template class="note">Маскирование не равно полной анонимизации. При сбое маскирования оригинал не отправляем. В базе остаются исходники, а восстановленные цитаты возможны в вердиктах и кэше. Поэтому нужны ограничение доступа и очистка.</template>
+    </section>
+
+    <section class="slide" id="telegram" aria-labelledby="telegram-title">
+      <p class="eyebrow">12 / Реализовано · Telegram B1–B9</p>
+      <h2 id="telegram-title" tabindex="-1">От подключения до решения</h2>
+      <p class="lead">Владелец подключает канал в личном диалоге. Бот принимает посты и подтверждённые комментарии, а не всю группу подряд.</p>
+      <div class="grid three">
+        <article class="card"><h3>Карточка</h3><p>Модератор видит причину и контекст. Правка сообщения делает старое открытое дело неактуальным.</p></article>
+        <article class="card"><h3>Ручное действие</h3><p>Удаление по умолчанию выключено. Для поста нужно второе подтверждение. Бот проверяет права и версию. Автопересылки защищены.</p></article>
+        <article class="card"><h3>Обратная связь</h3><p>Решение и исход уходят в API. Пояснение к «Оставить» пока остаётся у бота. Отзыв не меняет профиль автоматически.</p></article>
+      </div>
+      <p class="callout">В режиме независимой проверки человек сначала даёт свою оценку, не видя подсказки модели.</p>
+      <div class="slide-footer sources"><a href="../apps/telegram-bot/README.md">Сценарии бота</a></div>
+      <template class="note">В закрытом канале проверяли и посты, и комментарии. Неизвестный результат внешнего действия нельзя слепо повторять. Для аудита предусмотрена отдельная роль проверяющего, а не дополнительные полномочия удаления.</template>
     </section>
 
     <section class="slide" id="pilot" aria-labelledby="pilot-title">
-      <p class="eyebrow">05 / Сверка на данных</p>
-      <h2 id="pilot-title" tabindex="-1">Как модель совпала с разметкой</h2>
-      <div class="two align">
-        <div class="stack">
-          <p class="hero-number">92,3%</p>
-          <p class="lead">275 из 298 рекомендаций совпали</p>
-          <p>Профиль <code>default</code>: <strong>17</strong> нужных по разметке проверок пропущено, <strong>6</strong> назначено сверх неё.</p>
-        </div>
-        <table aria-label="Точное совпадение оценок по сигналам">
-          <thead><tr><th scope="col">Признак</th><th scope="col">Точное совпадение</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">Мат</th><td class="metric">291 / 298 · 97,7%</td></tr>
-            <tr><th scope="row">Спам</th><td class="metric">292 / 299 · 97,7%</td></tr>
-            <tr><th scope="row">Травля</th><td class="metric">283 / 299 · 94,6%</td></tr>
-            <tr><th scope="row">Негатив</th><td class="metric">213 / 299 · 71,2%</td></tr>
-          </tbody>
-        </table>
+      <p class="eyebrow">13 / Измерено · качество · 16 декабря</p>
+      <h2 id="pilot-title" tabindex="-1">DeepSeek Flash и GigaChat 4</h2>
+      <p class="lead">Из 300 реплик на 60 подбирали настройки, 240 оставили для контроля. У трёх вариантов 220 общих пригодных ответов.</p>
+      <table><thead><tr><th scope="col">F1 наличия признака</th><th scope="col">DeepSeek</th><th scope="col">GigaChat A</th><th scope="col">GigaChat B</th></tr></thead><tbody>
+        <tr><th scope="row">Мат</th><td>90,91%</td><td>83,87%</td><td>88,24%</td></tr>
+        <tr><th scope="row">Негатив</th><td>82,71%</td><td>79,70%</td><td>80,92%</td></tr>
+        <tr><th scope="row">Спам</th><td>91,36%</td><td>75,36%</td><td>77,14%</td></tr>
+        <tr><th scope="row">Травля</th><td>70,59%</td><td>59,57%</td><td>68,00%</td></tr>
+        <tr><th scope="row">Макро-F1</th><td>83,89%</td><td>74,63%</td><td>78,57%</td></tr>
+      </tbody></table>
+      <p class="callout">Больше всего DeepSeek и B разошлись на спаме. Для политики и групповых нападок нет сопоставимого ручного эталона в этом тесте.</p>
+      <div class="slide-footer sources"><a href="gigachat-vs-deepseek.md">Протокол сравнения</a></div>
+      <template class="note">F1 объединяет точность и полноту. Здесь положителен любой балл выше нуля. У мата 219 полных меток. Среднее по четырём классам даёт им одинаковый вес. DeepSeek оценён по архиву; контекст, примеры, уточнение и кэш приложения выключены.</template>
+    </section>
+
+    <section class="slide" id="coverage" aria-labelledby="coverage-title">
+      <p class="eyebrow">14 / Измерено · цена ошибки</p>
+      <h2 id="coverage-title" tabindex="-1">Что теряется за средним F1</h2>
+      <p class="lead">В контроле есть 219 общих решений с полным эталоном. Из них 79 требовали внимания по правилам default.</p>
+      <table><thead><tr><th scope="col">Решение</th><th scope="col">DeepSeek</th><th scope="col">GigaChat A</th><th scope="col">GigaChat B</th></tr></thead><tbody>
+        <tr><th scope="row">Найдено из 79</th><td>63</td><td>50</td><td>56</td></tr>
+        <tr><th scope="row">Пропущено</th><td>16</td><td>29</td><td>23</td></tr>
+        <tr><th scope="row">Лишних проверок</th><td>5</td><td>3</td><td>4</td></tr>
+        <tr><th scope="row">F1 проверки</th><td>85,71%</td><td>75,76%</td><td>80,58%</td></tr>
+      </tbody></table>
+      <p class="callout">Отдельно на всём наборе: у DeepSeek 300/300 вердиктов, у B — 280/300. Из 20 без вердикта 17 требовали проверки.</p>
+      <div class="slide-footer sources"><a href="gigachat-vs-deepseek.md">Протокол сравнения</a></div>
+      <template class="note">Не складывайте 23 и 17: это разные выборки. Первое — ошибки среди обработанных контрольных примеров, второе — риск отсутствия ответа на всём корпусе. Отсутствие вердикта не означает allow.</template>
+    </section>
+
+    <section class="slide" id="selection" aria-labelledby="selection-title">
+      <p class="eyebrow">15 / Измерено · выбор конфигурации</p>
+      <h2 id="selection-title" tabindex="-1">Почему на стенде GigaChat B?</h2>
+      <p class="lead">Выбирали настройки внутри GigaChat. Вариант B пропустил на шесть требующих проверки реплик меньше, чем A.</p>
+      <table><thead><tr><th scope="col">HTTP на 278 общих строках</th><th scope="col">DeepSeek</th><th scope="col">GigaChat A</th><th scope="col">GigaChat B</th></tr></thead><tbody>
+        <tr><th scope="row">Медиана</th><td>2,62 с</td><td>6,90 с</td><td>6,59 с</td></tr>
+        <tr><th scope="row">95-й процентиль</th><td>12,07 с</td><td>19,92 с</td><td>20,07 с</td></tr>
+      </tbody></table>
+      <p class="callout">У B температура 0,1 и top_p 0,9. В сравнении лимит ответа был 1500 токенов, на стенде теперь 2500. Качество этой комбинации на 300 строках не измеряли.</p>
+      <div class="slide-footer sources"><a href="gigachat-vs-deepseek.md">Протокол сравнения</a></div>
+      <template class="note">DeepSeek быстрее и выше по точечным оценкам в этих данных. Архив не был синхронным тестом. Интервал разности макро-F1 DeepSeek минус B от −0,19 до +11,37 процентного пункта включает ноль. Нужен свежий корпус. Не приписывайте эффект одному параметру.</template>
+    </section>
+
+    <section class="slide" id="latency" aria-labelledby="latency-title">
+      <p class="eyebrow">16 / Измерено · сквозной путь · 17 декабря</p>
+      <h2 id="latency-title" tabindex="-1">Среднее снизилось на 15,4%</h2>
+      <p class="lead">По 80 синтетических сообщений до и после P1–P3. GigaChat настоящий, вход и отправка Telegram имитированы.</p>
+      <table><thead><tr><th scope="col">До подтверждения карточки</th><th scope="col">До</th><th scope="col">После</th></tr></thead><tbody>
+        <tr><th scope="row">Среднее</th><td>8,208 с</td><td>6,947 с</td></tr>
+        <tr><th scope="row">Медиана</th><td>8,020 с</td><td>6,237 с</td></tr>
+        <tr><th scope="row">95-й процентиль</th><td>12,211 с</td><td>12,189 с</td></tr>
+        <tr><th scope="row">Максимум</th><td>13,523 с</td><td>13,993 с</td></tr>
+      </tbody></table>
+      <p class="callout">Самые медленные ответы не ускорились. Время реальной сети Telegram и показа на устройстве сюда не входит.</p>
+      <div class="slide-footer sources"><a href="performance.md">Измерения и CSV</a></div>
+      <template class="note">Пакеты 8 и 12, Docker и macOS, один адресат. Тестовый профиль принудительно создавал карточку для каждого сообщения. Старт — получение пакета ботом. В обычной работе allow не требует карточки. Это не тест качества на 300 репликах.</template>
+    </section>
+
+    <section class="slide" id="bottleneck" aria-labelledby="bottleneck-title">
+      <p class="eyebrow">17 / Измерено · P1–P3</p>
+      <h2 id="bottleneck-title" tabindex="-1">На чём выиграли время</h2>
+      <p class="lead">Ускорили передачу событий и результатов. Сама модель в повторной серии отвечала дольше.</p>
+      <table><thead><tr><th scope="col">Среднее по сообщениям</th><th scope="col">До</th><th scope="col">После</th></tr></thead><tbody>
+        <tr><th scope="row">P1 · Ожидание карточки без двойной паузы</th><td>2632 мс</td><td>1723 мс</td></tr>
+        <tr><th scope="row">P2 · До ответа API, до четырёх отправителей</th><td>822 мс</td><td>586 мс</td></tr>
+        <tr><th scope="row">P3 · От записи результата до получения ботом</th><td>657 мс</td><td>50 мс</td></tr>
+        <tr><th scope="row">Очередь ядра</th><td>138 мс</td><td>150 мс</td></tr>
+        <tr><th scope="row">Вызовы GigaChat</th><td>3905 мс</td><td>4372 мс</td></tr>
+      </tbody></table>
+      <p class="callout">При серии карточек одному человеку остаётся ограничение темпа. В этой серии ожидание задания в PostgreSQL не главный источник задержки.</p>
+      <div class="slide-footer sources"><a href="performance.md">Измерения и CSV</a></div>
+      <template class="note">Интервалы нельзя произвольно суммировать. P1 будит обработчики и ограничивает темп по получателю. P2 сохраняет порядок версий. P3 использует долгий опрос вместо пауз. После оптимизаций было 81 обращение к модели на 80 сообщений, один повтор формата.</template>
+    </section>
+
+    <section class="slide" id="load" aria-labelledby="load-title">
+      <p class="eyebrow">18 / Измерено · пределы вывода</p>
+      <h2 id="load-title" tabindex="-1">Поможет ли больше параллелизма?</h2>
+      <p class="lead">В коротком тесте 40 реплик без Telegram и очереди 12 слотов ускорили весь пакет, но ухудшили p95 одной реплики.</p>
+      <table><thead><tr><th scope="col">Предел вызовов</th><th scope="col">Весь пакет</th><th scope="col">p95 реплики</th></tr></thead><tbody>
+        <tr><th scope="row">8</th><td>48,23 с</td><td>13,73 с</td></tr>
+        <tr><th scope="row">12</th><td>38,48 с</td><td>16,21 с</td></tr>
+        <tr><th scope="row">16 и 20</th><td>Остановка после HTTP 429</td><td>Нет полной серии</td></tr>
+      </tbody></table>
+      <p class="callout">На стенде минимум 4, старт 8, потолок 12 и до 20 стартов в секунду на процесс. Это ограничения, а не измеренный пик.</p>
+      <div class="slide-footer sources"><a href="../README.md">Лимиты и тесты</a><a href="latency-2026-12-17.md">Docker и macOS</a></div>
+      <template class="note">В отдельной серии из 80 прямых вызовов не нашли устойчивого штрафа Docker. В сквозных сериях 429 не было, но в других запусках они встречались. Причина конкретных ответов провайдера не установлена. Отдельный процесс не разделяет лимитер автоматически.</template>
+    </section>
+
+    <section class="slide" id="redis" aria-labelledby="redis-title">
+      <p class="eyebrow">19 / Инженерный вариант · не внедрён</p>
+      <h2 id="redis-title" tabindex="-1">Когда оправдан Redis Streams?</h2>
+      <p class="lead">Сначала отделим стоимость пустых опросов от записи сообщений, версий и результатов.</p>
+      <div class="grid three">
+        <article class="card"><h3>Сейчас · PostgreSQL</h3><p>Одна транзакция и один источник истины. Цена — повторные поиски работы даже при пустой очереди.</p></article>
+        <article class="card"><h3>P4 · пробуждение</h3><p>LISTEN/NOTIFY после фиксации работы. Периодический поиск остаётся на случай потери сигнала и истечения аренды.</p></article>
+        <article class="card"><h3>Кандидат · Streams</h3><p>Передавать ID готовой работы через журнал отправки. Подтверждать после записи результата. Восстанавливать потерянные доставки.</p></article>
       </div>
-      <p class="slide-footer">300 исходных ответов DeepSeek Flash на сбалансированной выборке, до внедрения маскировки. Разный знаменатель — из-за исключённых ручных оценок. Это согласие на выборке, не точность на реальном потоке.</p>
-      <template class="note">По 100 реплик из наборов тем, токсичности и спама. Один несовпадающий текст исключён из всех пар, одна формула — из сравнения по мату и рекомендации. По травле модель нашла 34 из 50 отмеченных людьми положительных случаев, по спаму — 47 из 54. Неизвестно, видели ли разметчики вывод модели в момент оценки. Не называй 92,3% производственной точностью.</template>
+      <p class="callout">Redis добавляет операции и отдельный сервис. Переход оправдан, только если измеримо снижает нагрузку без потери заданий.</p>
+      <div class="slide-footer sources"><a href="queue-options.md">PostgreSQL и Redis Streams</a></div>
+      <template class="note">В диагностике четырёх параллельных POST выросло время SQL, но это не тест пустых опросов. Брокер не устранит запись версий, работу модели или лимит карточек. Сравнить три варианта на одинаковом потоке и при сбоях.</template>
+    </section>
+
+    <section class="slide" id="cache" aria-labelledby="cache-title">
+      <p class="eyebrow">20 / Реализовано и предложено · кэш</p>
+      <h2 id="cache-title" tabindex="-1">Что можно использовать повторно?</h2>
+      <p class="lead">Одинаковый текст в разном контексте может иметь противоположный смысл.</p>
+      <div class="grid three">
+        <article class="card"><h3>Уже есть · сигналы</h3><p>Память или PostgreSQL. Ключ учитывает текст, порядок контекста, модель и версии обработки. Профиль применяется заново.</p></article>
+        <article class="card"><h3>Отдельно · префикс</h3><p>Если провайдер повторно использует часть входных токенов, генерация всё равно нужна. Это не попадание в кэш приложения.</p></article>
+        <article class="card"><h3>Гипотеза · общий кэш</h3><p>Сравнить Redis с текущими хранилищами при нескольких процессах. Ограничить срок жизни и область доступа. Учитывать стоимость промахов.</p></article>
+      </div>
+      <p class="callout">Похожая реплика может подсказать пример, но не должна наследовать чужой вердикт.</p>
+      <div class="slide-footer sources"><a href="moderation-research.md">План экспериментов</a></div>
+      <template class="note">Одновременные совпадения можно объединить внутри одного процесса. В каскаде повторно используем только первый проход. Цитаты чувствительны: срок чтения и физическая очистка — разные гарантии.</template>
+    </section>
+
+    <section class="slide" id="agent" aria-labelledby="agent-title">
+      <p class="eyebrow">21 / Исследование · не реализовано</p>
+      <h2 id="agent-title" tabindex="-1">Агент, который выбирает контекст</h2>
+      <p class="lead">«Опять он. Смотрите выше». Что нужно прочитать, прежде чем оценивать такую реплику?</p>
+      <div class="grid">
+        <article class="card"><h3>1 · Выбрать источник</h3><p>Сначала запросить родителя. Если адресат неясен — соседние сообщения той же ветки. При подозрении на повтор — недавние обращения автора к адресату.</p></article>
+        <article class="card"><h3>2 · Остановиться</h3><p>После каждого шага решить, достаточно ли данных. При исчерпании бюджета времени, токенов или прав передать случай человеку.</p></article>
+      </div>
+      <p class="callout">Агенту доступны только операции чтения через адаптер. Он не меняет правила, не удаляет сообщения и не получает прямой доступ к БД.</p>
+      <div class="slide-footer sources"><a href="moderation-research.md">План экспериментов</a></div>
+      <template class="note">Сегодня модель видит только приложенный контекст. В эксперименте сравним агента с фиксированным окном и простым правилом «сначала родитель». Учитываем качество, цену, задержку и объём раскрытых данных.</template>
+    </section>
+
+    <section class="slide" id="history" aria-labelledby="history-title">
+      <p class="eyebrow">22 / Исследование · не реализовано</p>
+      <h2 id="history-title" tabindex="-1">Как заметить преследование в серии</h2>
+      <p class="lead">Одна колкость и десять ответов одному адресату требуют разной проверки. История нужна для объяснения эпизода.</p>
+      <div class="grid">
+        <article class="card"><h3>Наблюдать</h3><p>В пределах одного сообщества и короткого окна считать повторы, число адресатов и подтверждённые модератором эпизоды.</p></article>
+        <article class="card"><h3>Показывать человеку</h3><p>В карточке — период, наблюдаемое поведение, основания и неполнота истории. При исправлении решения пересчитать сводку.</p></article>
+      </div>
+      <p class="callout">Оцениваем эпизод, а не личность. Никакого постоянного рейтинга, вывода о взглядах или автоматического наказания.</p>
+      <div class="slide-footer sources"><a href="moderation-research.md">План экспериментов</a></div>
+      <template class="note">Частый участник может отвечать всем по делу. Сравниваем с активностью, не считаем собственные прогнозы модели доказанными нарушениями. Проверяем ошибочные эскалации у активных и новых участников.</template>
+    </section>
+
+    <section class="slide" id="ensemble" aria-labelledby="ensemble-title">
+      <p class="eyebrow">23 / Исследование · не реализовано</p>
+      <h2 id="ensemble-title" tabindex="-1">Одна большая модель нужна не всегда</h2>
+      <p class="lead">SLM — небольшая языковая модель. Её можно проверить как локальный первый этап перед внешней LLM.</p>
+      <div class="grid three">
+        <article class="card"><h3>Локальная SLM</h3><p>В теневом режиме предсказывает сигналы. Сверяем пропуски с ручной разметкой, не скрывая карточки.</p></article>
+        <article class="card"><h3>Основная LLM</h3><p>Получает сложные случаи с минимально нужным контекстом. Все ответы проходят одинаковые проверки шкал и цитат.</p></article>
+        <article class="card"><h3>Вторая LLM</h3><p>Независимо проверяет спорный класс на небольшой доле запросов. При конфликте решает человек, а не большинство моделей.</p></article>
+      </div>
+      <p class="callout">Сравниваем пропуски, лишние карточки, p95 и стоимость на 1000 сообщений. Две модели могут ошибаться одинаково.</p>
+      <div class="slide-footer sources"><a href="moderation-research.md">План экспериментов</a></div>
+      <template class="note">Каскад уже позволяет уточнять спорные классы другой моделью того же провайдера. Новая гипотеза — локальный отбор и независимое второе мнение. Резервный провайдер требует отдельного разрешения на передачу данных.</template>
     </section>
 
     <section class="slide" id="next" aria-labelledby="next-title">
-      <p class="eyebrow">06 / После прототипа</p>
-      <h2 id="next-title" tabindex="-1">Следующая веха</h2>
+      <p class="eyebrow">24 / План · ближайшие проверки</p>
+      <h2 id="next-title" tabindex="-1">Как проверить выигрыш на потоке</h2>
+      <p class="lead">Сквозной прогон 300 реальных реплик через имитатор Telegram ещё не проводился.</p>
       <div class="grid three">
-        <article class="card"><h3>Интерфейс в Telegram</h3><p>Реализовать интерфейс модератора в виде бота. Подключить его к каналу и группе обсуждений.</p></article>
-        <article class="card"><h3>Расширение классов</h3><p>Разметить примеры и испытать новые признаки, в том числе политическую тематику.</p></article>
-        <article class="card"><h3>Улучшение сервиса</h3><p>Доработать модуль деперсонализации и защиту от промпт-инъекций. При необходимости пересмотреть архитектуру под новые классы.</p></article>
+        <article class="card"><h3>P5 · базовая серия</h3><p>Три пакета по 100, отдельные базы, реальные вызовы после согласования. Нет исходных веток. Разделить время до вердикта и до карточки.</p></article>
+        <article class="card"><h3>P4 · очередь</h3><p>Сравнить пробуждение с текущим опросом на одинаковой нагрузке. Повторить P5, включая несколько получателей, сбои и накопление очереди.</p></article>
+        <article class="card"><h3>P6 · модель</h3><p>Сопоставить 429, повторы, длину генерации, кэш и формат ответа с качеством. Заново проверить настройки на свежей разметке.</p></article>
       </div>
-      <template class="note">Первый сквозной сценарий на канале: новый комментарий поступает в ядро, а спорный результат появляется у модератора в боте. На этапе наблюдения собирать решения без автоудаления.</template>
+      <p class="callout">Измерять пересечение реальных HTTP-вызовов и изменения лимита. Пакет из 12 сообщений не доказывает 12 одновременных запросов.</p>
+      <div class="slide-footer sources"><a href="performance.md">Измерения и CSV</a><a href="queue-options.md">PostgreSQL и Redis Streams</a></div>
+      <template class="note">Для фиксированных 8 и 12 нужны два отдельных прогона по 300, а не одна адаптивная серия. Для проверки контекста нужен другой набор с ветками. Синтетическая доставка не измеряет сеть Telegram.</template>
     </section>
 
     <section class="slide" id="product" aria-labelledby="product-title">
-      <p class="eyebrow">07 / Направление развития</p>
-      <h2 id="product-title" tabindex="-1">От ядра к полноценному продукту</h2>
-      <div class="grid roadmap">
-        <article class="card"><h3>Архитектура</h3><p>Проверить, как новые классы меняют схему обработки.</p></article>
-        <article class="card"><h3>Модели</h3><p>Сравнить качество, задержку и стоимость.</p></article>
-        <article class="card"><h3>Классы</h3><p>Уточнить критерии и подтвердить качество на разметке.</p></article>
-        <article class="card"><h3>Интерфейсы</h3><p>Дать модератору возможность проверять спорные сообщения и настраивать правила.</p></article>
-        <article class="card"><h3>Проверка нагрузки</h3><p>Измерить пропускную способность, задержку и работу очереди на пиках.</p></article>
+      <p class="eyebrow">25 / План · до эксплуатации</p>
+      <h2 id="product-title" tabindex="-1">Что остаётся до запуска на сервере</h2>
+      <p class="lead">Закрытый стенд работает. Выпуск в production и автоматическое обновление ещё не подтверждены.</p>
+      <div class="grid three">
+        <article class="card"><h3>Telegram · B10</h3><p>Проверить экраны, доступ, восстановление и очистку. Расширить API причин «Оставить» без поломки старых отзывов.</p></article>
+        <article class="card"><h3>Качество</h3><p>Доразметить два класса, пересмотреть границы негатива и травли. Сравнить примеры в промпте с режимом без них на новой выборке.</p></article>
+        <article class="card"><h3>Выпуск · D7–D9</h3><p>Проверить права публикации GHCR, подготовить VPS, провести ручной выпуск и откат. Настроить внешние копии и оповещения.</p></article>
       </div>
-      <template class="note">Для выбора модели сравниваем качество на общей выборке и время ответа. Для проверки нагрузки измеряем пропускную способность и задержку от приёма комментария до готового вердикта, включая ожидание в очереди.</template>
+      <p class="callout">Следующие адаптеры и автоматический деплой зависят от проверенной изоляции, восстановления и совместимости API.</p>
+      <div class="slide-footer sources"><a href="telegram-bot-plan.md">План бота</a><a href="deployment.md">План выпуска</a><a href="service-architecture-plan.md">API и отзывы</a></div>
+      <template class="note">Docker-стенды, проверки CI и заготовка выпуска уже есть. В проверенном запуске bcac39a доступ к публикации API был отклонён. Успешные тесты не доказывают работоспособность выпуска. Образы приложений и обе базы должны восстанавливаться согласованно.</template>
     </section>
 
     <section class="slide intro" id="finish" aria-labelledby="finish-title">
-      <p class="eyebrow">08 / Итог защиты</p>
-      <h2 id="finish-title" tabindex="-1">Ядро готово к следующей проверке</h2>
-      <div class="grid three">
-        <article class="card"><h3>Сделано</h3><p>API, сигналы, профили и инфраструктура прототипа.</p></article>
-        <article class="card"><h3>Измерено</h3><p>Первое сравнение с ручной оценкой и список слабых мест.</p></article>
-        <article class="card"><h3>Дальше</h3><p>Интерфейс в Telegram, подключение к каналу и проверка расширенного набора классов.</p></article>
+      <p class="eyebrow">26 / Вывод · вопросы</p>
+      <h2 id="finish-title" tabindex="-1">Где нужен человек?</h2>
+      <p class="lead">В спорных случаях, при нехватке данных и перед действием над сообщением.</p>
+      <div class="grid">
+        <article class="card"><h3>Что доказано</h3><p>Бот и ядро работают раздельно. На тестовых пакетах среднее время до карточки снизилось с 8,21 до 6,95 с.</p></article>
+        <article class="card"><h3>Что предстоит доказать</h3><p>Сохранится ли качество на новых обсуждениях и сколько модератор ждёт при длинной очереди и реальной доставке?</p></article>
       </div>
-      <p class="lead">Вопросы?</p>
-      <nav class="sources small" aria-label="Материалы к защите">
-        <a href="current-state.html">Текущее состояние</a>
-        <a href="pilot-results.md">Итоги пилота</a>
-        <a href="mvp-prototype.md">План MVP</a>
-        <a href="moderation-assistant.md">Концепция продукта</a>
-      </nav>
-      <template class="note">Заверши ближайшим проверяемым результатом — сквозной сценарий на тестовом канале в режиме наблюдения.</template>
+      <p class="callout">Критерий успеха — меньше лишних проверок без роста пропусков и ожидания в самых медленных случаях.</p>
+      <div class="slide-footer sources"><a href="defense-guide.md">Архитектура и код</a><a href="gigachat-vs-deepseek.md">Протокол сравнения</a><a href="performance.md">Измерения и CSV</a><a href="queue-options.md">PostgreSQL и Redis Streams</a><a href="moderation-research.md">План экспериментов</a></div>
+      <template class="note">Для вопросов об архитектуре откройте памятку. Варианты очереди и исследовательские сценарии вынесены отдельно: они не являются частью работающего стенда.</template>
     </section>
   </main>
   <footer class="controls" id="controls" hidden>
-    <div><progress id="progress" value="1" max="9" aria-label="Прогресс презентации"></progress><span class="counter" id="counter">01 / 9</span><span class="sr-only" id="announcement" aria-live="polite"></span></div>
+    <div><progress id="progress" value="1" max="26" aria-label="Прогресс презентации"></progress><span class="counter" id="counter">01 / 26</span><span class="sr-only" id="announcement" aria-live="polite"></span></div>
     <div><button type="button" id="back">← Назад</button><button type="button" id="forward">Далее →</button></div>
   </footer>
 </div>
