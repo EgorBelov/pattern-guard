@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class IncomingMessage:
     chat_id: int
     message_id: int
-    kind: Literal['post', 'comment']
+    kind: Literal['post', 'comment', 'chat_message']
     edited: bool
     date: datetime
     body: str | None
@@ -17,6 +17,7 @@ class IncomingMessage:
     parent: int | None = None
     root_post: int | None = None
     automatic: bool = False
+    message_thread_id: int | None = None
 
 
 class ContextMessage(BaseModel):

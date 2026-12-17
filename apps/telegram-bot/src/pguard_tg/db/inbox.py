@@ -83,22 +83,28 @@ async def context(conn, message, now):
         ''', (chat, parent))
         chat, parent = await cur.fetchone()
     row = await latest(conn, chat, parent)
+    if row and row['message_thread_id'] != message['message_thread_id']:
+        return []
     if row and row['body'] and row['expires_at'] > now:
         return [{'message_id': f'{chat}:{parent}', 'text': row['body']}]
     return []
 
 
 async def insert_message(conn, message, version, event_id, parent, root, skip, now, retention_days):
-    status = 'post' if message.kind == 'post' else 'linked' if root else 'unlinked' if skip else 'pending_link'
+    if message.kind == 'comment':
+        status = 'linked' if root else 'unlinked' if skip else 'pending_link'
+    else:
+        status = 'post' if message.kind == 'post' else 'chat'
     await conn.execute('UPDATE message_heads SET version=%s WHERE chat_id=%s AND message_id=%s',
                        (version, message.chat_id, message.message_id))
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute('''
             INSERT INTO messages(chat_id,message_id,version,event_id,kind,reply_to_message_id,
-                root_message_id,link_status,skip_reason,body,tg_date,received_at,expires_at)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *
+                root_message_id,link_status,skip_reason,body,tg_date,received_at,expires_at,message_thread_id)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *
         ''', (message.chat_id, message.message_id, version, event_id, message.kind, parent, root,
-              status, skip, None if skip else message.body, message.date, now, now + timedelta(days=retention_days)))
+              status, skip, None if skip else message.body, message.date, now, now + timedelta(days=retention_days),
+              message.message_thread_id))
         return await cur.fetchone()
 
 

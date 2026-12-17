@@ -8,8 +8,8 @@ async def scope(conn, user, channels):
     # pairs still have historical data in integration-wide analytics.
     cur = await conn.execute('''
         SELECT channel_id,discussion_chat_id,
-               channel_id=ANY(%s) AND state<>'disconnected' AND %s=ANY(moderators)
-        FROM connections WHERE EXISTS (SELECT 1 FROM recipients
+               source_kind='pair' AND channel_id=ANY(%s) AND state<>'disconnected' AND %s=ANY(moderators)
+        FROM sources WHERE EXISTS (SELECT 1 FROM recipients
             WHERE user_id=%s AND private_chat_id=user_id AND active)
     ''', (channels, user, user))
     rows = await cur.fetchall()

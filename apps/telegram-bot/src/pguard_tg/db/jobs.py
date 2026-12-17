@@ -14,7 +14,7 @@ async def claim(conn, now, *, submit=False, limit=50, profiles=None):
             WITH picked AS (
                 SELECT s.id, m.expires_at FROM submissions s JOIN messages m USING(chat_id,message_id,version)
                 JOIN connections c ON s.chat_id IN (c.channel_id,c.discussion_chat_id) AND c.state='active'
-                WHERE s.status=ANY(%s) AND s.next_at<=%s
+                WHERE m.kind IN ('post','comment') AND s.status=ANY(%s) AND s.next_at<=%s
                 AND (%s::text[] IS NULL OR s.payload->>'profile_id'=ANY(%s::text[]))
                 AND (s.status <> 'pending_submit' OR NOT EXISTS (
                     SELECT 1 FROM submissions prior WHERE prior.chat_id=s.chat_id

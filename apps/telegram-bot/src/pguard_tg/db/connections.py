@@ -15,14 +15,20 @@ async def pairs(conn, *, user=None, chat=None, active=False):
         return await cur.fetchall()
 
 
-async def scoped_settings(conn, settings, chat):
+async def source_for_chat(conn, chat):
     if type(chat) is not int or not -(2**63) < chat < 0:
         return None
     async with conn.cursor(row_factory=dict_row) as cur:
-        await cur.execute('''SELECT * FROM connections WHERE %s IN (channel_id,discussion_chat_id)
-                             AND state='active' FOR SHARE''', (chat,))
-        pair = await cur.fetchone()
-    if not pair:
+        await cur.execute('''
+            SELECT s.*, b.role FROM source_chats b JOIN sources s USING(source_id)
+            WHERE b.chat_id=%s FOR SHARE OF s
+        ''', (chat,))
+        return await cur.fetchone()
+
+
+async def scoped_settings(conn, settings, chat):
+    pair = await source_for_chat(conn, chat)
+    if not pair or pair['source_kind'] != 'pair' or pair['state'] != 'active':
         return None
     return settings.model_copy(update={
         'telegram': settings.telegram.model_copy(update={k: pair[k] for k in ('channel_id', 'discussion_chat_id')}),
@@ -61,27 +67,33 @@ async def activate(conn, user, channel, group, profile):
     ids = [channel['id'], group['id']]
     await conn.execute('SELECT singleton FROM polling_state FOR UPDATE')
     found = await (await conn.execute('''
-        SELECT channel_id,discussion_chat_id,owner_id,state FROM connections
-        WHERE channel_id=ANY(%s) OR discussion_chat_id=ANY(%s) FOR UPDATE
-    ''', (ids, ids))).fetchall()
+        SELECT channel_id,discussion_chat_id,owner_id,state FROM sources
+        WHERE source_id IN (SELECT source_id FROM source_chats WHERE chat_id=ANY(%s)) FOR UPDATE
+    ''', (ids,))).fetchall()
     if found and found != [(*ids, user, 'disconnected')]:
         return False
-    await conn.execute('''
-        INSERT INTO connections(channel_id,discussion_chat_id,owner_id,moderators,profile_id,state,channel_title,group_title)
-        VALUES (%s,%s,%s,%s,%s,'active',%s,%s)
-        ON CONFLICT (channel_id) DO UPDATE SET state='active',pause_reason=NULL,revision=connections.revision+1,
-            profile_id=excluded.profile_id,moderators=excluded.moderators,reviewers='{}',notify=true,
-            delete_posts=false,delete_comments=false,
-            moderate_posts=true, moderate_comments=true, channel_title=excluded.channel_title,group_title=excluded.group_title
-    ''', (*ids, user, [user], profile, channel.get('title', ''), group.get('title', '')))
-    return True
+    settings = ([user], profile, channel.get('title', ''), group.get('title', ''))
+    if found:
+        cur = await conn.execute('''
+            UPDATE connections SET state='active',pause_reason=NULL,revision=revision+1,
+                moderators=%s,profile_id=%s,channel_title=%s,group_title=%s,reviewers='{}',notify=true,
+                delete_posts=false,delete_comments=false,delete_chat=false,moderate_chat=false,
+                moderate_posts=true,moderate_comments=true
+            WHERE channel_id=%s AND discussion_chat_id=%s AND owner_id=%s AND state='disconnected'
+        ''', (*settings, *ids, user))
+    else:
+        cur = await conn.execute('''
+            INSERT INTO sources(channel_id,discussion_chat_id,owner_id,moderators,profile_id,state,channel_title,group_title)
+            VALUES (%s,%s,%s,%s,%s,'active',%s,%s) ON CONFLICT DO NOTHING
+        ''', (*ids, user, *settings))
+    return cur.rowcount == 1
 
 
 async def change(conn, pair, **fields):
     assignments = sql.SQL(',').join(sql.SQL('{}=%s').format(sql.Identifier(k)) for k in fields)
     cur = await conn.execute(sql.SQL('''
-        UPDATE connections SET {},revision=revision+1 WHERE channel_id=%s AND revision=%s
-    ''').format(assignments), (*fields.values(), pair['channel_id'], pair['revision']))
+        UPDATE connections SET {},revision=revision+1 WHERE source_id=%s AND revision=%s
+    ''').format(assignments), (*fields.values(), pair['source_id'], pair['revision']))
     if not cur.rowcount:
         return False
     await conn.execute('''
