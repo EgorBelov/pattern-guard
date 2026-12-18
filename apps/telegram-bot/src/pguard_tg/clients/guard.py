@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import logging
 import re
 from uuid import UUID
@@ -30,7 +31,8 @@ def _error(response, data) -> ApiError:
 
 
 class GuardClient:
-    def __init__(self, base_url: str, api_key: SecretStr, transport=None):
+    def __init__(self, base_url: str, api_key: SecretStr, transport=None, *, rules_key: SecretStr | None = None):
+        self.rules_key = rules_key
         quiet_http_logs()
         self.supports_wait = False
         self.http = httpx.AsyncClient(base_url=base_url, transport=transport, follow_redirects=False,
@@ -39,10 +41,24 @@ class GuardClient:
     async def close(self):
         await self.http.aclose()
 
-    async def _request(self, path, body=None, expected=200):
+    async def rules(self, source, operation, body):
+        if not self.rules_key or operation not in ('read', 'validate', 'versions', 'compare', 'history', 'preview'):
+            raise ApiError('rules_forbidden')
+        path = f'v1/rules/{source}/{operation}'
+        result = await self._request(path, body, signed=True)
+        if result.get('source_key') != str(source):
+            raise ApiError('api_protocol')
+        return result
+
+    async def _request(self, path, body=None, expected=200, *, signed=False):
         try:
             async with asyncio.timeout(10):
-                response = await self.http.request('GET' if body is None else 'POST', path, json=body, timeout=10)
+                request = self.http.build_request('GET' if body is None else 'POST', path, json=body, timeout=10)
+                if signed:
+                    signed_body = path.encode() + b'\n' + request.content
+                    request.headers['X-Rules-Signature'] = hmac.new(
+                        self.rules_key.get_secret_value().encode(), signed_body, 'sha256').hexdigest()
+                response = await self.http.send(request)
         except (httpx.TimeoutException, TimeoutError):
             raise ApiError('api_timeout', retryable=True) from None
         except httpx.HTTPError:

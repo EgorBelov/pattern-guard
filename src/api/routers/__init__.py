@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 
 from ..dependencies import authorize
 from ..errors import ErrorResponse
-from . import analytics, capabilities, classify, health, integration, jobs, messages, stats
+from . import analytics, capabilities, classify, health, integration, jobs, messages, rules, stats
 
 
 def create_router(*, require_api_key: bool) -> APIRouter:
@@ -14,6 +14,7 @@ def create_router(*, require_api_key: bool) -> APIRouter:
     v1_router.include_router(integration.router)
     v1_router.include_router(jobs.router)
     v1_router.include_router(stats.router)
+    v1_router.include_router(rules.router)
 
     router = APIRouter(responses={"default": {"model": ErrorResponse, "description": "API error"}})
     router.include_router(health.router)

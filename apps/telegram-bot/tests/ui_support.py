@@ -105,6 +105,15 @@ class UIFlow(DatabaseCase):
                             'message': {'chat': {'type': 'private', 'id': user}, 'message_id': mid or len(self.sent),
                                         'date': 1}}})
 
+    def rule_button(self, label):
+        rows = self.edits[-1]['reply_markup']['inline_keyboard']
+        for row in rows:
+            for key in row:
+                self.assertLessEqual(len(key['callback_data'].encode()), 64)
+                if key['text'].startswith(label):
+                    return key['callback_data']
+        self.fail(f'Missing editor option: {label}')
+
     async def begin(self, user=OWNER):
         await self.say('/start', user)
         await self.click('connect', user)

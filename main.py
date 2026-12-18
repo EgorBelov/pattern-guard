@@ -65,6 +65,10 @@ async def lifespan(app: FastAPI):
             raise RuntimeError("PGUARD_API_KEY is required")
         app.state.api_key = api_key.encode()
 
+    editor = env_text("PGUARD_RULES_KEY").strip().encode()
+    if editor and (len(editor) < 32 or editor == env_text("PGUARD_API_KEY").strip().encode()):
+        raise RuntimeError("PGUARD_RULES_KEY must be independent and at least 32 bytes")
+    app.state.rules_key = editor if app.state.require_api_key else b""
     app.state.tenant_id = env_text("PGUARD_TENANT_ID", "local")
     app.state.integration_id = env_text("PGUARD_INTEGRATION_ID", "api")
     app.state.profiles = ProfileStore.from_env()

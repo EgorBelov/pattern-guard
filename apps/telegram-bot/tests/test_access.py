@@ -6,6 +6,7 @@ class TestAccess(UIFlow):
         await self.connect()
         await self.connect(SECOND, OTHER)
         await self.say(f'/profile {SECOND} another', OTHER)
+        await self.click(self.sent[-1]['reply_markup']['inline_keyboard'][0][0]['callback_data'], OTHER)
         first = await self.review()
         second = await self.review(post=True, channel=SECOND)
         self.assertCountEqual(await self.rows('SELECT case_id,moderator_id FROM notifications'),

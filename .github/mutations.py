@@ -9,6 +9,12 @@ import tempfile
 
 CASES = {
     'core': [
+        ('moderation/preview.py', 'v.registry_digest != REGISTRY.digest', 'False',
+         'test_rule_editor.Management.test_preview_on_same_valid_rows', 'invalid preview sample included'),
+        ('moderation/attention.py', 'score >= rule.from_level', 'score > rule.from_level',
+         'test_rule_editor.Boundaries.test_all_thresholds', 'wrong threshold boundary'),
+        ('api/routers/rules.py', 'not hmac.compare_digest(expected.encode(), x_rules_signature.encode())', 'False',
+         'test_rule_editor.Management.test_access', 'wrong rules access or response'),
         ('storage/rules.py', 'source_key IS NOT DISTINCT FROM %s', '%s::uuid IS NOT NULL',
          'test_rule_versions.RuleVersionTests.test_scope_and_immutability', 'accepted foreign rule version'),
         ('worker/runner.py', 'if job.get("rule_id"):', 'if False:',
@@ -20,6 +26,14 @@ CASES = {
          'test_queue.QueueTests.test_feedback_requires_matching_job_and_decision', 'accepted feedback for wrong version'),
     ],
     'bot': [
+        ('pguard_tg/db/rules.py', 'm.expires_at>%s', '%s::timestamptz IS NOT NULL',
+         'test_rule_tools.Tools.test_preview_scope_and_retention', 'preview included forbidden message'),
+        ('pguard_tg/ui/rules.py', "elif not item['used']:", 'elif False:',
+         'test_rule_tools.Tools.test_unactivated_history_cannot_be_applied', 'orphan offered for rollback'),
+        ('pguard_tg/ui/rules.py', "expected_request and result.get('request_id') != str(expected_request)", 'False',
+         'test_rule_editor.Editor.test_wrong_version_and_rights_lost_after_creation', 'activated substituted version'),
+        ('pguard_tg/ui/connections.py', "pairs[0]['owner_id'] != user or ", '',
+         'test_rule_editor.Editor.test_owner_and_revocation', 'editor exposed to moderator'),
         ('pguard_tg/intake/ingest.py', 'build_event(row, context, scope.profile_source_key)',
          'build_event(dict(row, intake_version_id=scope.profile_version_id), context, scope.profile_source_key)',
          'test_intake_routes.TestRoutes.test_profile_version_sticks_to_delayed_reply', 'delayed reply changed rules'),

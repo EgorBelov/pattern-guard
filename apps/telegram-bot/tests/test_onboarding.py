@@ -86,6 +86,7 @@ class TestOnboarding(UIFlow):
     async def test_forum_settings_and_reconnect(self):
         await self.click(await self.choose(FORUM))
         await self.say(f'/profile {FORUM} another')
+        await self.click(self.sent[-1]['reply_markup']['inline_keyboard'][0][0]['callback_data'])
         await self.say(f'/add {FORUM} {OTHER}')
         await self.say(f'/reviewer {FORUM} 444444444')
         await self.say(f'/add {FORUM} 444444444')

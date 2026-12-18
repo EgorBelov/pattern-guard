@@ -107,6 +107,7 @@ class Config(Section):
     settings: Settings
     bot_token: SecretStr
     api_key: SecretStr
+    rules_key: SecretStr | None = None
     database_url: SecretStr
 
 
@@ -123,10 +124,14 @@ def load_config(directory: Path = APP_DIR) -> Config:
     except (OSError, ValueError, RecursionError, OverflowError):
         raise ConfigError("invalid_config") from None
 
+    api_key = secret("PGUARD_API_KEY", local)
+    editor = (os.environ.get('PGUARD_RULES_KEY', local.get('PGUARD_RULES_KEY')) or '').strip()
+    if editor and (len(editor.encode()) < 32 or editor == api_key.get_secret_value().strip()):
+        raise ConfigError('invalid_rules_key')
     return Config(
         settings=settings,
         bot_token=secret("TG_BOT_TOKEN", local),
-        api_key=secret("PGUARD_API_KEY", local),
+        api_key=api_key, rules_key=SecretStr(editor) if editor else None,
         database_url=secret("TG_DATABASE_URL", local),
     )
 

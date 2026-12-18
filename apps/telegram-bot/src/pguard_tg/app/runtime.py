@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def clients(config, telegram_transport=None, guard_transport=None):
     telegram = TelegramClient(config.bot_token, telegram_transport)
-    guard = GuardClient(str(config.settings.service.url), config.api_key, guard_transport)
+    guard = GuardClient(str(config.settings.service.url), config.api_key, guard_transport, rules_key=config.rules_key)
     try:
         yield telegram, guard
     finally:
@@ -156,6 +156,8 @@ async def serve(pool, owner, telegram, guard, settings, stop):
 
     async def verify():
         await asyncio.sleep(60)
+        async with pool.connection() as conn:
+            await conn.execute('DELETE FROM rule_drafts WHERE expires_at<=now()')
         await recheck(pool, telegram, settings)
 
     async def notify():

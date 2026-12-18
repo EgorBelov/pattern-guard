@@ -21,7 +21,7 @@ class Dialog:
     callback: bool = False
 
 
-def parse(update):
+def parse(update, *, rule_replies=False):
     callback = update.get('callback_query')
     raw = callback if isinstance(callback, dict) else update
     message = raw.get('message')
@@ -43,6 +43,12 @@ def parse(update):
     if isinstance(shared, dict):
         return Dialog(actor['id'], 'shared', message['message_id'], shared)
     text = message.get('text')
+    parent = message.get('reply_to_message')
+    if (rule_replies and isinstance(parent, dict) and positive(parent.get('message_id'))
+            and isinstance(parent.get('from'), dict)
+            and parent['from'].get('is_bot') is True and isinstance(text, str) and 0 < len(text) <= 4096):
+        return Dialog(actor['id'], 'rule_input', message['message_id'],
+                      {'mid': parent['message_id'], 'bot': parent['from'].get('id'), 'text': text})
     if not isinstance(text, str) or not text.startswith('/') or len(text) > 256:
         return None
     return Dialog(actor['id'], re.sub(r'^(/\w+)@\w+(?=\s|$)', r'\1', text.strip()), message['message_id'])

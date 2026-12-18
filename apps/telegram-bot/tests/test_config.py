@@ -34,6 +34,16 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(config.bot_token.get_secret_value(), ENV["TG_BOT_TOKEN"])
         self.assertNotIn("synthetic-", repr(config))
 
+    def test_independent_editor_key(self):
+        self.assertIsNone(load_config(self.root).rules_key)
+        os.environ['PGUARD_API_KEY'] = 'a' * 40
+        for key in ('short', 'a' * 40):
+            os.environ['PGUARD_RULES_KEY'] = key
+            with self.assertRaisesRegex(ConfigError, 'invalid_rules_key'):
+                load_config(self.root)
+        os.environ['PGUARD_RULES_KEY'] = 'b' * 40
+        self.assertNotIn('b' * 40, repr(load_config(self.root)))
+
     def test_missing_config(self):
         self.toml.unlink()
         with self.assertRaisesRegex(ConfigError, "missing_config"):

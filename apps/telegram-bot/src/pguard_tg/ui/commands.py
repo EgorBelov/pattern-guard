@@ -4,8 +4,8 @@ from html import escape
 
 from ..app.diagnostics import require_access
 from ..clients.common import ApiError
-from ..db import cases, connections as db
-from . import audit, connections, decisions, stream
+from ..db import cases, connections as db, rules as rule_db
+from . import audit, connections, decisions, rules, stream
 from .dialog import DENIED, parse, reply
 from .render import KINDS, button, keyboard, short, topic
 
@@ -62,7 +62,7 @@ async def status(conn, sources, guard, now, settings):
         info = await guard.status()
         mode = 'принимает' if info.accepting_messages else 'не принимает'
         api = f'API доступен · очередь {mode} задания · воркеров: {info.workers_active}'
-        if any(p['profile_id'] not in info.profiles for p in sources):
+        if any(not p['profile_version_id'] and p['profile_id'] not in info.profiles for p in sources):
             api += '\nВнимание: не все профили доступны.'
     except ApiError:
         api = 'API недоступен'
@@ -90,6 +90,8 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
         return reply(DENIED)
     if command.startswith(('confirm:', 'cancel:')) or command in ('connect', 'connect_chat', 'shared', '/cancel'):
         return await connections.selection(conn, dialog, telegram, settings, guard, now)
+    if (command.startswith('e:') and dialog.callback) or (command == 'rule_input' and not dialog.callback):
+        return await rules.prepare(conn, dialog, telegram, settings, guard, now)
     if command.startswith(('c:', '/profile ', '/add ', '/remove ')):
         return await connections.manage(conn, dialog, telegram, settings, guard)
     sources = await accessible(conn, telegram, user)
@@ -153,7 +155,16 @@ async def prepare(conn, update, telegram, settings, guard, now):
                 pass
 
     async def route():
-        dialog = parse(update)
+        dialog = parse(update, rule_replies=True)
+        if dialog and dialog.command == 'rule_input' and not dialog.callback:
+            data = dialog.shared
+            token = None
+            if data['bot'] == settings.telegram.bot_id:
+                token = await rule_db.input_token(conn, dialog.user, data['mid'], now)
+            if token:
+                data['token'] = token
+            else:
+                dialog = parse(update)  # Ordinary commands in replies remain ordinary commands.
         if not dialog:
             return None, None
         try:

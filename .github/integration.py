@@ -35,11 +35,11 @@ def main():
         if db.execute("SELECT 1 FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')").fetchone():
             raise RuntimeError('integration_test must be empty')
         socket = str(Path(tmp) / 'api.sock')
-        key = secrets.token_urlsafe(32)
+        key, editor = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         Path(tmp, 'tg-test.json').write_text('{"stop_words":["тестмаркер"],"level_zero":{"enabled":true}}')
         env = dict(PATH=os.environ['PATH'], PYTHONPATH='src', PYTHON_DOTENV_DISABLED='1', LLM_PROVIDER='mock')
         api = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'main:app', '--uds', socket, '--no-access-log'],
-                               cwd=ROOT, env=dict(env, DATABASE_URL=core, PGUARD_API_KEY=key, PGUARD_PROFILES_DIR=tmp))
+                               cwd=ROOT, env=dict(env, DATABASE_URL=core, PGUARD_API_KEY=key, PGUARD_RULES_KEY=editor, PGUARD_PROFILES_DIR=tmp))
         try:
             with httpx.Client(transport=httpx.HTTPTransport(uds=socket, trust_env=False), timeout=2) as client:
                 for _ in range(150):
@@ -58,7 +58,7 @@ def main():
                             'test_pipeline.TestPipeline.test_six_updates', 'http_integration.TestHTTP'],
                            cwd=BOT, check=True, timeout=90, env=dict(env, CI='true', PYTHONPATH='src:tests',
                                TG_TEST_DATABASE_URL=bot, TG_TEST_GUARD_SOCKET=socket, TG_TEST_GUARD_KEY=key,
-                               TG_TEST_PROFILE_REF=ref.model_dump_json()))
+                               TG_TEST_RULES_KEY=editor, TG_TEST_PROFILE_REF=ref.model_dump_json()))
             rows = db.execute('''SELECT m.message_id, f.version, f.decision, f.action_status, f.reason, f.source
                                  FROM pg_feedback f JOIN pg_jobs j ON j.id=f.job_id
                                  JOIN pg_message_versions m ON m.id=j.message_version_id''').fetchall()

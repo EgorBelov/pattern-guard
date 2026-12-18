@@ -8,6 +8,7 @@ from ..app.diagnostics import inspect_saved, inspect_source, require_access, req
 from ..clients.common import ApiError
 from ..db import cases, connections as db
 from .dialog import DENIED, reply
+from . import rules
 from .render import button, keyboard, short
 
 logger = logging.getLogger(__name__)
@@ -152,6 +153,8 @@ def panel(pair, settings, notice=None):
     active = pair['state'] == 'active'
     state = '🟢 Работает' if active else '⏸ На паузе'
     lines = [f"<b>{escape(label(pair))}</b> · {state}", f"Профиль: <b>{escape(pair['profile_id'])}</b>"]
+    if pair.get('profile_version_id'):
+        lines[-1] += ' · свои правила'
     if pair['discussion_chat_id']:
         lines.append(f"Обсуждение: {escape(short(pair['group_title'] or pair['discussion_chat_id']))}")
     if not active:
@@ -163,7 +166,8 @@ def panel(pair, settings, notice=None):
     rows = []
     for key, title in switches(pair):
         rows.append([button(f"{title}: {'✅ вкл' if pair[key] else '◻ выкл'}", prefix + key)])
-    rows += [[button('Выбрать профиль', prefix + 'profiles'), button('Команда', prefix + 'team')],
+    rows += [[button('Правила', prefix + 'rules')],
+             [button('Выбрать профиль', prefix + 'profiles'), button('Команда', prefix + 'team')],
              [button('Приостановить' if active else 'Возобновить', prefix + ('pause' if active else 'resume')),
               button('Отключить источник', prefix + 'disconnect')],
              [button('‹ Мои подключения', 'connections'), button('Обновить', prefix + 'show')]]
@@ -208,6 +212,8 @@ async def manage(conn, dialog, telegram, settings, guard):
         return reply('Отключить источник и остановить обработку? История останется в БД.',
                      keyboard([button('Да, отключить', f"c:{cid}:{pair['revision']}:off"),
                                back]))
+    if op == 'rules':
+        return await rules.open_editor(pair, guard)
     if op == 'profiles':
         names = (await guard.status()).profiles
         rows = [[button(short(name, 48), f"c:{cid}:{pair['revision']}:p{profile_code(name)}")] for name in names[:30]]
@@ -217,7 +223,7 @@ async def manage(conn, dialog, telegram, settings, guard):
         names = [name for name in (await guard.status()).profiles if profile_code(name) == op[1:]]
         if len(names) != 1:
             return reply(ERRORS['profile_not_found'])
-        fields = {'profile_id': names[0]}
+        return await rules.template(pair, guard, names[0])
     elif op in ('pause', 'resume', 'off'):
         fields = {'state': {'pause': 'paused', 'resume': 'active', 'off': 'disconnected'}[op],
                   'pause_reason': 'manual' if op == 'pause' else None}
@@ -258,7 +264,7 @@ async def manage(conn, dialog, telegram, settings, guard):
     elif command and op == 'profile':
         if command[3] not in (await guard.status()).profiles:
             return reply(ERRORS['profile_not_found'])
-        fields = {'profile_id': command[3]}
+        return await rules.template(pair, guard, command[3])
     elif command and op in ('add', 'remove') and re.fullmatch('[1-9][0-9]{0,17}', command[3]):
         target = int(command[3])
         if target == user or target in pair['reviewers'] or target == settings.telegram.bot_id:

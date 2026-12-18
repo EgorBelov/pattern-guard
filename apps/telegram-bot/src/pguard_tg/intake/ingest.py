@@ -7,6 +7,7 @@ from ..clients.common import ApiError
 from ..db import cases, connections, inbox
 from ..ui import audit, commands
 from ..ui.dialog import parse
+from ..ui.rule_lists import Prompt
 from ..ui.connections import recheck
 from .normalize import build_event, parse_update
 
@@ -172,11 +173,13 @@ async def apply_update(conn, settings, update, now, *, advance=False, handler=No
 
 
 async def respond(conn, telegram, user, update, response):
+    if isinstance(response, Prompt):
+        return await response.deliver(conn, telegram, user)
     if not isinstance(response, tuple):
         await response.send(telegram, user)
         return
     dialog = parse(update)
-    if dialog and dialog.callback and (dialog.command == 'connections' or dialog.command.startswith('c:')):
+    if dialog and dialog.callback and (dialog.command == 'connections' or dialog.command.startswith(('c:', 'e:'))):
         text, markup = response
         if markup:
             try:

@@ -88,6 +88,13 @@ class BaselineTests(unittest.TestCase):
             baseline["components"]["schemas"].pop(name)
         self.assertIn("error", schemas.pop("ErrorResponse")["required"])
         self.assertEqual(set(schemas.pop("ErrorInfo")["required"]), {"code", "message", "request_id", "retryable"})
+        for op in ('read', 'validate', 'versions', 'compare', 'history', 'preview'):
+            route = actual['paths'].pop('/v1/rules/{source_key}/' + op)['post']
+            self.assertIn({'HTTPBearer': []}, route['security'])
+            self.assertEqual({p['name'] for p in route['parameters']}, {'source_key', 'x-rules-signature'})
+        for name in ('RuleBase', 'RuleDraft', 'RuleCreate', 'RuleHistory', 'RuleComparison',
+                     'RulePreview', 'RuleLocal', 'LevelZeroRules', 'SpamTemplate', 'BlockedDomain'):
+            self.assertFalse(schemas.pop(name)['additionalProperties'])
         ref = schemas.pop("ProfileRef")
         self.assertFalse(ref["additionalProperties"])
         self.assertCountEqual(ref["required"], ["source_key", "version_id"])

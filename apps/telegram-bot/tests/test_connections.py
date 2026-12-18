@@ -95,6 +95,7 @@ class TestConnections(UIFlow):
     async def test_settings_pause_restart_disconnect(self):
         await self.connect()
         await self.say(f'/profile {CHANNEL} another')
+        await self.click(self.sent[-1]['reply_markup']['inline_keyboard'][0][0]['callback_data'])
         await self.receive(SCENARIO['updates'][0])
         self.assertEqual(await self.scalar("SELECT payload->>'profile_id' FROM submissions"), 'another')
         await self.click(f'c:{CHANNEL}:2:pause')
@@ -138,6 +139,7 @@ class TestConnections(UIFlow):
         await self.connect()
         await self.connect(SECOND, OTHER)
         await self.say(f'/profile {CHANNEL} another')
+        await self.click(self.sent[-1]['reply_markup']['inline_keyboard'][0][0]['callback_data'])
         await self.receive(SCENARIO['updates'][0])
         msg = dict(SCENARIO['updates'][0]['channel_post'], chat={'id': SECOND, 'type': 'channel'})
         await self.receive({'channel_post': msg})
@@ -177,6 +179,8 @@ class TestConnections(UIFlow):
         rows = self.edits[-1]['reply_markup']['inline_keyboard']
         await self.click(next(row[0]['callback_data'] for row in rows if row[0]['text'] == 'Выбрать профиль'))
         await self.click(self.edits[-1]['reply_markup']['inline_keyboard'][1][0]['callback_data'])
+        self.assertEqual(await self.scalar('SELECT profile_id FROM connections'), 'tg-test')
+        await self.click(self.rule_button('Применить шаблон'))
         self.assertEqual(await self.scalar('SELECT profile_id FROM connections'), 'another')
         await self.click(f'c:{CHANNEL}:2:notify')
         cid = await self.review()
