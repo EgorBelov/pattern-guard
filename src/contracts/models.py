@@ -53,9 +53,15 @@ class ContextMessage(Contract):
     text: MessageText
 
 
+class ProfileRef(Contract):
+    source_key: UUID
+    version_id: UUID
+
+
 class MessageWithContext(ContextMessage):
     context: list[ContextMessage] = Field(default_factory=list, max_length=MAX_CONTEXT)
     profile_id: ExternalId = "default"
+    profile_ref: ProfileRef | None = None
     context_expected: Annotated[bool, Field(strict=True)] = True
 
     @model_validator(mode="after")

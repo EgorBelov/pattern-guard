@@ -11,7 +11,7 @@ MODERATOR = (
     ('stream', 'Включить живую ленту'),
     ('stopstream', 'Остановить ленту'),
     ('stats', 'Статистика за час и сутки'),
-    ('connections', 'Каналы и настройки'),
+    ('connections', 'Источники и настройки'),
     ('status', 'Состояние сервиса'),
     ('help', 'Подсказки по командам'),
 )
@@ -23,8 +23,8 @@ async def sync(pool, telegram, settings, installed):
     async with pool.connection() as conn:
         rows = await (await conn.execute('''
             SELECT user_id,
-                EXISTS (SELECT 1 FROM connections WHERE user_id=ANY(moderators) AND state<>'disconnected'),
-                EXISTS (SELECT 1 FROM connections WHERE user_id=ANY(reviewers) AND state<>'disconnected')
+                EXISTS (SELECT 1 FROM sources WHERE user_id=ANY(moderators) AND state<>'disconnected'),
+                EXISTS (SELECT 1 FROM sources WHERE user_id=ANY(reviewers) AND state<>'disconnected')
             FROM recipients WHERE active AND user_id=private_chat_id
         ''')).fetchall()
     for user in installed.keys() - {row[0] for row in rows}:

@@ -62,14 +62,16 @@ async def latest(conn, chat, mid):
         return await cur.fetchone()
 
 
-async def linked_root(conn, chat, parent):
-    cur = await conn.execute('''
+async def ancestry(conn, chat, parent):
+    cur = await conn.execute("""
         SELECT root_message_id FROM discussion_roots WHERE discussion_chat_id=%s AND root_message_id=%s
-    ''', (chat, parent))
-    if root := await cur.fetchone():
-        return root[0]
+    """, (chat, parent))
+    if await cur.fetchone():
+        return 'comment', parent
     message = await latest(conn, chat, parent)
-    return message['root_message_id'] if message else None
+    if message and message['link_status'] in ('linked', 'chat'):
+        return message['kind'], message['root_message_id']
+    return None, None
 
 
 async def context(conn, message, now):
@@ -77,20 +79,27 @@ async def context(conn, message, now):
     if parent is None:
         return []
     chat = message['chat_id']
+    expected_kind = message['kind']
     if parent == message['root_message_id']:
         cur = await conn.execute('''
             SELECT channel_id,post_id FROM discussion_roots WHERE discussion_chat_id=%s AND root_message_id=%s
         ''', (chat, parent))
         chat, parent = await cur.fetchone()
+        expected_kind = 'post'
     row = await latest(conn, chat, parent)
-    if row and row['message_thread_id'] != message['message_thread_id']:
+    if not row or row['kind'] != expected_kind or row['skip_reason']:
         return []
-    if row and row['body'] and row['expires_at'] > now:
+    if expected_kind == 'comment' and row['root_message_id'] != message['root_message_id']:
+        return []
+    if row['message_thread_id'] != message['message_thread_id']:
+        return []
+    if row['body'] and row['expires_at'] > now:
         return [{'message_id': f'{chat}:{parent}', 'text': row['body']}]
     return []
 
 
-async def insert_message(conn, message, version, event_id, parent, root, skip, now, retention_days):
+async def insert_message(conn, message, version, event_id, parent, root, skip, now, retention_days, *,
+                         pending_chat=False, profile_id=None, profile_version_id=None):
     if message.kind == 'comment':
         status = 'linked' if root else 'unlinked' if skip else 'pending_link'
     else:
@@ -100,11 +109,12 @@ async def insert_message(conn, message, version, event_id, parent, root, skip, n
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute('''
             INSERT INTO messages(chat_id,message_id,version,event_id,kind,reply_to_message_id,
-                root_message_id,link_status,skip_reason,body,tg_date,received_at,expires_at,message_thread_id)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *
+                root_message_id,link_status,skip_reason,body,tg_date,received_at,expires_at,message_thread_id,pending_chat_allowed,
+                intake_profile_id,intake_version_id)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *
         ''', (message.chat_id, message.message_id, version, event_id, message.kind, parent, root,
               status, skip, None if skip else message.body, message.date, now, now + timedelta(days=retention_days),
-              message.message_thread_id))
+              message.message_thread_id, pending_chat, profile_id, profile_version_id))
         return await cur.fetchone()
 
 
@@ -122,13 +132,12 @@ async def pending(conn, now):
     cur = await conn.execute('''
         SELECT h.chat_id,h.message_id,h.version FROM message_heads h
         JOIN messages m USING(chat_id,message_id,version)
-        JOIN connections p ON p.discussion_chat_id=m.chat_id AND p.state='active'
         WHERE m.link_status='pending_link' AND (
             m.received_at <= %s OR m.expires_at <= %s OR
             EXISTS (SELECT 1 FROM discussion_roots r WHERE r.discussion_chat_id=m.chat_id
                     AND r.root_message_id=m.reply_to_message_id) OR
             EXISTS (SELECT 1 FROM message_heads p JOIN messages pm USING(chat_id,message_id,version)
-                    WHERE p.chat_id=m.chat_id AND p.message_id=m.reply_to_message_id AND pm.link_status='linked'))
+                    WHERE p.chat_id=m.chat_id AND p.message_id=m.reply_to_message_id AND pm.link_status IN ('linked','chat')))
         ORDER BY m.received_at LIMIT 50 FOR UPDATE OF h SKIP LOCKED
     ''', (now - timedelta(minutes=10), now))
     return await cur.fetchall()

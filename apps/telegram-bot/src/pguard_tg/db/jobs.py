@@ -13,9 +13,10 @@ async def claim(conn, now, *, submit=False, limit=50, profiles=None):
         await cur.execute('''
             WITH picked AS (
                 SELECT s.id, m.expires_at FROM submissions s JOIN messages m USING(chat_id,message_id,version)
-                JOIN connections c ON s.chat_id IN (c.channel_id,c.discussion_chat_id) AND c.state='active'
-                WHERE m.kind IN ('post','comment') AND s.status=ANY(%s) AND s.next_at<=%s
-                AND (%s::text[] IS NULL OR s.payload->>'profile_id'=ANY(%s::text[]))
+                JOIN intake_routes r ON r.chat_id=m.chat_id AND r.kind=m.kind
+                WHERE (r.enabled OR s.status<>'pending_submit') AND m.link_status IN ('post','linked','chat')
+                AND m.skip_reason IS NULL AND s.status=ANY(%s) AND s.next_at<=%s
+                AND (%s::text[] IS NULL OR s.payload ? 'profile_ref' OR s.payload->>'profile_id'=ANY(%s::text[]))
                 AND (s.status <> 'pending_submit' OR NOT EXISTS (
                     SELECT 1 FROM submissions prior WHERE prior.chat_id=s.chat_id
                     AND prior.message_id=s.message_id AND prior.version<s.version

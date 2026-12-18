@@ -2,72 +2,73 @@ import asyncio
 import re
 from html import escape
 
-from ..app.diagnostics import require_admin
+from ..app.diagnostics import require_access
 from ..clients.common import ApiError
 from ..db import cases, connections as db
 from . import audit, connections, decisions, stream
 from .dialog import DENIED, parse, reply
-from .render import button, keyboard, short
+from .render import KINDS, button, keyboard, short, topic
 
 
 async def accessible(conn, telegram, user):
-    pairs = []
-    for pair in await db.pairs(conn, user=user):
-        if pair['state'] == 'disconnected':
+    sources = []
+    for source in await db.sources(conn, user=user):
+        if source['state'] == 'disconnected':
             continue
         try:
-            await require_admin(telegram, pair['channel_id'], user)
+            await require_access(telegram, db.primary_id(source), source['discussion_chat_id'], user)
         except ApiError:
             continue
-        pairs.append(pair)
-    return pairs
+        sources.append(source)
+    return sources
 
 
 async def pending(conn, channels, after, now, channel=None):
     if channel is not None and channel not in channels:
         return reply(DENIED)
     cur = await conn.execute('''
-        SELECT id,kind,channel_title,channel_id FROM case_details WHERE channel_id=ANY(%s) AND id>%s
+        SELECT id,kind,CASE WHEN kind='post' THEN channel_title ELSE group_title END,chat_id,message_thread_id
+        FROM case_details WHERE primary_id=ANY(%s) AND id>%s
         AND state='active' AND current_version AND expires_at>%s ORDER BY id LIMIT 21
     ''', ([channel] if channel else channels, after, now))
     rows = await cur.fetchall()
     if not rows:
         return reply('Нет открытых кейсов.')
-    buttons = [[button(f"#{cid} · {'Пост' if kind == 'post' else 'Комментарий'} · {short(name or source, 36)}",
-                       f'/case {cid}')] for cid, kind, name, source in rows[:20]]
+    buttons = [[button(f"#{cid} · {KINDS[kind]} · {short(name or source, 36)}{topic(thread)}",
+                       f'/case {cid}')] for cid, kind, name, source, thread in rows[:20]]
     if len(rows) > 20:
         suffix = f' {channel}' if channel else ''
         buttons.append([button('Далее', f'/pending {rows[19][0]}{suffix}')])
     return reply('На проверке · выберите кейс', keyboard(*buttons))
 
 
-async def status(conn, pairs, guard, now, settings):
-    channels = [p['channel_id'] for p in pairs]
+async def status(conn, sources, guard, now, settings):
+    channels = [db.primary_id(p) for p in sources]
     cur = await conn.execute('''
         SELECT count(*), coalesce(extract(epoch FROM %s-min(m.received_at)
             FILTER (WHERE s.status='pending_submit')),0)::bigint FROM submissions s
         JOIN messages m USING(chat_id,message_id,version)
-        JOIN connections p ON s.chat_id IN (p.channel_id,p.discussion_chat_id)
-        WHERE p.channel_id=ANY(%s) AND s.status IN ('pending_submit','submitted','stalled')
+        JOIN source_chats b ON s.chat_id=b.chat_id JOIN sources p USING(source_id)
+        WHERE coalesce(p.channel_id,p.chat_id)=ANY(%s) AND s.status IN ('pending_submit','submitted','stalled')
     ''', (now, channels))
     jobs, delay = await cur.fetchone()
     unknown, blocked = await (await conn.execute('''
         SELECT count(*) FILTER (WHERE n.delivery_status='unknown'),count(DISTINCT r.user_id) FILTER (WHERE NOT r.active)
         FROM notifications n JOIN case_details d ON d.id=n.case_id JOIN recipients r ON r.user_id=n.moderator_id
-        WHERE d.channel_id=ANY(%s)
+        WHERE d.primary_id=ANY(%s)
     ''', (channels,))).fetchone()
     poll, = await (await conn.execute('SELECT last_poll_at FROM polling_state')).fetchone()
     try:
         info = await guard.status()
         mode = 'принимает' if info.accepting_messages else 'не принимает'
         api = f'API доступен · очередь {mode} задания · воркеров: {info.workers_active}'
-        if any(p['profile_id'] not in info.profiles for p in pairs):
+        if any(p['profile_id'] not in info.profiles for p in sources):
             api += '\nВнимание: не все профили доступны.'
     except ApiError:
         api = 'API недоступен'
-    profiles = ', '.join(sorted({p['profile_id'] for p in pairs})) or '—'
-    paused = sum(p['state'] == 'paused' for p in pairs)
-    state = f'Работает: {len(pairs) - paused} · на паузе: {paused}'
+    profiles = ', '.join(sorted({p['profile_id'] for p in sources})) or '—'
+    paused = sum(p['state'] == 'paused' for p in sources)
+    state = f'Работает: {len(sources) - paused} · на паузе: {paused}'
     if paused:
         state += '\nВозобновить: /connections → Настроить → Возобновить'
     return reply(escape(f'{state}\n{api}\nПоследний опрос Telegram: {poll or "—"}\nЛокально не завершено: {jobs}'
@@ -87,17 +88,17 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
                                        (user, user))).fetchone()
     if command != '/start' and not started:
         return reply(DENIED)
-    if command.startswith(('confirm:', 'cancel:')) or command in ('connect', 'shared', '/cancel'):
+    if command.startswith(('confirm:', 'cancel:')) or command in ('connect', 'connect_chat', 'shared', '/cancel'):
         return await connections.selection(conn, dialog, telegram, settings, guard, now)
     if command.startswith(('c:', '/profile ', '/add ', '/remove ')):
         return await connections.manage(conn, dialog, telegram, settings, guard)
-    pairs = await accessible(conn, telegram, user)
-    if not setup and not pairs:
+    sources = await accessible(conn, telegram, user)
+    if not setup and not sources:
         return reply(DENIED)
     if command.split(' ', 1)[0] in ('/stream', '/stopstream', '/last', '/stats'):
-        return await stream.prepare(conn, dialog, telegram, settings, guard, now, pairs)
-    channels = [p['channel_id'] for p in pairs]
-    connect = [button('Подключить канал', 'connect')] if setup else []
+        return await stream.prepare(conn, dialog, telegram, settings, guard, now, sources)
+    channels = [db.primary_id(p) for p in sources]
+    connect = [button('Подключить канал', 'connect'), button('Подключить чат', 'connect_chat')] if setup else []
     if command == '/start':
         async def register(conn, now):
             await conn.execute('''
@@ -105,9 +106,9 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
                 ON CONFLICT (user_id) DO UPDATE SET active=true,private_chat_id=excluded.private_chat_id
             ''', (user, user))
             await cases.backfill(conn, now, user=user, channels=channels)
-            count, = await (await conn.execute('''SELECT count(*) FROM case_details WHERE channel_id=ANY(%s)
+            count, = await (await conn.execute('''SELECT count(*) FROM case_details WHERE primary_id=ANY(%s)
                 AND state='active' AND current_version AND expires_at>%s''', (channels, now))).fetchone()
-            return (f'<b>Pattern Guard</b>\nПодключений: {len(pairs)} · на проверке: {count}\n'
+            return (f'<b>Pattern Guard</b>\nПодключений: {len(sources)} · на проверке: {count}\n'
                     'Команды доступны в меню рядом с полем ввода.',
                     keyboard(connect, [button('Мои подключения', 'connections')], [button('На проверке', '/pending')],
                              [button('Последние', '/last'), button('Лента', '/stream')],
@@ -115,18 +116,20 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
         return register
     if command in ('connections', '/connections'):
         rows = []
-        for p in pairs:
-            cid = p['channel_id']
-            label = f"{short(p['channel_title'] or cid, 34)} · {connections.STATES[p['state']]}"
+        for p in sources:
+            cid = db.primary_id(p)
+            state = connections.STATES[p['state']]
+            label = f"{connections.label(p)} · {state}"
             row = [button(label, f'/pending 0 {cid}')]
             if p['owner_id'] == user:
                 row.append(button('Настроить', f"c:{cid}:{p['revision']}:show"))
+            row.append(button('Статистика', f'/stats {cid}'))
             rows.append(row)
-        return reply('Мои подключения · нажмите на канал для просмотра очереди.', keyboard(*rows, connect))
+        return reply('Мои подключения · нажмите на источник для просмотра очереди.', keyboard(*rows, connect))
     if command == '/status':
-        if not pairs:
+        if not sources:
             return reply('Нет доступных подключений. Откройте /connections.')
-        return await status(conn, pairs, guard, now, settings)
+        return await status(conn, sources, guard, now, settings)
     if command == '/case':
         return reply('Введите номер кейса, например /case 123. Открытые кейсы: /pending.')
     if match := re.fullmatch(r'/pending(?: ([0-9]{1,18})(?: (-[0-9]{1,18}))?)?', command):
@@ -134,7 +137,7 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
     return reply('/start — меню и регистрация уведомлений\n/connections — подключения и настройки\n'
                  '/pending — очередь проверки\n/case 123 — восстановить карточку\n/status — состояние сервиса\n'
                  '/last 20 — последние сообщения (1–50)\n/stream — лента на 15 минут\n'
-                 '/stopstream — остановить ленту\n/stats — статистика за час и сутки\n\n'
+                 '/stopstream — остановить ленту\n/stats — статистика за час и сутки; по источнику — в /connections\n\n'
                  '«Оставить» и «Закрыть» завершают проверку. Причину можно указать в течение 10 минут.')
 
 

@@ -83,10 +83,10 @@ class TestConnections(UIFlow):
             self.revoked.clear()
             self.assertFalse(await self.rows('SELECT 1 FROM connections'))
 
-    async def test_absent_group_or_bot_rights(self):
+    async def test_missing_bot_rights_with_or_without_discussion(self):
         for group in (None, GROUP):
             self.links[CHANNEL] = group
-            self.revoked.add((GROUP, self.settings.telegram.bot_id))
+            self.revoked = {(group or CHANNEL, self.settings.telegram.bot_id)}
             token = await self.begin()
             await self.say({'request_id': token, 'chat_id': CHANNEL})
             self.assertNotIn('Подтвердить', str(self.sent[-1]))

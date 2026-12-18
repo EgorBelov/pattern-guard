@@ -3,6 +3,15 @@ import re
 
 from ..db.cases import OPTIONS
 
+KINDS = {'post': 'Пост', 'comment': 'Комментарий', 'chat_message': 'Сообщение'}
+
+
+def topic(thread):
+    if not thread:
+        return ''
+    return ' · Общая тема' if thread == 1 else f' · Тема №{thread}'
+
+
 LABELS = {'profanity': 'Мат', 'negative_intensity': 'Негатив', 'spam': 'Спам', 'harassment': 'Травля',
           'politics': 'Политика', 'identity_attack': 'Групповая нападка'}
 REASONS = {'moderation_signal': 'Сработал профиль модерации', 'stop_word': 'Стоп-слово',
@@ -89,9 +98,9 @@ def _explain(case, details):
 def card(case, *, details=False, username=None, delete=False):
     post = case['kind'] == 'post'
     title = case['channel_title'] if post else case['group_title']
-    kind = 'Пост' if post else 'Комментарий'
+    kind = KINDS[case['kind']]
     cid = case['id']
-    lines = [f"#{cid} · {kind} · {short(title or case['chat_id'])}", f"{case['tg_date']:%d.%m.%Y %H:%M} UTC"]
+    lines = [f"#{cid} · {kind} · {short(title or case['chat_id'])}{topic(case.get('message_thread_id'))}", f"{case['tg_date']:%d.%m.%Y %H:%M} UTC"]
     context = _items(case['context_snapshot'])
     if context:
         lines.append('Родитель: ' + short(_mapping(context[0]).get('text'), 200))
@@ -119,14 +128,18 @@ def closed(case):
     if not case or not case['decision']:
         return 'Карточка устарела или недоступна.'
     if case['decision'] == 'delete':
-        kind = 'Пост' if case['kind'] == 'post' else 'Комментарий'
-        text = {'success': f'{kind} удалён.', 'gone': f'{kind} не найден.',
+        kind = KINDS[case['kind']]
+        chat = case['kind'] == 'chat_message'
+        text = {'success': 'Сообщение удалено.' if chat else f'{kind} удалён.',
+                'gone': 'Сообщение не найдено.' if chat else f'{kind} не найден.',
                 'failed': 'Telegram отказал в удалении.', 'cancelled': 'Удаление отменено.',
                 'unknown': 'Исход удаления неизвестен. Проверьте вручную.'}.get(case['outcome'], 'Удаление ожидается.')
         if case['outcome'] != 'success' and str(case['chat_id']).startswith('-100'):
             text += f"\nhttps://t.me/c/{str(case['chat_id'])[4:]}/{case['message_id']}"
     else:
-        text = 'Комментарий оставлен.' if case['decision'] == 'keep' else 'Уведомление закрыто.'
+        text = 'Уведомление закрыто.'
+        if case['decision'] == 'keep':
+            text = 'Сообщение оставлено.' if case['kind'] == 'chat_message' else 'Комментарий оставлен.'
     return text + f"\nРешение: модератор {case['decided_by']}."
 
 

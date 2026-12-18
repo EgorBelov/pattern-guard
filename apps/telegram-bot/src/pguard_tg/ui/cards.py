@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 
 from .. import timing
-from ..app.diagnostics import check_delete, require_admin
+from ..app.diagnostics import check_delete, require_access
 from ..clients.common import ApiError
 from ..db import actions, cases
 from . import render
@@ -88,7 +88,7 @@ async def _notify(pool, telegram, clock, settings, candidate, offer, pacer):
                     raise
                 offer = None
         if not offer:
-            source, _ = await asyncio.gather(telegram.get_chat(chat), require_admin(telegram, channel, user))
+            source, _ = await asyncio.gather(telegram.get_chat(chat), require_access(telegram, channel, chat, user))
         if source.get('id') != chat:
             raise ApiError('telegram_protocol')
     except ApiError as exc:
@@ -175,7 +175,7 @@ async def refresh_once(pool, telegram, clock=utcnow, *, settings=None):
     try:
         if case and (case['decision'] or token):
             try:
-                await require_admin(telegram, case['channel_id'], user)
+                await require_access(telegram, case['channel_id'], case['chat_id'], user)
             except ApiError as exc:
                 if exc.retryable:
                     raise

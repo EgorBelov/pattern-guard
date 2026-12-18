@@ -11,7 +11,10 @@ from contracts.models import (
     LEGACY_SIGNAL_SCHEMA_VERSIONS, LEGACY_VERDICT_SCHEMA_VERSIONS,
     Feedback, JobResult, LocalVerdict, MessageEvent, MessageVersion, QueueCounts, QueueStats, WorkerCounts, StoredSignals, Verdict,
 )
+from moderation.profile import ProfileStore
 from settings import database_url, env_int
+
+from .rules import load_version, template_snapshot
 
 MAX_ATTEMPTS = 3
 LEGACY_DEFAULT_PROFILE_DIGEST = "b7fb6518b83f"
@@ -23,6 +26,8 @@ class Expired(Exception):
 
 def payload_hash(payload: dict) -> str:
     normalized = MessageVersion.model_validate(payload).model_dump(mode="json")
+    if normalized["profile_ref"] is None:
+        del normalized["profile_ref"]  # Preserve hashes written before migration 008.
     return hashlib.sha256(json.dumps(normalized, sort_keys=True).encode()).hexdigest()
 
 
@@ -121,7 +126,8 @@ class Storage:
         if (await cur.fetchone())["pending"] >= limit:
             raise QueueFull
 
-    async def accept(self, tenant_id: str, integration_id: str, event: MessageEvent) -> UUID:
+    async def accept(self, tenant_id: str, integration_id: str, event: MessageEvent,
+                     profiles: ProfileStore | None = None) -> UUID:
         version_key = (tenant_id, integration_id, event.message_id, event.version)
         event_key = (tenant_id, integration_id, event.event_id)
         payload = event.model_dump(mode="json", exclude={"event_id"})
@@ -144,6 +150,13 @@ class Storage:
                 """, version_key)
                 if await cur.fetchone():
                     raise Expired
+                if event.profile_ref:
+                    rule_id = event.profile_ref.version_id
+                    await load_version(conn, tenant_id, integration_id, event, rule_id)
+                else:
+                    template = (profiles or ProfileStore()).resolve(event.profile_id)
+                    rule_id = await template_snapshot(conn, tenant_id, integration_id, template)
+                await conn.execute("UPDATE pg_message_versions SET rule_id=%s WHERE id=%s", (rule_id, message["id"]))
                 await self.check_capacity(conn, event.queue)
             else:
                 cur = await conn.execute(
@@ -303,7 +316,7 @@ class Storage:
                     lease_until = now() + make_interval(secs => %s), error = NULL
                 FROM ready, pg_message_versions AS msg
                 WHERE job.id = ready.id AND msg.id = job.message_version_id
-                RETURNING job.id, job.attempts, job.retry_base, msg.payload, msg.tenant_id, msg.integration_id, job.queue
+                RETURNING job.id, job.attempts, job.retry_base, msg.payload, msg.rule_id, msg.tenant_id, msg.integration_id, job.queue
                 """,
                 (MAX_ATTEMPTS, lease_seconds),
             )

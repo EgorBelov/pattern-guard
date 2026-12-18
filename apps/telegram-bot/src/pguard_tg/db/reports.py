@@ -5,22 +5,23 @@ from psycopg.rows import dict_row
 
 async def scope(conn, user, channels):
     # Intersect Telegram admin checks with current local roles. Disconnected
-    # pairs still have historical data in integration-wide analytics.
+    # sources still have historical data in integration-wide analytics.
     cur = await conn.execute('''
-        SELECT channel_id,discussion_chat_id,
-               source_kind='pair' AND channel_id=ANY(%s) AND state<>'disconnected' AND %s=ANY(moderators)
+        SELECT coalesce(channel_id,chat_id),discussion_chat_id,
+               coalesce(channel_id,chat_id)=ANY(%s) AND state<>'disconnected' AND %s=ANY(moderators)
         FROM sources WHERE EXISTS (SELECT 1 FROM recipients
             WHERE user_id=%s AND private_chat_id=user_id AND active)
     ''', (channels, user, user))
     rows = await cur.fetchall()
-    chats = [chat for channel, group, allowed in rows if allowed for chat in (channel, group)]
-    return chats, bool(rows) and len(chats) == 2 * len(rows)
+    chats = [chat for primary, group, allowed in rows if allowed for chat in (primary, group) if chat is not None]
+    return chats, bool(rows) and all(allowed for _, _, allowed in rows)
 
 
 async def recent(conn, chats, now, limit):
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute('''
-            SELECT m.kind,m.received_at,m.skip_reason,
+            SELECT m.kind,m.received_at,m.skip_reason,m.message_thread_id,m.chat_id,
+                   CASE WHEN m.kind='post' THEN p.channel_title ELSE p.group_title END AS title,
                    CASE WHEN m.expires_at>%s THEN left(m.body, 256) END AS body,
                    h.version<>m.version AS stale,s.status,s.finished_at,
                    s.result->'verdict'->>'recommendation' AS recommendation,
@@ -29,7 +30,8 @@ async def recent(conn, chats, now, limit):
                    coalesce(s.last_error,s.result->>'error') AS error
             FROM messages m JOIN message_heads h USING(chat_id,message_id)
             LEFT JOIN submissions s ON (s.chat_id,s.message_id,s.version)=(m.chat_id,m.message_id,m.version)
-            WHERE m.chat_id=ANY(%s) AND m.link_status IN ('post','linked')
+            JOIN source_chats b ON b.chat_id=m.chat_id JOIN sources p ON p.source_id=b.source_id
+            WHERE m.chat_id=ANY(%s) AND m.link_status IN ('post','linked','chat')
             ORDER BY m.received_at DESC,m.chat_id,m.message_id,m.version DESC LIMIT %s
         ''', (now, chats, limit))
         return await cur.fetchall()
@@ -41,9 +43,16 @@ async def stats(conn, chats, now, hours):
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute('''
             SELECT count(*) received,
+                count(*) FILTER (WHERE m.kind='post') posts,
+                count(*) FILTER (WHERE m.kind='comment') comments,
+                count(*) FILTER (WHERE m.kind='chat_message') chat_messages,
+                count(*) FILTER (WHERE s.status='needs_review') manual,
+                count(*) FILTER (WHERE c.id IS NOT NULL AND m.kind='post') post_cases,
+                count(*) FILTER (WHERE c.id IS NOT NULL AND m.kind='comment') comment_cases,
+                count(*) FILTER (WHERE c.id IS NOT NULL AND m.kind='chat_message') chat_cases,
                 count(*) FILTER (WHERE s.status='completed' AND s.result->'verdict'->>'recommendation'='allow') allowed,
                 count(*) FILTER (WHERE s.status='completed' AND s.result->'verdict'->>'recommendation'='review') review,
-                count(*) FILTER (WHERE s.status IN ('needs_review','failed','rejected','missing','protocol_error','expired')) errors,
+                count(*) FILTER (WHERE s.status IN ('failed','rejected','missing','protocol_error','expired')) errors,
                 percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM s.finished_at-m.received_at))
                     FILTER (WHERE s.status='completed') median,
                 count(*) FILTER (WHERE a.selected AND a.sample_class='allow') sampled_allow,
@@ -53,7 +62,8 @@ async def stats(conn, chats, now, hours):
                 count(*) FILTER (WHERE a.selected AND a.sample_class='allow' AND a.answer='review') missed
             FROM messages m LEFT JOIN submissions s USING(chat_id,message_id,version)
             LEFT JOIN audit_samples a ON a.submission_id=s.id
-            WHERE m.chat_id=ANY(%s) AND m.link_status IN ('post','linked') AND m.received_at BETWEEN %s AND %s
+            LEFT JOIN review_cases c ON c.submission_id=s.id
+            WHERE m.chat_id=ANY(%s) AND m.link_status IN ('post','linked','chat') AND m.received_at BETWEEN %s AND %s
         ''', (chats, start, now))
         events = await cur.fetchone()
         await cur.execute('''

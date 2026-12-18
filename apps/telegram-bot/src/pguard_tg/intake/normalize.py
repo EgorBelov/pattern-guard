@@ -1,7 +1,6 @@
 from datetime import datetime, timezone
 
-from ..config import Settings
-from .events import IncomingMessage, MessageEvent
+from .events import IncomingMessage, IntakeScope, MessageEvent, ProfileRef
 
 
 def positive(value):
@@ -23,17 +22,17 @@ def _origin(message, channel_id):
     return None
 
 
-def parse_update(update: dict, settings: Settings) -> IncomingMessage | str:
+def parse_update(update: dict, scope: IntakeScope) -> IncomingMessage | str:
     fields = [k for k in ('channel_post', 'edited_channel_post', 'message', 'edited_message') if k in update]
     if len(fields) != 1 or not isinstance(update[fields[0]], dict):
         return 'unsupported'
     kind = fields[0]
     raw = update[kind]
-    tg = settings.telegram
     post = kind.endswith('channel_post')
     edited = kind.startswith('edited_')
-    chat = tg.channel_id if post else tg.discussion_chat_id
-    if not _chat(raw, chat, 'channel' if post else 'supergroup'):
+    chat = scope.chat_id
+    group_type = 'group' if scope.chat_type == 'group' else 'supergroup'
+    if post != (scope.role == 'channel') or not _chat(raw, chat, 'channel' if post else group_type):
         return 'other_chat'
     mid = raw.get('message_id')
     if not positive(mid):
@@ -41,8 +40,10 @@ def parse_update(update: dict, settings: Settings) -> IncomingMessage | str:
     if not positive(raw.get('date')) or raw['date'] > 253402300799:
         return 'invalid_date'
     date = datetime.fromtimestamp(raw['date'], timezone.utc)
-    if not post and raw.get('is_automatic_forward') is True:
-        origin = _origin(raw, tg.channel_id)
+    if raw.get('is_automatic_forward') is True:
+        if scope.role != 'discussion':
+            return 'invalid_root'
+        origin = _origin(raw, scope.channel_id)
         if origin is None:
             return 'invalid_root'
         return IncomingMessage(chat, mid, 'comment', edited, date, None, root_post=origin, automatic=True)
@@ -55,32 +56,47 @@ def parse_update(update: dict, settings: Settings) -> IncomingMessage | str:
         skip = 'oversize'
     elif '\x00' in body or not _encodable(body):
         skip = 'invalid_text'
-    behavior = settings.behavior
-    if not (behavior.moderate_channel_posts if post else behavior.moderate_comments):
+    if post and not scope.posts:
         skip = 'disabled'
-    parent = origin = None
+    thread = parent = origin = None
+    message_kind = 'post' if post else 'chat_message'
+    sender = raw.get('from')
+    if isinstance(sender, dict) and (sender.get('id') == scope.bot_id or
+            (not post and sender.get('is_bot') is True and not raw.get('sender_chat'))):
+        skip = 'bot_message'
     if not post:
-        sender = raw.get('from')
-        if isinstance(sender, dict) and (sender.get('id') == tg.bot_id or
-                (sender.get('is_bot') is True and not raw.get('sender_chat'))):
-            skip = 'bot_message'
+        if raw.get('is_topic_message') and scope.chat_type != 'forum':
+            skip = 'invalid_thread'
+        if scope.chat_type == 'forum':
+            thread = raw.get('message_thread_id')
+            if thread is None and not raw.get('is_topic_message'):
+                thread = 1  # Telegram may omit the General topic ID.
+            if not positive(thread):
+                thread, skip = None, 'invalid_thread'
         reply = raw.get('reply_to_message')
         if reply is not None:
-            if (not isinstance(reply, dict) or not _chat(reply, chat, 'supergroup')
+            if (not isinstance(reply, dict) or not _chat(reply, chat, group_type)
                     or not positive(reply.get('message_id')) or reply['message_id'] == mid):
                 skip = 'invalid_parent'
             else:
                 parent = reply['message_id']
                 if reply.get('is_automatic_forward') is True:
-                    origin = _origin(reply, tg.channel_id)
-                    if origin is None:
+                    origin = _origin(reply, scope.channel_id)
+                    if origin is None or scope.role != 'discussion':
                         skip = 'invalid_parent'
-        elif not edited:
-            return 'unrelated'
+                elif thread == parent and 'forum_topic_created' in reply:
+                    parent = None
+        if scope.role == 'discussion':
+            if reply is not None or edited:
+                message_kind = 'comment'  # Candidate only; persisted ancestry decides the route.
+            elif 'message_thread_id' in raw or 'external_reply' in raw or not scope.chat:
+                return 'unrelated'
+        elif not scope.chat:
+            skip = 'disabled'
     if skip and not edited:
         return skip
-    return IncomingMessage(chat, mid, 'post' if post else 'comment', edited, date,
-                           None if skip else body, skip, parent, origin)
+    return IncomingMessage(chat, mid, message_kind, edited, date, None if skip else body, skip,
+                           parent, origin, message_thread_id=thread)
 
 
 def _encodable(text):
@@ -91,9 +107,11 @@ def _encodable(text):
         return False
 
 
-def build_event(message, context: list[dict], profile_id: str) -> dict:
+def build_event(message, context: list[dict], source_key) -> dict:
+    version = message['intake_version_id']
+    ref = ProfileRef(source_key=source_key, version_id=version) if version else None
     return MessageEvent(
         event_id=message['event_id'], message_id=f"{message['chat_id']}:{message['message_id']}",
-        version=message['version'], text=message['body'], profile_id=profile_id,
-        context_expected=message['kind'] == 'comment', context=context,
-    ).model_dump(mode='json')
+        version=message['version'], text=message['body'], profile_id=message['intake_profile_id'], profile_ref=ref,
+        context_expected=message['reply_to_message_id'] is not None, context=context,
+    ).model_dump(mode='json', exclude_none=True)

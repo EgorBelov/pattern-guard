@@ -16,11 +16,9 @@ async def accept_message(
 ) -> Accepted:
     state = request.app.state
     try:
-        state.profiles.resolve(event.profile_id)
+        job_id = await storage.accept(state.tenant_id, state.integration_id, event, state.profiles)
     except UnknownProfile as exc:
         raise HTTPException(422, f"unknown profile: {exc}") from exc
-    try:
-        job_id = await storage.accept(state.tenant_id, state.integration_id, event)
     except EventConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 

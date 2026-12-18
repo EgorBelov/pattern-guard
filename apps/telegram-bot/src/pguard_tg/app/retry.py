@@ -12,8 +12,9 @@ async def _local(conn, bot_id, job_id, attempts):
         SELECT s.chat_id, s.message_id, s.version, s.result->'attempts'
         FROM submissions s JOIN messages m USING(chat_id,message_id,version)
         JOIN message_heads h USING(chat_id,message_id,version)
-        JOIN connections c ON s.chat_id IN (c.channel_id,c.discussion_chat_id)
-        WHERE m.kind IN ('post','comment') AND s.job_id=%s AND s.status='failed' AND c.state='active'
+        JOIN intake_routes r ON r.chat_id=m.chat_id AND r.kind=m.kind AND r.enabled
+        WHERE m.link_status IN ('post','linked','chat') AND m.skip_reason IS NULL
+          AND s.job_id=%s AND s.status='failed'
           AND m.expires_at>clock_timestamp() AND EXISTS (SELECT 1 FROM polling_state WHERE bot_id=%s)
         FOR UPDATE OF h,s
     ''', (job_id, bot_id))

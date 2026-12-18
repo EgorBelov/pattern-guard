@@ -11,7 +11,7 @@ from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure
 from llm.usage import CallMetrics, combine_metrics, estimate_cost
 from moderation.attention import decide
 from moderation.level_zero import match_local_rules
-from moderation.profile import ProfileStore
+from moderation.profile import LoadedProfile, ProfileStore, UnknownProfile
 from moderation.refinement import refine_signals, refinement_classes
 from utils.prompt_injection import looks_like_prompt_injection
 
@@ -22,7 +22,7 @@ logger = logging.getLogger("uvicorn.error.pattern_guard.classifier")
 
 async def classify_message(
     gateway: Gateway, message: MessageWithContext, profiles: ProfileStore, *,
-    job_id: UUID | None = None, memo: SignalMemo | None = None,
+    job_id: UUID | None = None, memo: SignalMemo | None = None, pinned: LoadedProfile | None = None,
 ) -> Verdict | LocalVerdict:
     calls: list[CallMetrics] = []
     settings = gateway.settings
@@ -44,7 +44,9 @@ async def classify_message(
         return result.signals
 
     try:
-        profile = profiles.resolve(message.profile_id)
+        if message.profile_ref and pinned is None:
+            raise UnknownProfile(message.profile_id)
+        profile = pinned or profiles.resolve(message.profile_id)
         gateway.stats.economics.classifications += 1
         metadata = dict(
             profile_id=profile.id, profile_digest=profile.digest,

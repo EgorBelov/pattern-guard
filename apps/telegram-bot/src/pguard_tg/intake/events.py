@@ -1,8 +1,25 @@
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+@dataclass(frozen=True)
+class IntakeScope:
+    bot_id: int
+    chat_id: int
+    channel_id: int | None
+    role: str
+    chat_type: str | None
+    profile_id: str
+    retention_days: int
+    posts: bool
+    comments: bool
+    chat: bool
+    profile_source_key: UUID
+    profile_version_id: UUID | None
 
 
 @dataclass(frozen=True)
@@ -26,10 +43,17 @@ class ContextMessage(BaseModel):
     text: str = Field(min_length=1, max_length=4096)
 
 
+class ProfileRef(BaseModel):
+    model_config = ConfigDict(strict=True, extra='forbid', hide_input_in_errors=True)
+    source_key: UUID
+    version_id: UUID
+
+
 class MessageEvent(ContextMessage):
     event_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1, le=2147483647)
     profile_id: str = Field(min_length=1, max_length=128)
+    profile_ref: ProfileRef | None = None
     queue: Literal['live'] = 'live'
     context_expected: bool
     context: list[ContextMessage] = Field(max_length=1)

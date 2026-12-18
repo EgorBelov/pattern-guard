@@ -20,7 +20,7 @@ async def target(conn, cid, now, settings, *, user=None, pending=False):
             WHERE t.id=%s AND t.tg_date>%s AND t.tg_date<=%s AND t.expires_at>%s
               AND ((NOT %s AND t.status='open') OR (%s AND t.decision='delete' AND EXISTS (
                 SELECT 1 FROM moderation_actions a JOIN notifications n USING(case_id)
-                JOIN recipients r ON r.user_id=n.moderator_id JOIN connections p ON p.channel_id=t.channel_id
+                JOIN recipients r ON r.user_id=n.moderator_id JOIN sources p ON p.source_id=t.source_id
                 WHERE a.case_id=t.id AND a.status='pending' AND a.card_id=n.chat_message_id
                   AND n.delivery_status='sent' AND n.delete_offered AND n.offered_revision=t.revision AND n.notification_chat_id=r.private_chat_id
                   AND r.active AND r.private_chat_id=t.decided_by AND r.user_id=t.decided_by
@@ -29,7 +29,8 @@ async def target(conn, cid, now, settings, *, user=None, pending=False):
         row = await cur.fetchone()
     if not row or (row['decided_by'] if pending else user) not in row['allowed']:
         return None
-    enabled = settings.behavior.moderate_channel_posts if row['kind'] == 'post' else settings.behavior.moderate_comments
+    enabled = {'post': settings.behavior.moderate_channel_posts, 'comment': settings.behavior.moderate_comments,
+               'chat_message': True}[row['kind']]
     return row if enabled else None
 
 
@@ -41,7 +42,7 @@ async def finish(conn, cid, status, now, error=None):
 
 async def claim(conn, row, settings, clock):
     cid = row['id']
-    await conn.execute('SELECT 1 FROM connections WHERE channel_id=%s FOR SHARE', (row['channel_id'],))
+    await conn.execute('SELECT 1 FROM sources WHERE source_id=%s FOR SHARE', (row['source_id'],))
     await conn.execute('SELECT 1 FROM message_heads WHERE chat_id=%s AND message_id=%s FOR UPDATE',
                        (row['chat_id'], row['message_id']))
     await conn.execute('SELECT 1 FROM recipients WHERE user_id=%s FOR SHARE', (row['decided_by'],))

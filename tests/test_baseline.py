@@ -88,6 +88,16 @@ class BaselineTests(unittest.TestCase):
             baseline["components"]["schemas"].pop(name)
         self.assertIn("error", schemas.pop("ErrorResponse")["required"])
         self.assertEqual(set(schemas.pop("ErrorInfo")["required"]), {"code", "message", "request_id", "retryable"})
+        ref = schemas.pop("ProfileRef")
+        self.assertFalse(ref["additionalProperties"])
+        self.assertCountEqual(ref["required"], ["source_key", "version_id"])
+        self.assertEqual({k: v["format"] for k, v in ref["properties"].items()},
+                         {"source_key": "uuid", "version_id": "uuid"})
+        for name in ("ClassifyRequest", "MessageEvent"):
+            self.assertNotIn("profile_ref", schemas[name]["required"])
+            self.assertCountEqual(schemas[name]["properties"].pop("profile_ref")["anyOf"], [
+                {"$ref": "#/components/schemas/ProfileRef"}, {"type": "null"},
+            ])
         message_id = schemas["ClassifyRequest"]["properties"]["message_id"]
         self.assertNotIn("default", message_id)
         self.assertNotIn("message_id", schemas["ClassifyRequest"]["required"])

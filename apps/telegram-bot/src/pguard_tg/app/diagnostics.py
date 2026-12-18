@@ -21,8 +21,18 @@ async def require_admin(telegram, chat_id, user, code='not_admin'):
     return member
 
 
-async def inspect_pair(telegram, settings, channel_id, group_id=None, actor=None, *, posts=False, comments=False):
-    channel = await telegram.get_chat(channel_id)
+async def require_access(telegram, channel, chat, user):
+    await asyncio.gather(*(require_admin(telegram, cid, user) for cid in {channel, chat} if cid is not None))
+
+
+def _can_delete(member):
+    return member['status'] == 'creator' or member.get('can_delete_messages') is True
+
+
+async def inspect_pair(telegram, settings, channel_id, group_id=None, actor=None, *, posts=False, comments=False,
+                       channel=None):
+    if channel is None:
+        channel = await telegram.get_chat(channel_id)
     linked = channel.get('linked_chat_id')
     if (channel.get('id') != channel_id or channel.get('type') != 'channel' or type(linked) is not int
             or not -(2**63) < linked < 0 or linked == channel_id or (group_id and linked != group_id)):
@@ -37,16 +47,53 @@ async def inspect_pair(telegram, settings, channel_id, group_id=None, actor=None
         raise ApiError('chats_not_linked')
     if posts and channel_bot.get('can_delete_messages') is not True:
         raise ApiError('missing_post_permission')
-    if comments and member.get('can_delete_messages') is not True:
+    if comments and (not _can_delete(member) or (admins and not _can_delete(admins[1]))):
         raise ApiError('missing_delete_permission')
     if posts and admins and admins[0]['status'] != 'creator' and admins[0].get('can_delete_messages') is not True:
         raise ApiError('missing_post_permission')
     return channel, group
 
 
+async def inspect_source(telegram, settings, cid, actor, *, pick_chat=False, expected=None,
+                         posts=False, comments=False):
+    if expected and expected['discussion_chat_id'] is not None:
+        channel, group = await inspect_pair(telegram, settings, cid, expected['discussion_chat_id'], actor,
+                                            posts=posts, comments=comments)
+        return channel, group, None
+    obj = await telegram.get_chat(cid)
+    kind = obj.get('type')
+    if type(obj.get('id')) is not int or obj['id'] != cid or kind not in (
+            ('group', 'supergroup') if pick_chat else ('channel',)):
+        raise ApiError('wrong_source')
+    if obj.get('linked_chat_id') is not None:
+        if pick_chat:
+            raise ApiError('linked_group')
+        if expected:
+            raise ApiError('source_changed')
+        channel, group = await inspect_pair(telegram, settings, cid, obj['linked_chat_id'], actor, channel=obj)
+        return channel, group, None
+    bot, admin = await asyncio.gather(require_admin(telegram, cid, settings.telegram.bot_id, 'bot_not_admin'),
+                                      require_admin(telegram, cid, actor))
+    if posts or comments:
+        if not _can_delete(bot) or not _can_delete(admin):
+            raise ApiError('missing_post_permission' if posts else 'missing_delete_permission')
+    if not pick_chat:
+        return obj, None, None
+    chat_type = 'forum' if kind == 'supergroup' and obj.get('is_forum') is True else kind
+    if expected and expected['chat_type'] != chat_type:
+        raise ApiError('source_changed')
+    return None, obj, chat_type
+
+
+async def inspect_saved(telegram, settings, source, actor, **kwargs):
+    return await inspect_source(telegram, settings, source['channel_id'] or source['chat_id'], actor,
+                                pick_chat=source.get('source_kind') == 'chat', expected=source, **kwargs)
+
+
 async def check_delete(telegram, settings, target, user):
-    return await inspect_pair(telegram, settings, target['channel_id'], target['discussion_chat_id'], user,
-                       posts=target['kind'] == 'post', comments=target['kind'] == 'comment')
+    channel, group, _ = await inspect_saved(telegram, settings, target, user,
+                                            posts=target['kind'] == 'post', comments=target['kind'] != 'post')
+    return channel, group
 
 
 async def check_guard(guard, status, required_profiles=()):
@@ -79,11 +126,10 @@ async def probe(telegram, guard, settings, pairs=()):
     for pair in pairs:
         if pair['state'] not in ('active', 'legacy'):
             continue
-        await inspect_pair(telegram, settings, pair['channel_id'], pair['discussion_chat_id'],
-                           pair['owner_id'] or settings.telegram.owner_id,
+        await inspect_saved(telegram, settings, pair, pair['owner_id'] or settings.telegram.owner_id,
                            posts=settings.behavior.deletion_enabled and pair['delete_posts'],
-                           comments=settings.behavior.deletion_enabled and pair['delete_comments'])
-        if pair['profile_id']:
+                           comments=settings.behavior.deletion_enabled and (pair['delete_comments'] or pair.get('delete_chat')))
+        if pair['profile_id'] and not pair.get('profile_version_id'):
             required.add(pair['profile_id'])
     _, accepting = await check_guard(guard, await guard.status(), required)
     if not accepting:

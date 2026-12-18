@@ -2,11 +2,12 @@ import re
 from html import escape
 from uuid import UUID
 
-from ..app.diagnostics import inspect_pair, require_admin
+from ..app.diagnostics import inspect_saved, require_admin
+from ..clients.common import ApiError
 from ..db import audit as db, connections
 from ..queue.feedback import enqueue_control
 from .dialog import DENIED, reply
-from .render import button, keyboard, short
+from .render import KINDS, button, keyboard, short, topic
 
 ANSWERS = {'review': 'Проверить', 'allow': 'Допустить', 'unsure': 'Не уверен'}
 CLICK = re.compile(r'a:([0-9a-f]{32}):(review|allow|unsure)')
@@ -18,7 +19,7 @@ def card(row):
     for item in row['context_snapshot'] or []:
         if isinstance(item, dict) and isinstance(item.get('text'), str):
             lines.append('Контекст: ' + short(item['text'], 500))
-    label = 'Пост' if row['kind'] == 'post' else 'Комментарий'
+    label = KINDS[row['kind']] + topic(row['message_thread_id'])
     lines.append(f"{label}: {row['body']}")
     raw = '\n\n'.join(lines).encode('utf-16-le')
     text = raw[:8100].decode('utf-16-le', 'ignore') + ('…' if len(raw) > 8100 else '')
@@ -35,8 +36,8 @@ async def bind(conn, user, response, mid):
 
 async def manage(conn, dialog, telegram, settings, match):
     user, channel, target = dialog.user, int(match[2]), int(match[3])
-    pairs = await connections.pairs(conn, user=user, chat=channel)
-    if not pairs or pairs[0]['channel_id'] != channel or pairs[0]['owner_id'] != user or pairs[0]['state'] == 'disconnected':
+    pairs = await connections.sources(conn, user=user, chat=channel)
+    if not pairs or connections.primary_id(pairs[0]) != channel or pairs[0]['owner_id'] != user or pairs[0]['state'] == 'disconnected':
         return reply(DENIED)
     pair = pairs[0]
     members = set(pair['reviewers'])
@@ -45,7 +46,7 @@ async def manage(conn, dialog, telegram, settings, match):
         tg = settings.telegram
         if target == tg.bot_id or tg.can_connect(target) or target in tg.moderators:
             return reply(DENIED)
-        await inspect_pair(telegram, settings, channel, pair['discussion_chat_id'], user)
+        await inspect_saved(telegram, settings, pair, user)
         members.add(target)
         if len(members) > 50:
             return reply('Достигнут лимит проверяющих.')
@@ -54,7 +55,7 @@ async def manage(conn, dialog, telegram, settings, match):
         members.discard(target)
 
     async def save(conn, now):
-        if add and await connections.pairs(conn, user=target):
+        if add and await connections.sources(conn, user=target):
             return DENIED, None
         if not await connections.change(conn, pair, reviewers=sorted(members)):
             return 'Настройки изменились. Откройте /connections.', None
@@ -63,6 +64,29 @@ async def manage(conn, dialog, telegram, settings, match):
             return 'Доступ проверяющего отозван.', None
         return 'Проверяющий назначен. Ему нужно открыть /start и выбрать /audit.', None
     return save
+
+
+async def accessible_samples(conn, telegram, user):
+    rows = await (await conn.execute("""
+        SELECT source_id,coalesce(channel_id,chat_id),discussion_chat_id FROM sources
+        WHERE state='active' AND %s=ANY(reviewers)
+    """, (user,))).fetchall()
+    allowed = []
+    for source_id, primary, discussion in rows:
+        try:
+            for chat in (primary, discussion):
+                if chat is None:
+                    continue
+                member = await telegram.member(chat, user)
+                identity = member.get('user')
+                if (not isinstance(identity, dict) or type(identity.get('id')) is not int or identity['id'] != user
+                        or member.get('status') not in ('creator', 'administrator', 'member')):
+                    break
+            else:
+                allowed.append(source_id)
+        except ApiError:
+            continue
+    return allowed
 
 
 async def prepare(conn, dialog, telegram, settings, guard, now):
@@ -81,7 +105,7 @@ async def prepare(conn, dialog, telegram, settings, guard, now):
         return await manage(conn, dialog, telegram, settings, match)
 
     # Fail closed if configuration changed since the owner granted access.
-    if settings.telegram.can_connect(user) or await connections.pairs(conn, user=user):
+    if settings.telegram.can_connect(user) or await connections.sources(conn, user=user):
         return reply(DENIED)
     if command == '/start':
         async def register(conn, now):
@@ -92,15 +116,19 @@ async def prepare(conn, dialog, telegram, settings, guard, now):
             return 'Независимая проверка · /audit — получить пример.', keyboard([button('Проверить пример', '/audit')])
         return register
     if command == '/audit':
+        sources = await accessible_samples(conn, telegram, user)
+
         async def issue(conn, now):
-            row = await db.assign_sample(conn, user, now)
+            row = await db.assign_sample(conn, user, now, sources)
             if not row:
                 return 'Нет доступных примеров. Если вы ещё не зарегистрированы, откройте /start.', None
             return card(row)
         return issue
     if dialog.callback and (match := CLICK.fullmatch(command)):
+        sources = await accessible_samples(conn, telegram, user)
+
         async def vote(conn, now):
-            row = await db.current(conn, user, now, token=UUID(match[1]), mid=dialog.message_id)
+            row = await db.current(conn, user, now, sources, token=UUID(match[1]), mid=dialog.message_id)
             if not row:
                 return DENIED, None
             answer = row['answer'] or match[2]

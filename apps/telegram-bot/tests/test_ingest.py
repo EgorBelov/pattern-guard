@@ -8,7 +8,7 @@ import httpx
 import psycopg
 
 from pguard_tg.clients.telegram import TelegramClient
-from pguard_tg.db import inbox
+from pguard_tg.db import connections, inbox
 from pguard_tg.intake.ingest import apply_update, receive_once, resolve_links_once
 from pguard_tg.intake.normalize import parse_update
 from support import FlowCase, SCENARIO, config, telegram_response
@@ -68,6 +68,7 @@ class TestIngest(FlowCase):
         self.assertEqual(await self.rows('SELECT version FROM messages'), [(1,)])
 
     async def test_late_parent_and_expiry(self):
+        await self.conn.execute("UPDATE sources SET moderate_chat=true")
         update = deepcopy(self.updates[3])
         reply = update['message']['reply_to_message']
         del reply['is_automatic_forward']
@@ -108,13 +109,14 @@ class TestIngest(FlowCase):
         self.assertIsNone(await self.scalar('SELECT body FROM messages'))
 
     async def test_normalization_boundaries(self):
+        scope = await connections.scoped_settings(self.conn, self.settings, self.tg.discussion_chat_id)
         for changes, skip in [({'message_id': 0}, 'invalid_id'), ({'text': '   '}, 'no_text'),
                               ({'text': 'a\x00b'}, 'invalid_text'), ({'text': 'я'*4097}, 'oversize'),
                               ({'chat': {'id': -2, 'type': 'supergroup'}}, 'other_chat'),
                               ({'from': {'is_bot': True}}, 'bot_message')]:
             update = deepcopy(self.updates[3])
             update['message'].update(changes)
-            self.assertEqual(parse_update(update, self.settings), skip)
+            self.assertEqual(parse_update(update, scope), skip)
         manual = deepcopy(self.updates[1])
         del manual['message']['is_automatic_forward']
         self.assertEqual(await self.apply(manual), 'unrelated')

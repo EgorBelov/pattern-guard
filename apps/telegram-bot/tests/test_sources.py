@@ -111,7 +111,8 @@ class SourceTests(DatabaseCase):
         self.assertEqual([p['channel_id'] for p in pairs], [-10])
         self.assertEqual(await reports.scope(self.conn, 1, [-10]), ([-10, -20], False))
         for chat in (-1, -2, -3, -4):
-            self.assertIsNone(await connections.scoped_settings(self.conn, config().settings, chat))
+            scope = await connections.scoped_settings(self.conn, config().settings, chat)
+            self.assertEqual((scope.chat_id, scope.role), (chat, 'channel' if chat == -1 else 'chat'))
             self.assertFalse(await connections.activate(self.conn, 1, {'id': -30}, {'id': chat}, 'default'))
         for invalid in ['moderate_comments=true', 'delete_posts=true', 'channel_id=-44',
                         'chat_type=NULL', "state='legacy'", "chat_type='private'"]:
@@ -166,6 +167,6 @@ class SourceTests(DatabaseCase):
                 await self.conn.execute(f'UPDATE messages SET {invalid} WHERE message_id=6')
         await self.conn.execute('''
             INSERT INTO submissions(chat_id,message_id,version,status,payload)
-            SELECT chat_id,message_id,version,'pending_submit','{}' FROM messages
+            SELECT chat_id,message_id,version,'pending_submit','{}' FROM messages WHERE chat_id=-2
         ''')
         self.assertEqual(await jobs.claim(self.conn, NOW.replace(year=2035), submit=True), [])

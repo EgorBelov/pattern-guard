@@ -19,6 +19,7 @@ from observability import timing
 from observability.history import History, observed_classification
 from settings import worker_concurrency
 from storage.postgres import MAX_ATTEMPTS, Storage
+from storage.rules import load_version
 
 
 logger = logging.getLogger(__name__)
@@ -30,10 +31,14 @@ async def process_job(
     job_id, attempt = job["id"], job["attempts"]
     message = MessageVersion.model_validate(job["payload"])
     try:
+        pinned = None
+        if job.get("rule_id"):
+            async with storage.pool.connection() as conn:
+                pinned = await load_version(conn, job["tenant_id"], job["integration_id"], message, job["rule_id"])
         history = (History(storage, job["tenant_id"], job["integration_id"], job["queue"])
                    if "tenant_id" in job else None)
         verdict = await observed_classification(classify_message, gateway, message, profiles,
-                                                history=history, job_id=job_id, memo=memo)
+                                                history=history, job_id=job_id, memo=memo, pinned=pinned)
     except UnknownProfile:
         logger.warning("job=%s attempt=%s error=unknown_profile", job_id, attempt)
         await storage.finish(job_id, attempt, "failed", error="unknown_profile")

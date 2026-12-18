@@ -1,5 +1,5 @@
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
 from .. import timing
@@ -21,19 +21,40 @@ class Enqueued:
     stamp: int | None
 
 
-async def _enqueue(conn, row, settings, now):
-    context = await inbox.context(conn, row, now)
-    payload = build_event(row, context, settings.service.profile_id)
+async def _enqueue(conn, row, scope, now):
+    post_parent = row['kind'] == 'comment' and row['reply_to_message_id'] == row['root_message_id']
+    context = [] if post_parent and not scope.posts else await inbox.context(conn, row, now)
+    payload = build_event(row, context, scope.profile_source_key)
     return await inbox.enqueue(conn, row, payload, now)
 
 
-async def _ingest(conn, settings, message, update_id, now, stamp):
+async def _discussion(conn, scope, message, previous):
+    parent = message.parent
+    if previous and parent is None:
+        parent = previous['reply_to_message_id']
+    if previous and parent != previous['reply_to_message_id']:
+        return replace(message, kind=previous['kind'], skip='invalid_parent', body=None), None
+    if not parent:
+        if previous and previous['kind'] != 'chat_message':
+            return replace(message, skip='invalid_parent', body=None), None
+        return replace(message, kind='chat_message'), None
+    if message.root_post and not await inbox.record_root(conn, message.chat_id, parent, scope.channel_id,
+                                                        message.root_post):
+        return replace(message, skip='root_conflict', body=None), None
+    kind, root = await inbox.ancestry(conn, message.chat_id, parent)
+    if previous and previous['link_status'] in ('chat', 'linked'):
+        if kind and (kind, root) != (previous['kind'], previous['root_message_id']):
+            return replace(message, skip='root_conflict', body=None), None
+        kind, root = previous['kind'], previous['root_message_id']
+    return replace(message, kind=kind or 'comment', parent=parent), root
+
+
+async def _ingest(conn, scope, message, update_id, now, stamp):
     if isinstance(message, str):
         return message
-    channel = settings.telegram.channel_id
     chat, mid = message.chat_id, message.message_id
     if message.automatic:
-        verified = await inbox.record_root(conn, chat, mid, channel, message.root_post)
+        verified = await inbox.record_root(conn, chat, mid, scope.channel_id, message.root_post)
         return 'root' if verified else 'root_conflict'
 
     version = await inbox.lock_head(conn, chat, mid)
@@ -41,35 +62,40 @@ async def _ingest(conn, settings, message, update_id, now, stamp):
     if previous:
         await cases.supersede(conn, chat, mid)
         if previous['link_status'] == 'pending_link':
-            await conn.execute('''UPDATE messages SET link_status='unlinked',body=NULL,skip_reason='edited'
-                                  WHERE chat_id=%s AND message_id=%s AND version=%s''', (chat, mid, version))
-    parent, skip, root = message.parent, message.skip, None
-    if message.kind == 'comment':
-        if not parent and not previous:
-            # A standalone edit with no previously tracked version is not a comment.
+            await conn.execute("""UPDATE messages SET link_status='unlinked',body=NULL,skip_reason='edited'
+                                  WHERE chat_id=%s AND message_id=%s AND version=%s""", (chat, mid, version))
+    root = None
+    if scope.role == 'discussion':
+        if message.edited and not message.parent and not previous:
             await conn.execute('DELETE FROM message_heads WHERE chat_id=%s AND message_id=%s AND version=0',
                                (chat, mid))
-            return skip or 'unrelated'
-        if message.root_post and not await inbox.record_root(conn, chat, parent, channel, message.root_post):
-            skip = 'root_conflict'
-        if previous and parent is None:
-            parent = previous['reply_to_message_id']
-        if parent is not None:
-            root = await inbox.linked_root(conn, chat, parent)
-        if previous and previous['root_message_id'] is not None:
-            if previous['reply_to_message_id'] != parent or (root and root != previous['root_message_id']):
-                skip = 'root_conflict'
-            else:
-                root = previous['root_message_id']
-        if skip in ('invalid_parent', 'root_conflict'):
-            root = None
-    row = await inbox.insert_message(conn, message, version + 1, f'{chat}:{update_id}', parent, root,
-                                     skip, now, settings.behavior.retention_days)
+            return message.skip or 'unrelated'
+        message, root = await _discussion(conn, scope, message, previous)
+    elif previous and message.kind == 'chat_message':
+        if message.message_thread_id != previous['message_thread_id']:
+            message = replace(message, skip='invalid_thread', message_thread_id=previous['message_thread_id'])
+        if message.parent is not None and message.parent != previous['reply_to_message_id']:
+            message = replace(message, skip='invalid_parent')
+        message = replace(message, parent=previous['reply_to_message_id'])
+
+    skip = message.skip
+    pending = message.kind == 'comment' and not root and not skip
+    if pending:
+        # An unknown reply could belong to either mode. Never retain its text on partial consent.
+        if not (scope.comments and scope.chat):
+            message = replace(message, body=None)
+        if not (scope.comments or scope.chat):
+            skip = 'disabled'
+    elif (root and not scope.comments) or (message.kind == 'chat_message' and not scope.chat):
+        skip = skip or 'disabled'
+    row = await inbox.insert_message(conn, message, version + 1, f'{chat}:{update_id}', message.parent,
+                                     root, skip, now, scope.retention_days, pending_chat=pending and scope.chat,
+                                     profile_id=scope.profile_id, profile_version_id=scope.profile_version_id)
     if skip:
         return skip
     if row['link_status'] == 'pending_link':
         return 'pending_link'
-    return Enqueued(await _enqueue(conn, row, settings, now), stamp)
+    return Enqueued(await _enqueue(conn, row, scope, now), stamp)
 
 
 async def _source(conn, settings, update, uid, now):
@@ -79,6 +105,13 @@ async def _source(conn, settings, update, uid, now):
     raw = update[fields[0]]
     chat = raw.get('chat')
     chat_id = chat.get('id') if isinstance(chat, dict) else None
+    if fields == ['message'] and isinstance(chat, dict):
+        if chat.get('type') == 'group' and 'migrate_to_chat_id' in raw:
+            await connections.record_migration(conn, chat_id, raw['migrate_to_chat_id'])
+            return 'group_migration'
+        if chat.get('type') == 'supergroup' and 'migrate_from_chat_id' in raw:
+            await connections.record_migration(conn, raw['migrate_from_chat_id'], chat_id)
+            return 'group_migration'
     scoped = await connections.scoped_settings(conn, settings, chat_id)
     if not scoped:
         # Never restore an old actionable version after an edit during a pause.
@@ -192,7 +225,7 @@ async def resolve_links_once(pool, settings, clock=utcnow):
         pending = await inbox.pending(conn, now)
         for chat, mid, version in pending:
             row = await inbox.latest(conn, chat, mid)
-            if row['version'] != version or row['link_status'] != 'pending_link':
+            if not row or row['version'] != version or row['link_status'] != 'pending_link':
                 continue
             if row['received_at'] + timedelta(minutes=10) <= now or row['expires_at'] <= now:
                 await conn.execute('''
@@ -200,16 +233,20 @@ async def resolve_links_once(pool, settings, clock=utcnow):
                     WHERE chat_id=%s AND message_id=%s AND version=%s
                 ''', (chat, mid, version))
                 continue
-            root = await inbox.linked_root(conn, chat, row['reply_to_message_id'])
-            if root:
-                await conn.execute('''
-                    UPDATE messages SET link_status='linked',root_message_id=%s
-                    WHERE chat_id=%s AND message_id=%s AND version=%s
-                ''', (root, chat, mid, version))
-                row['root_message_id'] = root
-                scoped = await connections.scoped_settings(conn, settings, chat)
-                if scoped and scoped.behavior.moderate_comments:
-                    submission = await _enqueue(conn, row, scoped, now)
-                    timing.emit('intake', submission, start=round(row['received_at'].timestamp() * 1000),
-                                age_ms=None, db_ms=None)
+            kind, root = await inbox.ancestry(conn, chat, row['reply_to_message_id'])
+            if not kind:
+                continue
+            scope = await connections.scoped_settings(conn, settings, chat)
+            enabled = scope and (scope.comments if root else scope.chat and row['pending_chat_allowed'])
+            skip = 'disabled' if not enabled else 'ambiguous_scope' if not row['body'] else None
+            await conn.execute("""
+                UPDATE messages SET kind=%s,link_status=%s,root_message_id=%s,skip_reason=%s,
+                    body=CASE WHEN %s THEN body END
+                WHERE chat_id=%s AND message_id=%s AND version=%s
+            """, (kind, 'linked' if root else 'chat', root, skip, not skip, chat, mid, version))
+            if not skip:
+                row.update(kind=kind, root_message_id=root)
+                submission = await _enqueue(conn, row, scope, now)
+                timing.emit('intake', submission, start=round(row['received_at'].timestamp() * 1000),
+                            age_ms=None, db_ms=None)
     return len(pending)

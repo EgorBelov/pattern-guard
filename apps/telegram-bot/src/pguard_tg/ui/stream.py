@@ -7,11 +7,11 @@ from datetime import UTC, datetime
 from functools import partial
 from html import escape
 
-from ..app.diagnostics import require_admin
+from ..app.diagnostics import require_access
 from ..clients.common import ApiError
 from ..db import connections, reports
 from .dialog import DENIED, reply
-from .render import LABELS, REASONS, button, keyboard, short
+from .render import KINDS, LABELS, REASONS, button, keyboard, short, topic
 
 utcnow = partial(datetime.now, UTC)
 STOP = keyboard([button('Остановить ленту', '/stream stop')])
@@ -55,7 +55,10 @@ def _line(row):
         if not re.fullmatch('[a-z0-9_]{1,64}', notes):
             notes = status
     received = row['received_at']
-    source = 'пост' if row['kind'] == 'post' else 'чат'
+    source = KINDS[row['kind']].lower()
+    if 'chat_id' in row:
+        title = ' '.join((row['title'] or str(row['chat_id'])).split())
+        source += f" · {short(title, 24)}{topic(row['message_thread_id'])}"
     body = short(' '.join((row['body'] or '—').split()), 60)
     line = f'{icon} {received.astimezone(UTC):%H:%M:%S} UTC {source} · «{body}»'
     if notes:
@@ -80,13 +83,15 @@ def _pages(rows):
     return Pages(['<pre>' + escape('\n'.join(page), quote=False) + '</pre>' for page in pages])
 
 
-def _local(hours, data):
+def _local(hours, data, title):
     latency = '—' if data['median'] is None else f"{max(0, data['median']):.1f} с"
     card = ''
     if data['median_card'] is not None:
         card = f"От результата до карточки: медиана {data['median_card']:.1f} с · p95 {data['p95_card']:.1f} с\n"
-    return (f'<b>Бот · {hours} ч · доступные подключения</b>\n'
-            f"Получено: {data['received']} · allow: {data['allowed']} · review: {data['review']} · ошибок: {data['errors']}\n"
+    return (f'<b>Бот · {hours} ч · {escape(title)}</b>\n'
+            f"Получено: {data['received']} · allow: {data['allowed']} · review: {data['review']} · без оценки: {data['manual']} · ошибок: {data['errors']}\n"
+            f"Посты: {data['posts']} · комментарии: {data['comments']} · сообщения чата: {data['chat_messages']}\n"
+            f"Создано дел: посты {data['post_cases']} · комментарии {data['comment_cases']} · чат {data['chat_cases']}\n"
             f'Медиана до результата: {latency}\n{card}'
             f"Уникальные решения: оставить {data['kept']}, закрыть {data['closed']}, удалить {data['requested']}\n"
             f"Удалено: {data['deleted']} · исход неизвестен: {data['unknown']}\n"
@@ -118,26 +123,35 @@ async def _analytics(guard, hours):
         return title + 'Аналитика временно недоступна.'
 
 
-async def prepare(conn, dialog, telegram, settings, guard, now, pairs):
+async def prepare(conn, dialog, telegram, settings, guard, now, sources):
     user, command = dialog.user, dialog.command
-    if not pairs:
+    if not sources:
         return reply(DENIED)
-    channels = [p['channel_id'] for p in pairs]
+    channels = [connections.primary_id(p) for p in sources]
+    title = 'доступные подключения'
+    selected = re.fullmatch(r'/stats (-[1-9][0-9]{0,17})', command)
+    if selected:
+        cid = int(selected[1])
+        if cid not in channels:
+            return reply(DENIED)
+        source = sources[channels.index(cid)]
+        title = short(source['channel_title'] or source['group_title'] or cid)
+        channels = [cid]
     last = re.fullmatch(r'/last(?: ([0-9]{1,2}))?', command)
     if last and not 1 <= int(last[1] or 20) <= 50:
         last = None
-    if not last and command not in ('/stream', '/stream stop', '/stopstream', '/stats'):
+    if not last and not selected and command not in ('/stream', '/stream stop', '/stopstream', '/stats'):
         return reply('Используйте /stream, /stream stop, /last N (1–50) или /stats.')
 
     # No HTTP inside the update transaction. Recheck the local scope before disclosure.
     core = None
     if command == '/stats' and user == settings.telegram.owner_id and guard is not None:
-        _, all_pairs = await reports.scope(conn, user, channels)
-        if all_pairs:
+        _, all_sources = await reports.scope(conn, user, channels)
+        if all_sources:
             core = await asyncio.gather(*(_analytics(guard, hours) for hours in (1, 24)))
 
     async def handle(conn, now):
-        chats, all_pairs = await reports.scope(conn, user, channels)
+        chats, all_sources = await reports.scope(conn, user, channels)
         if not chats:
             return DENIED, None
         if command == '/stream stop':
@@ -150,8 +164,8 @@ async def prepare(conn, dialog, telegram, settings, guard, now, pairs):
             return None
         if last:
             return _pages(await reports.recent(conn, chats, now, int(last[1] or 20)))
-        sections = [_local(h, await reports.stats(conn, chats, now, h)) for h in (1, 24)]
-        if core and all_pairs:
+        sections = [_local(h, await reports.stats(conn, chats, now, h), title) for h in (1, 24)]
+        if core and all_sources:
             sections.extend(core)
         return '\n\n'.join(sections), None
 
@@ -164,20 +178,20 @@ async def refresh_once(pool, telegram, settings, clock=utcnow):
         if not view:
             return 0
         user, token = view['user_id'], view['token']
-        pairs = await connections.pairs(conn, user=user)
+        sources = await connections.sources(conn, user=user)
     channels = []
     sending = False
     try:
-        for pair in pairs:
-            if pair['state'] == 'disconnected':
+        for source in sources:
+            if source['state'] == 'disconnected':
                 continue
             try:
-                await require_admin(telegram, pair['channel_id'], user)
+                await require_access(telegram, connections.primary_id(source), source['discussion_chat_id'], user)
             except ApiError as exc:
                 if exc.retryable:
                     raise
                 continue
-            channels.append(pair['channel_id'])
+            channels.append(connections.primary_id(source))
         async with pool.connection() as conn:
             chats, _ = await reports.scope(conn, user, channels)
             if not chats:

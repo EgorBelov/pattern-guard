@@ -36,7 +36,7 @@ async def check(config):
         row = await (await conn.execute('SELECT bot_id FROM polling_state')).fetchone()
         if row and row != (config.settings.telegram.bot_id,):
             raise ApiError('polling_identity_mismatch')
-        pairs = await connections.pairs(conn)
+        pairs = await connections.sources(conn)
     async with clients(config) as (telegram, guard):
         await probe(telegram, guard, config.settings, pairs)
 

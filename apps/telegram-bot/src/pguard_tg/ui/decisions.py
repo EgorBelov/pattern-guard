@@ -1,6 +1,6 @@
 import re
 
-from ..app.diagnostics import check_delete, require_admin
+from ..app.diagnostics import check_delete, require_access
 from ..clients.common import ApiError
 from ..db import actions, cases
 from . import render
@@ -19,11 +19,11 @@ async def prepare(conn, dialog, telegram, now, settings):
         return reply(DENIED)
     if match and match[2][0] in ('d', 'p', 'y'):
         target = await actions.target(conn, cid, now, settings, user=user)
-        if not target or (target['kind'] == 'comment') != (match[2] == 'd'):
+        if not target or (target['kind'] != 'post') != (match[2] == 'd'):
             return reply(DENIED)
         await check_delete(telegram, settings, target, user)
     else:
-        await require_admin(telegram, case['channel_id'], user)
+        await require_access(telegram, case['channel_id'], case['chat_id'], user)
 
     async def save(conn, now):
         if match and match[3]:

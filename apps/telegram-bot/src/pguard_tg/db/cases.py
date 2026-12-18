@@ -59,7 +59,7 @@ async def backfill(conn, now, *, case_id=None, user=None, channels=None):
         JOIN recipients r ON r.active AND r.user_id=ANY(d.moderators)
         WHERE d.current_version AND d.expires_at>%s AND d.state='active' AND d.notify
             AND (%s::bigint IS NULL OR d.id=%s) AND (%s::bigint IS NULL OR r.user_id=%s)
-            AND (%s::bigint[] IS NULL OR d.channel_id=ANY(%s)) ON CONFLICT DO NOTHING
+            AND (%s::bigint[] IS NULL OR d.primary_id=ANY(%s)) ON CONFLICT DO NOTHING
     """, (now, now, case_id, case_id, user, user, channels, channels))
 
 
@@ -93,7 +93,7 @@ async def request_card(conn, cid, user, now):
 async def decide(conn, case, user, message, action, now, *, settings=None, token=None):
     cid = case['id']
     if action in ('confirm', 'delete'):
-        await conn.execute('SELECT 1 FROM connections WHERE channel_id=%s FOR SHARE', (case['channel_id'],))
+        await conn.execute('SELECT 1 FROM sources WHERE source_id=%s FOR SHARE', (case['source_id'],))
     await conn.execute('SELECT version FROM message_heads WHERE chat_id=%s AND message_id=%s FOR UPDATE',
                        (case['chat_id'], case['message_id']))
     await conn.execute('SELECT id FROM submissions WHERE id=%s FOR UPDATE', (case['submission_id'],))
@@ -128,7 +128,7 @@ async def decide(conn, case, user, message, action, now, *, settings=None, token
             return False
         await conn.execute("INSERT INTO moderation_actions(case_id,status,card_id) VALUES (%s,'pending',%s)",
                            (cid, message))
-    elif (row['kind'], action) not in (('post','acknowledge'), ('comment','keep')):
+    elif (row['kind'], action) not in (('post','acknowledge'), ('comment','keep'), ('chat_message','keep')):
         return False
     await conn.execute("""
         UPDATE review_cases SET status='resolved',decision=%s,decided_by=%s,decided_at=%s,feedback_due=%s WHERE id=%s

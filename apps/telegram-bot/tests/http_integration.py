@@ -7,6 +7,7 @@ import httpx
 from pydantic import SecretStr
 
 from pguard_tg.clients.guard import GuardClient
+from pguard_tg.intake.events import ProfileRef
 from pguard_tg.queue import feedback
 from pguard_tg.queue.delivery import poll_once, submit_once
 from pguard_tg.ui import cards
@@ -16,7 +17,8 @@ from ui_support import CHANNEL, GROUP
 
 
 class TestHTTP(DeleteFlow):
-    async def test_delete_and_feedback(self):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
         socket = os.environ['TG_TEST_GUARD_SOCKET']
         self.assertTrue(Path(socket).is_socket())
         key = os.environ['TG_TEST_GUARD_KEY']
@@ -24,6 +26,70 @@ class TestHTTP(DeleteFlow):
         self.guard = GuardClient('http://localhost', SecretStr(key),
                                  httpx.AsyncHTTPTransport(uds=socket, trust_env=False))
         self.addAsyncCleanup(self.guard.close)
+
+    async def test_private_profile_survives_switch_before_delivery(self):
+        ref = ProfileRef.model_validate_json(os.environ['TG_TEST_PROFILE_REF'])
+        await self.conn.execute("""
+            INSERT INTO sources(source_kind,chat_id,chat_type,owner_id,moderators,profile_id,state,
+                                moderate_posts,moderate_comments,moderate_chat,profile_source_key,profile_version_id)
+            VALUES ('chat',-1235,'group',1,'{1}','tg-test','active',false,false,true,%s,%s)
+        """, (ref.source_key, ref.version_id))
+        for mid in (1, 2):
+            await self.receive({'message': {'chat': {'id': -1235, 'type': 'group'}, 'message_id': mid,
+                                             'date': int(self.now.timestamp()), 'text': 'версия'}})
+            if mid == 1:
+                await self.conn.execute('UPDATE sources SET profile_version_id=NULL WHERE chat_id=-1235')
+        for _ in range(2):
+            self.assertEqual(await submit_once(self.pool, self.guard, self.clock), 1)
+        async with asyncio.timeout(15):
+            while await self.scalar("SELECT count(*) FROM submissions WHERE status='submitted'"):
+                self.now += timedelta(seconds=1)
+                await poll_once(self.pool, self.guard, self.settings, clock=self.clock)
+                await asyncio.sleep(.1)
+        self.assertEqual(await self.rows("SELECT result->'verdict'->>'recommendation' FROM submissions ORDER BY id"),
+                         [('review',), ('allow',)])
+
+    async def test_chat_context_review_and_edit(self):
+        await self.click('connect_chat')
+        token = self.sent[-1]['reply_markup']['keyboard'][0][0]['request_chat']['request_id']
+        await self.say({'request_id': token, 'chat_id': -1234})
+        await self.click(f'confirm:{token}')
+        chat = {'id': -1234, 'type': 'supergroup'}
+        parent = {'chat': chat, 'message_id': 10, 'date': int(self.now.timestamp()), 'text': 'Вопрос'}
+        reply = dict(parent, message_id=11, text='тестмаркер', reply_to_message=parent)
+        for message in (parent, reply):
+            await self.receive({'message': message})
+            self.assertEqual(await submit_once(self.pool, self.guard, self.clock), 1)
+        async with asyncio.timeout(15):
+            while await self.scalar("SELECT count(*) FROM submissions WHERE status='submitted'"):
+                self.now += timedelta(seconds=1)
+                await poll_once(self.pool, self.guard, self.settings, clock=self.clock)
+                await asyncio.sleep(.1)
+        self.assertEqual(await self.rows("SELECT status,result->'verdict'->>'recommendation' FROM submissions ORDER BY id"),
+                         [('completed', 'allow'), ('completed', 'review')])
+        self.assertEqual(await self.scalar('SELECT context_snapshot FROM submissions WHERE message_id=11'),
+                         [{'message_id': '-1234:10', 'text': 'Вопрос'}])
+        self.assertEqual(await self.rows('SELECT status FROM review_cases'), [('open',)])
+        self.assertFalse(await self.rows('SELECT 1 FROM moderation_targets'))
+        cid = await self.scalar('SELECT id FROM case_details')
+        await cards.notify_once(self.pool, self.telegram, self.clock, settings=self.settings)
+        mid = len(self.sent)
+        self.assertIn('Родитель: Вопрос', self.sent[-1]['text'])
+        self.assertIn(f'r:{cid}:k', str(self.sent[-1]))
+        self.assertNotIn(f'r:{cid}:d', str(self.sent[-1]))
+        await self.click(f'r:{cid}:k', mid=mid)
+        await self.refresh()
+        await self.click(f'r:{cid}:c:acceptable', mid=mid)
+        self.assertEqual(await feedback.finalize_once(self.pool, self.clock), 1)
+        self.assertEqual(await feedback.send_once(self.pool, self.guard, self.clock), 1)
+        self.assertEqual(await self.rows('SELECT status FROM feedback_outbox'), [('sent',)])
+        await self.receive({'edited_message': dict(reply, text='')})
+        self.assertEqual(await self.rows('SELECT status,decision,current_version FROM case_details'),
+                         [('resolved', 'keep', False)])
+        self.assertFalse(await submit_once(self.pool, self.guard, self.clock))
+        self.assertFalse(self.deletes)
+
+    async def test_delete_and_feedback(self):
         await self.click(f'c:{CHANNEL}:1:delete_comments')
         message = dict(SCENARIO['updates'][3]['message'], message_id=183)
         await self.receive({'message': message})
