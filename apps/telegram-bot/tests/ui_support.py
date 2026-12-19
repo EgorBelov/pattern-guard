@@ -66,7 +66,7 @@ class UIFlow(DatabaseCase):
         if method == 'getUpdates':
             result, self.queue = self.queue, []
         elif method == 'getChat':
-            result = dict(id=chat, type='channel' if chat in (CHANNEL, SECOND) else 'supergroup',
+            result = dict(id=chat, type='channel' if chat in (CHANNEL, SECOND, -1001112229999) else 'supergroup',
                           title=f'Название <{chat}>', linked_chat_id=self.links.get(chat))
         elif method == 'getChatMember':
             result = {'user': {'id': data['user_id']},
@@ -117,6 +117,8 @@ class UIFlow(DatabaseCase):
         rows = self.edits[-1]['reply_markup']['inline_keyboard']
         for row in rows:
             for key in row:
+                if 'url' in key:
+                    continue
                 self.assertLessEqual(len(key['callback_data'].encode()), 64)
                 if key['text'].startswith(label):
                     return key['callback_data']

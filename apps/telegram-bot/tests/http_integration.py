@@ -45,7 +45,9 @@ class TestHTTP(DeleteFlow):
         await self.receive(SCENARIO['updates'][0])
         self.assertEqual(await self.scalar("SELECT payload->'profile_ref'->>'version_id' FROM submissions"), str(version))
         self.assertEqual(await submit_once(self.pool, self.guard, self.clock), 1)
-        await self.click(self.rule_button('Сбросить'))
+        await self.click(f'c:{CHANNEL}:2:rules')
+        await self.click(self.rule_button('Шаблоны'))
+        await self.click(self.rule_button('Вернуть стандартные'))
         self.assertIsNotNone(await self.scalar('SELECT profile_version_id FROM sources'))
         await self.click(self.rule_button('Применить шаблон'))
         self.assertEqual(await self.rows('SELECT profile_id,profile_version_id FROM sources'), [('default', None)])
@@ -210,7 +212,7 @@ class TestHTTP(DeleteFlow):
         document = (await self.guard.rules(key, 'read', ref))['document']
         self.assertTrue(document['level_zero']['blocked_domains'][0]['include_subdomains'])
         self.assertEqual(document['level_zero']['spam_templates'][0]['text'], 'вымышленный шаблон')
-        await choose('Правила', 'Локальные', 'Стоп-слова', '2. реклам', 'Убрать', '‹ Локальные',
+        await choose('Правила', 'Изменить', 'Локальные', 'Стоп-слова', '2. реклам', 'Убрать', '‹ Локальные',
                      'Ранняя проверка', '‹ Все правила', 'Проверить изменения', 'Применить')
         await choose('Правила', 'История')
         self.assertIn('применялась', self.edits[-1]['text'])

@@ -14,8 +14,9 @@ class TestAccess(UIFlow):
         for user, own, hidden, profile, secret in [(OWNER, first, second, 'tg-test', 'another'),
                                                    (OTHER, second, first, 'another', 'tg-test')]:
             await self.say('/pending', user)
-            self.assertIn(f'/case {own}', str(self.sent[-1]))
-            self.assertNotIn(f'/case {hidden}', str(self.sent[-1]))
+            visible = await self.scalar(f'SELECT visible FROM moderator_panels WHERE user_id={user}')
+            self.assertEqual(visible, [own])
+            self.assertNotIn(hidden, visible)
             await self.say(f'/case {hidden}', user)
             self.assertIn('Недоступно', self.sent[-1]['text'])
             await self.say('/status_full', user)
@@ -63,10 +64,10 @@ class TestAccess(UIFlow):
         for mid in range(1, 22):
             await self.review(post=True, mid=mid)
         await self.say('/pending')
-        rows = self.sent[-1]['reply_markup']['inline_keyboard']
-        self.assertEqual(len(rows), 22)
-        self.assertEqual(rows[-2][0]['callback_data'], '/pending 20')
-        await self.click('/pending 20')
-        self.assertEqual(self.edits[-1]['message_id'], len(self.sent))
-        rows = self.edits[-1]['reply_markup']['inline_keyboard']
-        self.assertEqual([row[0]['callback_data'] for row in rows], ['/case 21', 'home'])
+        first = self.edits[-1]['message_id']
+        for expected in [6, 11, 16, 21]:
+            await self.click(self.rule_button('Далее'), mid=first)
+            self.assertEqual(await self.scalar('SELECT visible[1] FROM moderator_panels'), expected)
+        await self.click(self.rule_button('‹ Ранее'), mid=first)
+        self.assertEqual(await self.scalar('SELECT visible[1] FROM moderator_panels'), 16)
+        self.assertEqual(self.edits[-1]['message_id'], first)

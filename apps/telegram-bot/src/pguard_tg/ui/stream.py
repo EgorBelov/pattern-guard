@@ -157,6 +157,9 @@ async def prepare(conn, dialog, telegram, settings, guard, now, sources):
             return 'Эта лента уже остановлена.' if dialog.callback else 'Лента остановлена.', None
         if command == '/stream':
             await reports.start(conn, user, now)
+            if dialog.callback:
+                return 'Лента включена на 15 минут.', keyboard([button('Остановить ленту', '/stopstream'),
+                                                              button('‹ В меню', 'home')])
             return None
         if last:
             rows = await reports.recent(conn, chats, now, int(last[1] or 20))

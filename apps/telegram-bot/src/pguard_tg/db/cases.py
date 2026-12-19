@@ -94,7 +94,7 @@ async def request_card(conn, cid, user, now):
     # redaction in the same transaction, even if sending the new card fails.
     async with conn.transaction():
         old = await (await conn.execute("""
-            SELECT chat_message_id FROM notifications
+            SELECT chat_message_id,in_panel FROM notifications
             WHERE case_id=%s AND moderator_id=%s AND notification_chat_id=%s
             FOR UPDATE
         """, (cid, user, user))).fetchone()
@@ -102,10 +102,12 @@ async def request_card(conn, cid, user, now):
             INSERT INTO notifications(case_id,moderator_id,notification_chat_id,delivery_status,next_at,requested)
             SELECT %s,user_id,private_chat_id,'pending',%s,true FROM recipients WHERE user_id=%s AND active
             ON CONFLICT (case_id,moderator_id) DO UPDATE SET delivery_status='pending',
-                chat_message_id=NULL, sent_at=NULL, needs_edit=false,confirm_token=NULL,confirm_until=NULL,
+                chat_message_id=NULL, in_panel=false, sent_at=NULL, needs_edit=false,confirm_token=NULL,confirm_until=NULL,
                 delete_offered=false,offered_revision=NULL, next_at=excluded.next_at,requested=true
             WHERE notifications.delivery_status<>'sending'
         """, (cid, now, user))
+        if old and old[1] and cur.rowcount:
+            await conn.execute('DELETE FROM moderator_panels WHERE user_id=%s AND message_id=%s', (user, old[0]))
         if old and old[0] is not None and cur.rowcount:
             await conn.execute("""
                 INSERT INTO private_redactions(user_id,message_id,next_at)

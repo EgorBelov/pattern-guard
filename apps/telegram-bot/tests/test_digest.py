@@ -8,11 +8,16 @@ class Digest(UIFlow):
     async def test_hundred(self):
         await self.connect()
         await self.connect(SECOND)
+        third = -1001112229999
+        self.links[third] = None
+        await self.connect(third)
         await self.click('notices:digest')
         sent, edits = len(self.sent), len(self.edits)
         for i in range(100):
             if i % 3 == 0:
                 await self.review(post=True, channel=SECOND, mid=500+i)
+            elif i % 3 == 1:
+                await self.review(post=True, channel=third, mid=500+i)
             else:
                 await self.review(post=True, mid=500+i)
             await digest.refresh_once(self.pool, self.telegram, self.clock)

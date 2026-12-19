@@ -1,3 +1,4 @@
+from dataclasses import replace
 import asyncio
 import re
 from html import escape
@@ -5,7 +6,7 @@ from html import escape
 from ..app.diagnostics import require_access
 from ..clients.common import ApiError
 from ..db import cases, connections as db, registration, rules as rule_db
-from . import audit, connections, decisions, digest, menu, rules, stream, team
+from . import audit, connections, decisions, digest, menu, panels, rules, stream, team
 from .dialog import DENIED, parse, reply
 from .render import KINDS, button, keyboard, short, topic
 
@@ -21,25 +22,6 @@ async def accessible(conn, telegram, user):
             continue
         sources.append(source)
     return sources
-
-
-async def pending(conn, channels, after, now, channel=None):
-    if channel is not None and channel not in channels:
-        return reply(DENIED)
-    cur = await conn.execute('''
-        SELECT id,kind,CASE WHEN kind='post' THEN channel_title ELSE group_title END,chat_id,message_thread_id
-        FROM case_details WHERE primary_id=ANY(%s) AND id>%s
-        AND state='active' AND current_version AND expires_at>%s ORDER BY id LIMIT 21
-    ''', ([channel] if channel else channels, after, now))
-    rows = await cur.fetchall()
-    if not rows:
-        return reply('Нет открытых кейсов.')
-    buttons = [[button(f"#{cid} · {KINDS[kind]} · {short(name or source, 36)}{topic(thread)}",
-                       f'/case {cid}')] for cid, kind, name, source, thread in rows[:20]]
-    if len(rows) > 20:
-        suffix = f' {channel}' if channel else ''
-        buttons.append([button('Далее', f'/pending {rows[19][0]}{suffix}')])
-    return reply('На проверке · выберите кейс', keyboard(*buttons))
 
 
 async def status(conn, sources, guard, now, settings, details=False):
@@ -86,6 +68,15 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
     user, command = dialog.user, dialog.command
     if command.startswith(('t:', '/start team_')) or command in ('users_shared', '/teamlink'):
         return await team.prepare(conn, dialog, telegram, settings, guard, now)
+    view = None
+    if command.startswith('q:'):
+        selection = await panels.prepare(conn, dialog, telegram, settings, now)
+        if not selection:
+            return reply('Кнопка устарела. Откройте очередь заново.', keyboard([button('Обновить', '/pending')]))
+        view, command = selection
+        dialog = replace(dialog, command=command)
+        if command.startswith('page:'):
+            command = '/pending ' + command[5:] + (f" {view['channel']}" if view['channel'] else '')
     handler = await audit.prepare(conn, dialog, telegram, settings, guard, now)
     if handler is not None:
         return handler
@@ -98,7 +89,7 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
         invitation = match[1]
         command = '/start'
     setup = await registration.allowed(conn, tg, user)
-    if command.startswith(('r:', '/case ')):
+    if not view and command.startswith(('r:', '/case ')):
         return await decisions.prepare(conn, dialog, telegram, now, settings)
     started = await (await conn.execute('''SELECT 1 FROM recipients WHERE user_id=%s AND private_chat_id=%s AND active''',
                                        (user, user))).fetchone()
@@ -111,6 +102,18 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
     if command.startswith(('c:', '/profile ', '/add ', '/remove ')):
         return await connections.manage(conn, dialog, telegram, settings, guard, now)
     sources = await accessible(conn, telegram, user)
+    if view and command == 'next':
+        allowed = [db.primary_id(p) for p in sources]
+        screen = await panels.page(conn, allowed, view['page_after'], now, view['channel'])
+        if not screen.ids:
+            async def empty(conn, now):
+                return screen
+            return empty
+        view['page_after'] = screen.after
+        command = f'open:{screen.ids[0]}'
+    if view and command.startswith(('open:', 'r:')):
+        return await panels.card(conn, dialog, telegram, settings, now, view, command,
+                                 [db.primary_id(p) for p in sources])
     if not setup and not sources and not invitation:
         if command == '/start' and tg.registration == 'invite':
             return reply('Для подключения источника запросите приглашение у администратора.')
@@ -128,7 +131,7 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
                 ([db.primary_id(p) for p in sources], user, dialog.message_id))
             if not result.rowcount:
                 return 'Сводка устарела.', keyboard([button('В меню', 'home')])
-            return 'Очередь открыта.', keyboard([button('На проверке', '/pending')])
+            return await panels.page(conn, [db.primary_id(p) for p in sources], 0, now)
         return open_digest
     if command == 'more':
         return reply('Дополнительные команды', menu.more(await (await conn.execute(
@@ -151,7 +154,14 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
                 SELECT kind,count(*) FROM case_details WHERE primary_id=ANY(%s)
                 AND state='active' AND current_version AND expires_at>%s GROUP BY kind
             ''', (channels, now))).fetchall()
-            return menu.home(sources, connect, dict(counts))
+            text, markup = menu.home(sources, connect, dict(counts))
+            if counts:
+                oldest, = await (await conn.execute('''SELECT min(s.finished_at) FROM case_details d
+                    JOIN submissions s ON s.id=d.submission_id WHERE d.primary_id=ANY(%s) AND d.state='active'
+                    AND d.current_version AND d.expires_at>%s''', (channels, now))).fetchone()
+                if oldest:
+                    text += f'\nСамое долгое ожидание · {max(0, int((now-oldest).total_seconds() // 60))} мин'
+            return text, markup
         return show_home
     if command in ('connections', '/connections'):
         rows, lines = [], ['<b>Источники</b>']
@@ -177,13 +187,15 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
             return reply('Нет доступных подключений. Откройте /connections.')
         return await status(conn, sources, guard, now, settings, command == "/status_full")
     if command == '/case':
-        return reply('Введите номер кейса, например /case 123. Открытые кейсы: /pending.')
+        return reply('Укажите номер для восстановления, например /case 123. Очередь доступна через /pending.')
     if match := re.fullmatch(r'/pending(?: ([0-9]{1,18})(?: (-[0-9]{1,18}))?)?', command):
-        return await pending(conn, channels, int(match[1] or 0), now, int(match[2]) if match[2] else None)
+        async def pending(conn, now):
+            return await panels.page(conn, channels, int(match[1] or 0), now, int(match[2]) if match[2] else None)
+        return pending
     return reply('/start — меню и регистрация уведомлений\n/connections — подключения и настройки\n'
                  '/pending — очередь проверки\n/case 123 — восстановить карточку\n/status — состояние сервиса\n'
                  '/last 20 — последние сообщения (1–50)\n/stream — лента на 15 минут\n'
-                 '/stopstream — остановить ленту\n/stats — статистика за час и сутки; по источнику — в /connections\n\n'
+                 '/stopstream — остановить ленту\n/stats — сводка за сутки и технические детали\n\n'
                  'Завершение проверки сохраняет пост. После «Оставить» можно указать причину в течение 10 минут.')
 
 

@@ -62,7 +62,7 @@ class TestSourceModeration(DeleteFlow):
             self.assertIn(text, card['text'])
         self.assertNotIn(self.button, str(card))
         await self.say(f'/pending 0 {FORUM}')
-        self.assertIn(f'/case {self.cid}', str(self.sent[-1]))
+        self.assertIn('Тема №7', self.edits[-1]['text'])
         await self.click(f'r:{self.cid}:k', mid=self.mid)
         await self.refresh()
         self.assertIn('Сообщение оставлено', self.edits[-1]['text'])

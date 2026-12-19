@@ -1,0 +1,49 @@
+from datetime import timedelta
+
+from pguard_tg.ui import panels
+from test_delete import DeleteFlow
+from ui_support import CHANNEL, GROUP, OWNER
+
+
+class Panels(DeleteFlow):
+    async def press(self, label):
+        await self.click(self.rule_button(label), mid=self.edits[-1]['message_id'])
+
+    async def test_switch_and_late_delete(self):
+        await self.click(f'c:{CHANNEL}:1:delete_comments')
+        await self.review()
+        self.job = await self.scalar('SELECT result FROM submissions')
+        await self.review(post=True)
+        await self.say('/pending')
+        total = len(self.sent)
+        mid = self.edits[-1]['message_id']
+        await self.press('1')
+        for _ in range(15):
+            await self.press('Подробнее')
+            await self.press('‹ Назад')
+        await self.press('Удалить')
+        old = self.rule_button('Да, удалить')
+        await self.press('Отмена')
+        await self.press('‹ К очереди')
+        await self.press('2')
+        await self.click(old, mid=mid)
+        self.assertFalse(await self.execute())
+        await self.press('Завершить')
+        await self.press('Следующее')
+        await self.press('Удалить')
+        await self.press('Да, удалить')
+        await self.execute()
+        self.assertEqual(self.deletes, [{'chat_id': GROUP, 'message_id': 83}])
+        await self.press('Пропустить')
+        self.assertEqual(await self.scalar('SELECT answer FROM case_answers'), 'skip')
+        self.assertEqual(total, len(self.sent))
+        self.assertEqual(mid, self.edits[-1]['message_id'])
+
+    async def test_revocation(self):
+        await self.review()
+        await self.say('/pending')
+        mid = self.edits[-1]['message_id']
+        self.revoked.add((GROUP, OWNER))
+        await panels.cleanup_once(self.pool, self.telegram, self.clock)
+        self.assertFalse(await self.rows('SELECT 1 FROM moderator_panels'))
+        self.assertIn((mid,), await self.rows('SELECT message_id FROM private_redactions'))

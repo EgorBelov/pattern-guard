@@ -159,7 +159,7 @@ async def refresh_once(pool, telegram, clock=utcnow, *, settings=None):
             JOIN review_cases c ON c.id=d.id JOIN submissions s ON s.id=c.submission_id
             LEFT JOIN moderation_actions a ON a.case_id=d.id
             LEFT JOIN case_answers q ON q.case_id=d.id AND q.question=c.decision
-            WHERE n.delivery_status='sent' AND (n.needs_edit OR n.confirm_until<=%s OR d.expires_at<=%s
+            WHERE n.delivery_status='sent' AND NOT n.in_panel AND (n.needs_edit OR n.confirm_until<=%s OR d.expires_at<=%s
                 OR (n.asking AND (c.feedback_due IS NULL OR c.feedback_due<=%s)))
               AND (a.status IS NULL OR a.status NOT IN ('pending','sending'))
               AND n.next_at<=%s ORDER BY n.next_at LIMIT 1

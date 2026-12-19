@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from .. import timing
 from ..clients.common import ApiError
 from ..db import cases, connections, inbox
-from ..ui import audit, commands
+from ..ui import audit, commands, panels
 from ..ui.dialog import DENIED, parse
 from ..ui.render import button, keyboard
 from ..ui.rule_lists import Prompt
@@ -174,7 +174,9 @@ async def apply_update(conn, settings, update, now, *, advance=False, handler=No
     return response if handler else outcome
 
 
-async def respond(conn, telegram, user, update, response):
+async def respond(conn, telegram, user, update, response, now):
+    if isinstance(response, panels.Screen):
+        return await panels.display(conn, telegram, parse(update), response, now)
     if isinstance(response, Prompt):
         return await response.deliver(conn, telegram, user)
     if not isinstance(response, tuple):
@@ -194,9 +196,23 @@ async def respond(conn, telegram, user, update, response):
             nav = [button('‹ Назад', back)] if back else []
             markup = keyboard(*rows, nav + [button('‹ В меню', 'home')])
             response = text, markup
-        if dialog.callback and markup and 'inline_keyboard' in markup and (navigation or command == 'home' or command.startswith(('c:', 'e:', 't:', 'notices', 'digest'))):
+        if command.startswith('q:') and text.startswith('Кнопка устарела'):
+            return
+        if command.startswith('q:') and text == DENIED:
+            return
+        if dialog.callback and markup and 'inline_keyboard' in markup and (navigation or command == 'home' or command.startswith(('c:', 'e:', 't:', 'notices', 'digest', 'q:', '/stream'))):
             try:
-                await telegram.edit(user, dialog.message_id, text, markup, parse_mode='HTML')
+                mid = dialog.message_id
+                if await (await conn.execute('SELECT 1 FROM private_redactions WHERE user_id=%s AND message_id=%s',
+                                             (user, mid))).fetchone():
+                    current = await (await conn.execute('SELECT message_id FROM moderator_panels WHERE user_id=%s',
+                                                        (user,))).fetchone()
+                    if not current:
+                        mid = await telegram.send(user, text, markup)
+                    else:
+                        mid = current[0]
+                await telegram.edit(user, mid, text, markup, parse_mode='HTML')
+                await panels.navigation(conn, user, mid, now)
                 return
             except ApiError as exc:
                 if exc.status != 400:
@@ -204,6 +220,9 @@ async def respond(conn, telegram, user, update, response):
     if dialog and dialog.command in ('users_shared', '/teamlink') and response[1] and 'inline_keyboard' in response[1]:
         await telegram.send(user, 'Приглашение подготовлено.', {'remove_keyboard': True})
     mid = await telegram.send(user, *response)
+    if dialog and response[1] and 'inline_keyboard' in response[1] and (
+            navigation or command in ('/start', 'home') or command.startswith(('q:', 'source:'))):
+        await panels.navigation(conn, user, mid, now)
     await audit.bind(conn, user, response, mid)
 
 
@@ -230,7 +249,8 @@ async def receive_once(pool, telegram, settings, clock=utcnow, *, guard=None):
             response = await apply_update(conn, settings, update, clock(), advance=True, handler=handler, received=received)
             if handler and response:
                 try:
-                    await respond(conn, telegram, user, update, response)
+                    async with panels.lock(user):
+                        await respond(conn, telegram, user, update, response, clock())
                 except ApiError as exc:
                     if exc.status == 403:
                         await conn.execute('UPDATE recipients SET active=false WHERE user_id=%s', (user,))

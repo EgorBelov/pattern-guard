@@ -16,6 +16,9 @@ async def prepare(conn, dialog, telegram, now, settings):
         return reply(DENIED)
     user, mid = dialog.user, dialog.message_id if match else None
     case = await cases.get(conn, cid, user, now, message=mid)
+    if match and await (await conn.execute('''SELECT 1 FROM notifications WHERE case_id=%s AND moderator_id=%s
+            AND in_panel''', (cid, user))).fetchone():
+        return reply(DENIED)
     if not case:
         return reply(DENIED)
     if match and match[2][0] in ('d', 'p', 'y'):
