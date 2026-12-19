@@ -13,15 +13,14 @@ from contracts.models import (
 from services import jobs
 
 from ..dependencies import QueueStorage
+from ..responses import accepted
 
 router = APIRouter()
 
 
 @router.get("/jobs/{job_id}")
 async def get_job(job_id: UUID, request: Request, storage: QueueStorage) -> JobResult:
-    state = request.app.state
-    result = await storage.result(state.tenant_id, state.integration_id, job_id)
-    return jobs.require_job(result)
+    return await jobs.get_job(storage, request.app.state, job_id)
 
 
 @router.post("/jobs/batch")
@@ -45,8 +44,7 @@ async def retry_job(
     storage: QueueStorage,
 ) -> Accepted:
     await jobs.retry_job(storage, request.app.state, job_id, retry.expected_attempts)
-    response.headers["Location"] = request.url_for("get_job", job_id=job_id).path
-    return Accepted(job_id=job_id)
+    return accepted(request, response, job_id)
 
 
 @router.post("/feedback")

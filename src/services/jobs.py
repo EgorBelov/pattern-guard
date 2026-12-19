@@ -1,6 +1,14 @@
 from contracts.jobs import JobWait
-from contracts.models import JobBatch, MissingJob
+from contracts.models import JobBatch, JobResult, MessageEvent, MissingJob
 from services.errors import ServiceError
+
+
+async def accept_message(storage, state, event: MessageEvent):
+    return await storage.accept(state.tenant_id, state.integration_id, event, state.profiles)
+
+
+async def get_job(storage, state, job_id) -> JobResult:
+    return require_job(await storage.result(state.tenant_id, state.integration_id, job_id))
 
 
 def require_job(result):

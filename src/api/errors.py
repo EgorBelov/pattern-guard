@@ -52,15 +52,15 @@ def failure(status: int, code: str, message: str, headers=None) -> JSONResponse:
 
 
 async def api_error(request: Request, exc: Exception) -> JSONResponse:
-    if isinstance(exc, RequestValidationError):
-        return failure(422, "validation_error", "Invalid request")
-    if isinstance(exc, Expired):
-        return failure(410, "message_expired", "Message expired")
-    if isinstance(exc, QueueFull):
-        return failure(429, "queue_overloaded", "Queue limit reached", {"Retry-After": "10"})
-    if isinstance(exc, OperationalError):
-        return failure(503, "database_unavailable", "Database unavailable")
     match exc:
+        case RequestValidationError():
+            return failure(422, "validation_error", "Invalid request")
+        case Expired():
+            return failure(410, "message_expired", "Message expired")
+        case QueueFull():
+            return failure(429, "queue_overloaded", "Queue limit reached", {"Retry-After": "10"})
+        case OperationalError():
+            return failure(503, "database_unavailable", "Database unavailable")
         case ServiceError():
             exc = HTTPException(exc.status, exc.detail)
         case EventConflict():

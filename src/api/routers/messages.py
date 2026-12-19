@@ -1,8 +1,10 @@
 from fastapi import APIRouter, Request, Response
 
 from contracts.models import Accepted, MessageEvent
+from services.jobs import accept_message as enqueue
 
 from ..dependencies import QueueStorage
+from ..responses import accepted
 
 router = APIRouter()
 
@@ -14,7 +16,5 @@ async def accept_message(
     response: Response,
     storage: QueueStorage,
 ) -> Accepted:
-    state = request.app.state
-    job_id = await storage.accept(state.tenant_id, state.integration_id, event, state.profiles)
-    response.headers["Location"] = str(request.url_for("get_job", job_id=job_id).path)
-    return Accepted(job_id=job_id)
+    job_id = await enqueue(storage, request.app.state, event)
+    return accepted(request, response, job_id)
