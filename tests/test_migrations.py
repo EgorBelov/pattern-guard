@@ -2,6 +2,7 @@ import asyncio
 import os
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -10,10 +11,25 @@ from psycopg.conninfo import make_conninfo
 from psycopg.types.json import Jsonb
 
 from contracts.models import MessageEvent
-from storage.postgres import Storage
+from storage.postgres import Storage, verified_migrations
 
 
 TEST_DSN = os.environ.get("PGUARD_TEST_DATABASE_URL")
+
+
+class ManifestTests(unittest.TestCase):
+    def test_modified_migration_is_rejected(self):
+        from shutil import copyfile, copytree
+        source = Path(__file__).resolve().parents[1] / "src/storage"
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("schema.sql", "migrations.sha256"):
+                copyfile(source / name, root / name)
+            copytree(source / "migrations", root / "migrations")
+            self.assertTrue(verified_migrations(root))
+            (root / "migrations/002_job_times.sql").write_text("SELECT 1;", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
+                verified_migrations(root)
 
 
 @unittest.skipUnless(TEST_DSN, "set PGUARD_TEST_DATABASE_URL to an empty PostgreSQL database")

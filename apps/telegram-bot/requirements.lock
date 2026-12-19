@@ -1,0 +1,40 @@
+annotated-types==0.8.0
+    # via pydantic
+anyio==4.16.0
+    # via httpx
+certifi==2026.11.20
+    # via
+    #   httpcore
+    #   httpx
+h11==0.16.0
+    # via httpcore
+httpcore==1.0.9
+    # via httpx
+httpx==0.29.0
+    # via -r requirements.txt
+idna==3.22
+    # via
+    #   anyio
+    #   httpx
+psycopg==3.3.10
+    # via -r requirements.txt
+psycopg-binary==3.3.10
+    # via psycopg
+psycopg-pool==3.3.4
+    # via -r requirements.txt
+pydantic==2.14.4
+    # via -r requirements.txt
+pydantic-core==2.50.5
+    # via pydantic
+python-dotenv==1.2.4
+    # via -r requirements.txt
+typing-extensions==4.16.0
+    # via
+    #   anyio
+    #   psycopg
+    #   psycopg-pool
+    #   pydantic
+    #   pydantic-core
+    #   typing-inspection
+typing-inspection==0.4.5
+    # via pydantic

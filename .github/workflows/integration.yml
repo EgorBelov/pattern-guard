@@ -27,7 +27,7 @@ jobs:
       - run: createdb --maintenance-db="$PGUARD_TEST_DATABASE_URL" bot_test
       - run: |
           python -m venv .venv
-          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m pip install -r requirements.lock
           python -m venv apps/telegram-bot/.venv
-          apps/telegram-bot/.venv/bin/python -m pip install -r apps/telegram-bot/requirements.txt
+          apps/telegram-bot/.venv/bin/python -m pip install -r apps/telegram-bot/requirements.lock
       - run: .venv/bin/python .github/integration.py

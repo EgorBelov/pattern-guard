@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 from pathlib import Path
 from uuid import UUID
 
@@ -24,6 +25,23 @@ from .queue.codec import decode_job_result
 from .queue.intake import EventConflict
 
 
+def verified_migrations(root: Path) -> list[str]:
+    paths = [root / "schema.sql", *sorted((root / "migrations").glob("*.sql"))]
+    expected = (root / "migrations.sha256").read_text(encoding="utf-8").splitlines()
+    if len(expected) != len(paths):
+        raise RuntimeError("Incomplete migration manifest")
+    scripts = []
+    for version, (path, entry) in enumerate(zip(paths, expected), 1):
+        if version > 1 and not path.name.startswith(f"{version:03d}_"):
+            raise RuntimeError(f"Unexpected migration order: {path.name}")
+        script = path.read_text(encoding="utf-8")
+        digest = hashlib.sha256(script.encode()).hexdigest()
+        if entry != f"{digest}  {path.relative_to(root).as_posix()}":
+            raise RuntimeError(f"Migration checksum mismatch: {path.name}")
+        scripts.append(script)
+    return scripts
+
+
 class Storage:
     def __init__(self) -> None:
         from psycopg_pool import AsyncConnectionPool
@@ -46,8 +64,7 @@ class Storage:
         await self.pool.close()
 
     async def initialize(self) -> None:
-        root = Path(__file__).parent
-        migrations = [root / "schema.sql", *sorted((root / "migrations").glob("*.sql"))]
+        migrations = verified_migrations(Path(__file__).parent)
         async with self.pool.connection() as conn:
             await conn.execute("SELECT pg_advisory_xact_lock(409921317, 1)")
             await conn.execute("""
@@ -59,11 +76,9 @@ class Storage:
             versions = {row["version"] for row in applied}
             if versions != set(range(1, len(versions) + 1)) or len(versions) > len(migrations):
                 raise RuntimeError("Unknown or incomplete database migration history")
-            for version, path in enumerate(migrations, 1):
-                if version > 1 and not path.name.startswith(f"{version:03d}_"):
-                    raise RuntimeError(f"Unexpected migration order: {path.name}")
+            for version, script in enumerate(migrations, 1):
                 if version not in versions:
-                    await conn.execute(path.read_text(encoding="utf-8"))
+                    await conn.execute(script)
                     await conn.execute("INSERT INTO pg_schema_migrations (version) VALUES (%s)", (version,))
 
     async def health(self) -> None:
@@ -133,6 +148,9 @@ class Storage:
 
     async def claim(self, lease_seconds: int):
         return await leases.claim(self.pool,lease_seconds)
+
+    async def renew(self, job_id: UUID, attempt: int, lease_seconds: float) -> bool:
+        return await leases.renew(self.pool, job_id, attempt, lease_seconds)
 
     async def finish(
         self, job_id: UUID, attempt: int, status: str, *,
