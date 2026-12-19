@@ -6,7 +6,8 @@ from .. import timing
 from ..clients.common import ApiError
 from ..db import cases, connections, inbox
 from ..ui import audit, commands
-from ..ui.dialog import parse
+from ..ui.dialog import DENIED, parse
+from ..ui.render import button, keyboard
 from ..ui.rule_lists import Prompt
 from ..ui.connections import recheck
 from .normalize import build_event, parse_update
@@ -180,9 +181,15 @@ async def respond(conn, telegram, user, update, response):
         await response.send(conn, telegram, user)
         return
     dialog = parse(update)
-    if dialog and dialog.callback and (dialog.command == 'connections' or dialog.command.startswith(('c:', 'e:'))):
+    if dialog and dialog.callback:
         text, markup = response
-        if markup:
+        command = dialog.command.split(' ', 1)[0]
+        navigation = command in ('connections', 'more', '/status', '/pending', '/stats', '/help')
+        if navigation and text != DENIED:
+            rows = markup['inline_keyboard'] if markup else []
+            markup = keyboard(*rows, [button('‹ В меню', 'home')])
+            response = text, markup
+        if markup and (navigation or command == 'home' or command.startswith(('c:', 'e:'))):
             try:
                 await telegram.edit(user, dialog.message_id, text, markup, parse_mode='HTML')
                 return

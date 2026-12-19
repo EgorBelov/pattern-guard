@@ -67,5 +67,6 @@ class TestAccess(UIFlow):
         self.assertEqual(len(rows), 21)
         self.assertEqual(rows[-1][0]['callback_data'], '/pending 20')
         await self.click('/pending 20')
-        self.assertEqual(len(self.sent[-1]['reply_markup']['inline_keyboard']), 1)
-        self.assertIn('/case 21', str(self.sent[-1]))
+        self.assertEqual(self.edits[-1]['message_id'], len(self.sent))
+        rows = self.edits[-1]['reply_markup']['inline_keyboard']
+        self.assertEqual([row[0]['callback_data'] for row in rows], ['/case 21', 'home'])

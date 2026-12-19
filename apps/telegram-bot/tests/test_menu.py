@@ -35,12 +35,46 @@ class TestMenu(UIFlow):
                 self.assertIn(fields['chat_id'], (OWNER, reviewer))
             else:
                 self.assertEqual(fields['scope']['type'], 'chat')
+                self.assertEqual(fields['commands'][0]['command'], 'start')
                 keys = {item['command'] for item in fields['commands']}
                 if fields['scope']['chat_id'] == OWNER:
                     self.assertTrue({'status', 'pending', 'stream', 'last', 'stats', 'connections'} <= keys)
                     self.assertNotIn('audit', keys)
                 else:
                     self.assertEqual(keys, {'audit', 'start'})
+
+    async def test_navigation_reuses_message_and_rechecks_queue(self):
+        await self.say('/start')
+        mid = len(self.sent)
+        self.assertIn('Всё проверено', self.sent[-1]['text'])
+        self.assertNotIn('Разобрать', str(self.sent[-1]))
+        self.assertIn('Обновить очередь', str(self.sent[-1]))
+        await self.review(post=True)
+        for command in ['more', '/help', 'home', 'connections', 'home', '/stats', 'home',
+                        'more', '/status', 'home'] * 3:
+            await self.click(command, mid=mid)
+            self.assertEqual(self.edits[-1]['message_id'], mid)
+            if command == 'home':
+                self.assertIn('Разобрать очередь (1)', str(self.edits[-1]))
+            else:
+                self.assertEqual(self.rule_button('‹ В меню'), 'home')
+        self.assertEqual(len(self.edits), 30)
+        self.assertEqual(len(self.sent), mid)
+        self.revoked.add((CHANNEL, OWNER))
+        await self.click('/pending', mid=mid)
+        self.assertNotIn('/case', str(self.edits[-1]))
+        self.assertIn('Нет открытых', self.edits[-1]['text'])
+
+    async def test_missing_menu_replaced_once_and_timeout_never_replayed(self):
+        await self.say('/start')
+        mid = len(self.sent)
+        with patch.object(self.telegram, 'edit', side_effect=ApiError('telegram_timeout', retryable=True)):
+            await self.click('more')
+        self.assertEqual(len(self.sent), mid)
+        with patch.object(self.telegram, 'edit', side_effect=ApiError('telegram_bad_request', status=400)):
+            await self.click('more')
+        self.assertEqual(len(self.sent), mid + 1)
+        self.assertIn('‹ В меню', str(self.sent[-1]))
 
     async def test_settings_edit_in_place_and_ignore_stale_click(self):
         await self.say('/connections')

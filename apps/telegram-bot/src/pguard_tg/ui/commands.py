@@ -5,7 +5,7 @@ from html import escape
 from ..app.diagnostics import require_access
 from ..clients.common import ApiError
 from ..db import cases, connections as db, registration, rules as rule_db
-from . import audit, connections, decisions, rules, stream
+from . import audit, connections, decisions, menu, rules, stream
 from .dialog import DENIED, parse, reply
 from .render import KINDS, button, keyboard, short, topic
 
@@ -106,28 +106,32 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
     if not setup and not sources and not invitation:
         if command == '/start' and tg.registration == 'invite':
             return reply('Для подключения источника запросите приглашение у администратора.')
+        if command == '/start':
+            return reply('Доступ закрыт. Попросите администратора бота добавить вас в список '
+                         'или владельца источника назначить вас модератором.')
         return reply(DENIED)
+    if command == 'more':
+        return reply('Дополнительные команды', menu.more())
     if command.split(' ', 1)[0] in ('/stream', '/stopstream', '/last', '/stats'):
         return await stream.prepare(conn, dialog, telegram, settings, guard, now, sources)
     channels = [db.primary_id(p) for p in sources]
     connect = [button('Подключить канал', 'connect'), button('Подключить чат', 'connect_chat')] if setup or invitation else []
-    if command == '/start':
-        async def register(conn, now):
-            if invitation and not setup and not await registration.claim(conn, user, invitation, now):
-                return 'Приглашение недействительно или истекло. Запросите новое.', None
-            await conn.execute('''
-                INSERT INTO recipients(user_id,private_chat_id) VALUES (%s,%s)
-                ON CONFLICT (user_id) DO UPDATE SET active=true,private_chat_id=excluded.private_chat_id
-            ''', (user, user))
-            await cases.backfill(conn, now, user=user, channels=channels)
-            count, = await (await conn.execute('''SELECT count(*) FROM case_details WHERE primary_id=ANY(%s)
-                AND state='active' AND current_version AND expires_at>%s''', (channels, now))).fetchone()
-            return (f'<b>Pattern Guard</b>\nПодключений: {len(sources)} · на проверке: {count}\n'
-                    'Команды доступны в меню рядом с полем ввода.',
-                    keyboard(connect, [button('Мои подключения', 'connections')], [button('На проверке', '/pending')],
-                             [button('Последние', '/last'), button('Лента', '/stream')],
-                             [button('Статистика', '/stats'), button('Статус', '/status')]))
-        return register
+    if command in ('/start', 'home'):
+        async def show_home(conn, now):
+            if command == '/start':
+                if invitation and not setup and not await registration.claim(conn, user, invitation, now):
+                    return 'Приглашение недействительно или истекло. Запросите новое.', None
+                await conn.execute('''
+                    INSERT INTO recipients(user_id,private_chat_id) VALUES (%s,%s)
+                    ON CONFLICT (user_id) DO UPDATE SET active=true,private_chat_id=excluded.private_chat_id
+                ''', (user, user))
+                await cases.backfill(conn, now, user=user, channels=channels)
+            counts = await (await conn.execute('''
+                SELECT kind,count(*) FROM case_details WHERE primary_id=ANY(%s)
+                AND state='active' AND current_version AND expires_at>%s GROUP BY kind
+            ''', (channels, now))).fetchall()
+            return menu.home(sources, connect, dict(counts))
+        return show_home
     if command in ('connections', '/connections'):
         rows = []
         for p in sources:

@@ -38,6 +38,9 @@ class Registration(UIFlow):
     async def test_public_two_owners_without_global_access(self):
         await self.say('/start')
         self.assertIn('Подключить канал', str(self.sent[-1]))
+        self.assertIn('администраторами', self.sent[-1]['text'])
+        rows = self.sent[-1]['reply_markup']['inline_keyboard']
+        self.assertEqual([item['callback_data'] for row in rows for item in row], ['connect', 'connect_chat'])
         self.assertFalse(await self.rows('SELECT 1 FROM sources'))
         await self.connect()
         await self.connect(SECOND, OTHER)
@@ -104,7 +107,7 @@ class Registration(UIFlow):
         self.assertIn('недействительно', self.sent[-1]['text'])
         installed = {}
         await menu.sync(self.pool, self.telegram, self.settings, installed)
-        self.assertEqual(installed, {OWNER: menu.MODERATOR + menu.START})
+        self.assertEqual(installed, {OWNER: menu.START + menu.MODERATOR})
         request = await self.begin()
         await self.say(dict(request_id=request, chat_id=CHANNEL))
         self.assertTrue(await registration.revoke(self.conn, number))

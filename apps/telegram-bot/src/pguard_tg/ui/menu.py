@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 from ..clients.common import ApiError
+from .render import button, keyboard
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +17,30 @@ MODERATOR = (
     ('help', 'Подсказки по командам'),
 )
 REVIEWER = (('audit', 'Независимая проверка'),)
-START = (('start', 'Главное меню'),)
+START = (('start', 'Начать / Главное меню'),)
+
+
+def home(sources, connect, counts):
+    if not sources:
+        return ('<b>Подключите первый источник</b>\n'
+                'Вы и бот должны быть администраторами. Для канала с обсуждениями '
+                'проверьте права и в связанной группе. Право удаления не требуется.',
+                keyboard(*([item] for item in connect)))
+    count = sum(counts.values())
+    title = f'На проверке · {count}' if count else 'Всё проверено'
+    summary = ' · '.join(f'{name} {counts[key]}' for key, name in
+                         [('post', 'Посты'), ('comment', 'Комментарии'), ('chat_message', 'Чат')]
+                         if counts.get(key))
+    queue = button(f'Разобрать очередь ({count})', '/pending') if count else button('Обновить очередь', 'home')
+    rows = [[queue]]
+    rows.extend([[button(f'Источники ({len(sources)})', 'connections'), button('Статистика', '/stats')],
+                 [button('Ещё', 'more')]])
+    return f'<b>{title}</b>' + (f'\n{summary}' if summary else ''), keyboard(*rows)
+
+
+def more():
+    return keyboard([button('Последние сообщения', '/last'), button('Лента', '/stream')],
+                    [button('Состояние сервиса', '/status'), button('Помощь', '/help')])
 
 
 async def sync(pool, telegram, settings, installed):
@@ -33,11 +57,11 @@ async def sync(pool, telegram, settings, installed):
     for user, moderator, reviewer, invited in rows:
         commands = START
         if reviewer:
-            commands = REVIEWER + START
+            commands = START + REVIEWER
         elif (moderator or settings.telegram.configured_operator(user)
               or settings.telegram.registration == 'public'
               or (settings.telegram.registration == 'invite' and invited)):
-            commands = MODERATOR + START
+            commands = START + MODERATOR
         if installed.get(user) == commands:
             continue
         try:
