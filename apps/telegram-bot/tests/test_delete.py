@@ -92,6 +92,7 @@ class TestDelete(DeleteFlow):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         await self.click(f'c:{CHANNEL}:1:delete_comments')
+        await self.click(self.rule_button('Да, разрешить'))
 
     async def test_two_reasons_after_delete(self):
         await self.say(f'/add {CHANNEL} {OTHER}')
@@ -300,6 +301,7 @@ class TestDelete(DeleteFlow):
 class TestPostDelete(DeleteFlow):
     async def enable(self):
         await self.click(f'c:{CHANNEL}:1:delete_posts')
+        await self.click(self.rule_button('Да, разрешить'))
         self.assertEqual(await self.rows('SELECT delete_posts,delete_comments FROM connections'), [(True, False)])
 
     async def prompt(self, verdict=LOCAL):
@@ -398,6 +400,7 @@ class TestPostDelete(DeleteFlow):
         await self.click(f'c:{CHANNEL}:2:delete_posts', OTHER)
         self.assertFalse(await self.scalar('SELECT delete_posts FROM connections'))
         await self.click(f'c:{CHANNEL}:2:delete_posts')
+        await self.click(self.rule_button('Да, разрешить'))
         await self.card(post=True)
         async with self.pool.connection() as conn:
             self.assertIsNotNone(await actions.target(conn, self.cid, self.now, self.settings, user=OTHER))
@@ -421,6 +424,7 @@ class TestPostDelete(DeleteFlow):
         await self.click(f'c:{CHANNEL}:2:delete_posts')
         self.assertFalse(await self.scalar('SELECT delete_posts FROM connections'))
         await self.click(f'c:{CHANNEL}:3:delete_posts')
+        await self.click(self.rule_button('Да, разрешить'))
         self.assertTrue(await self.scalar('SELECT delete_posts FROM connections'))
         await self.click(self.yes, mid=self.mid)
         self.assertFalse(await self.execute())

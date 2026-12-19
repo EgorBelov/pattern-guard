@@ -199,7 +199,8 @@ async def respond(conn, telegram, user, update, response, now):
         if command.startswith('q:') and text.startswith('Кнопка устарела'):
             return
         if command.startswith('q:') and text == DENIED:
-            return
+            markup = keyboard([button('‹ В меню', 'home')])
+            response = text, markup
         if dialog.callback and markup and 'inline_keyboard' in markup and (navigation or command == 'home' or command.startswith(('c:', 'e:', 't:', 'notices', 'digest', 'q:', '/stream'))):
             try:
                 mid = dialog.message_id
@@ -217,6 +218,11 @@ async def respond(conn, telegram, user, update, response, now):
             except ApiError as exc:
                 if exc.status != 400:
                     raise
+    if dialog and dialog.callback and dialog.command.startswith(('confirm:', 'cancel:')):
+        try:
+            await telegram.clear_buttons(user, dialog.message_id)
+        except ApiError:
+            pass  # The single-use request has already been consumed.
     if dialog and dialog.command in ('users_shared', '/teamlink') and response[1] and 'inline_keyboard' in response[1]:
         await telegram.send(user, 'Приглашение подготовлено.', {'remove_keyboard': True})
     mid = await telegram.send(user, *response)

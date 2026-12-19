@@ -11,6 +11,7 @@ class Panels(DeleteFlow):
 
     async def test_switch_and_late_delete(self):
         await self.click(f'c:{CHANNEL}:1:delete_comments')
+        await self.click(self.rule_button('Да, разрешить'))
         await self.review()
         self.job = await self.scalar('SELECT result FROM submissions')
         await self.review(post=True)

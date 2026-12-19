@@ -49,3 +49,18 @@ class TestTelegram(unittest.IsolatedAsyncioTestCase):
             raise httpx.ReadTimeout('synthetic-secret')
         with self.assertRaisesRegex(ApiError, '^telegram_timeout$'):
             await self.client(timeout).get_me()
+
+    async def test_description_preserves_owner_text(self):
+        for description in ('Своё описание', ''):
+            calls = []
+
+            def handler(request):
+                method = request.url.path.rsplit('/', 1)[-1]
+                calls.append(method)
+                if method == 'setMyDescription':
+                    self.assertIn('Старт', json.loads(request.content)['description'])
+                    return httpx.Response(200, json={'ok': True, 'result': True})
+                return httpx.Response(200, json={'ok': True, 'result': {'description': description}})
+
+            await self.client(handler).setup_description()
+            self.assertEqual(calls, ['getMyDescription'] + ([] if description else ['setMyDescription']))

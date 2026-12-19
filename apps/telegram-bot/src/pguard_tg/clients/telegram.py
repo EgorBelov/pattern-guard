@@ -87,6 +87,9 @@ class TelegramClient:
                          reply_markup=markup or {'inline_keyboard': []},
                          **({'parse_mode': parse_mode, 'link_preview_options': {'is_disabled': True}} if parse_mode else {}))
 
+    async def clear_buttons(self, user, mid):
+        await self._call('editMessageReplyMarkup', chat_id=user, message_id=mid, reply_markup={'inline_keyboard': []})
+
     async def setup_description(self):
         current = await self._call('getMyDescription')
         if current.get('description') == '':

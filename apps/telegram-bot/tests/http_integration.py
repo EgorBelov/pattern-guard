@@ -116,6 +116,7 @@ class TestHTTP(DeleteFlow):
 
     async def test_delete_and_feedback(self):
         await self.click(f'c:{CHANNEL}:1:delete_comments')
+        await self.click(self.rule_button('Да, разрешить'))
         message = dict(SCENARIO['updates'][3]['message'], message_id=183)
         await self.receive({'message': message})
         self.assertEqual(await submit_once(self.pool, self.guard, self.clock), 1)

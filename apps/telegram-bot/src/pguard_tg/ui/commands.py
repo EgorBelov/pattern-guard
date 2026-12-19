@@ -91,6 +91,11 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
         invitation = match[1]
         command = '/start'
     setup = await registration.allowed(conn, tg, user)
+    if dialog.callback and command.startswith(('c:', 'notices:', 'e:')):
+        expired = await (await conn.execute('''SELECT 1 FROM private_redactions
+                WHERE user_id=%s AND message_id=%s''', (user, dialog.message_id))).fetchone()
+        if expired:
+            return reply('Эта панель устарела. Вернитесь в главное меню.')
     if not view and command.startswith(('r:', '/case ')):
         return await decisions.prepare(conn, dialog, telegram, now, settings)
     started = await (await conn.execute('''SELECT 1 FROM recipients WHERE user_id=%s AND private_chat_id=%s AND active''',

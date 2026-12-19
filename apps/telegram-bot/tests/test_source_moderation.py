@@ -87,6 +87,7 @@ class TestSourceModeration(DeleteFlow):
         await self.message(CHAT, verdict=SCORES_ONLY)
         self.assertNotIn(self.button, str(await self.send_card()))
         await self.click(f'c:{CHAT}:1:delete_chat')
+        await self.click(self.rule_button('Да, разрешить'))
         await self.message(CHAT, mid=43, verdict=SCORES_ONLY)
         self.assertIn(self.button, str(await self.send_card()))
         await self.confirm_delete(self.mid)
@@ -96,6 +97,7 @@ class TestSourceModeration(DeleteFlow):
     async def test_group_delete_once_and_feedback(self):
         await self.attach(CHAT)
         await self.click(f'c:{CHAT}:1:delete_chat')
+        await self.click(self.rule_button('Да, разрешить'))
         await self.message(CHAT)
         card = await self.send_card()
         self.assertIn(self.button, str(card))
@@ -108,11 +110,13 @@ class TestSourceModeration(DeleteFlow):
     async def test_actor_permission_and_disable_before_execution(self):
         await self.attach(FORUM)
         await self.click(f'c:{FORUM}:1:delete_chat')
+        await self.click(self.rule_button('Да, разрешить'))
         await self.message(FORUM)
         await self.send_card()
         self.denied.add((FORUM, OWNER))
         await self.click(self.button, mid=self.mid)
         self.assertFalse(await self.rows('SELECT 1 FROM moderation_actions'), 'missing actor deletion permission')
+        self.assertIsNone(await self.scalar('SELECT confirm_token FROM notifications'), 'missing actor deletion permission')
         self.denied.clear()
         await self.confirm_delete(self.mid)
         self.assertEqual(await self.scalar('SELECT status FROM moderation_actions'), 'pending')
@@ -125,6 +129,7 @@ class TestSourceModeration(DeleteFlow):
 
     async def test_linked_group_no_inherited_delete_or_channel_only_access(self):
         await self.click(f'c:{CHANNEL}:1:delete_comments')
+        await self.click(self.rule_button('Да, разрешить'))
         await self.click(f'c:{CHANNEL}:2:moderate_chat')
         await self.click(self.edits[-1]['reply_markup']['inline_keyboard'][0][0]['callback_data'])
         await self.message(GROUP)
@@ -147,6 +152,7 @@ class TestSourceModeration(DeleteFlow):
         await self.click(f'c:{CHANNEL}:1:moderate_chat')
         await self.click(self.edits[-1]['reply_markup']['inline_keyboard'][0][0]['callback_data'])
         await self.click(f'c:{CHANNEL}:2:delete_chat')
+        await self.click(self.rule_button('Да, разрешить'))
         await self.message(GROUP)
         self.assertIn(self.button, str(await self.send_card()))
         await self.confirm_delete(self.mid)
@@ -183,6 +189,7 @@ class TestSourceModeration(DeleteFlow):
         self.links[SECOND] = None
         await self.connect(SECOND)
         await self.click(f'c:{SECOND}:1:delete_posts')
+        await self.click(self.rule_button('Да, разрешить'))
         await self.card(post=True, channel=SECOND)
         self.assertIn(f'r:{self.cid}:p', str(self.sent[-1]))
         await self.click(f'r:{self.cid}:p', mid=self.mid)
@@ -196,6 +203,7 @@ class TestSourceModeration(DeleteFlow):
     async def test_needs_review_backfill_and_edit(self):
         await self.attach(CHAT)
         await self.click(f'c:{CHAT}:1:delete_chat')
+        await self.click(self.rule_button('Да, разрешить'))
         await self.message(CHAT, status='needs_review')
         await self.say(f'/add {CHAT} {OTHER}')
         await self.say('/start', OTHER)

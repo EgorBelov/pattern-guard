@@ -84,6 +84,10 @@ class UIFlow(DatabaseCase):
             result = {'message_id': data['message_id']}
         elif method in ('answerCallbackQuery', 'setMyCommands', 'setChatMenuButton'):
             result = True
+        elif method == 'editMessageReplyMarkup':
+            result = {'message_id': data['message_id']}
+        elif method == 'getMyDescription':
+            result = {'description': 'Проверка'}
         elif method == 'getMe':
             result = {'id': self.settings.telegram.bot_id, 'is_bot': True}
         elif method == 'getWebhookInfo':

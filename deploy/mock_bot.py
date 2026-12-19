@@ -13,6 +13,10 @@ async def respond(request):
     if method == 'getUpdates':
         await asyncio.sleep(5)
         result = []
+    elif method == 'getMyDescription':
+        result = {'description': ''}
+    elif method == 'setMyDescription':
+        result = True
     elif method == 'getMe':
         result = {'id': 333333333, 'is_bot': True}
     elif method == 'getWebhookInfo':

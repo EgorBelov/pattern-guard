@@ -190,8 +190,7 @@ def panel(pair, settings, notice=None, section="show"):
     else:
         for code, title in switches(pair):
             if code.startswith('delete_') == (section == 'deletion'):
-                op = 'ask_' + code if section == 'deletion' and not pair[code] else code
-                rows.append([key(f"{title}: {'✅ вкл' if pair[code] else '◻ выкл'}", op)])
+                rows.append([key(f"{title}: {'✅ вкл' if pair[code] else '◻ выкл'}", code)])
     if section != 'show':
         rows.append([key('‹ Настройки', 'show')])
     return '\n'.join(lines), keyboard(*rows)
@@ -213,6 +212,9 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
     pair = pairs[0]
     if db.primary_id(pair) != cid:
         return reply(DENIED)
+    grant = op.startswith('grant_delete_')
+    if grant:
+        op = op[6:]
     if op.startswith(('moderate_', 'delete_')) and op not in dict(switches(pair)):
         return reply(DENIED)
     if click and int(click[2]) != pair['revision']:
@@ -225,9 +227,11 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
     back = button('‹ Настройки', f"c:{cid}:{pair['revision']}:show")
     if op in ('show', 'scope', 'deletion', 'manage'):
         return reply(*panel(pair, settings, section=op))
-    if op.startswith('ask_delete_') and op[4:] in dict(switches(pair)) and not pair[op[4:]]:
-        return reply(f'Разрешить модераторам действие «{dict(switches(pair))[op[4:]]}» после подтверждения?',
-                     keyboard([button('Да, разрешить', rules.link(pair, op[4:])), back]))
+    if grant and pair[op]:
+        return reply(*panel(pair, settings, section='deletion'))
+    if op.startswith('delete_') and not grant and not pair[op]:
+        return reply(f'Разрешить модераторам действие «{dict(switches(pair))[op]}» после подтверждения?',
+                     keyboard([button('Да, разрешить', rules.link(pair, 'grant_' + op)), back]))
     if op in ('team', 'add_mod', 'add_rev'):
         from . import team
         if op == 'team':
@@ -337,7 +341,7 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
         if op == 'off':
             return 'Источник отключён.', keyboard([button('Источники', 'connections')])
         fresh, = await db.sources(conn, user=user, chat=cid)
-        notice = 'Сохранено. Для открытого кейса обновите карточку: /case N.' if op.startswith('delete_') else 'Сохранено.'
+        notice = 'Сохранено. Снова откройте сообщение из очереди, чтобы обновить кнопки.' if op.startswith('delete_') else 'Сохранено.'
         section = 'deletion' if op.startswith('delete_') else 'scope' if op in dict(switches(pair)) else 'show'
         return panel(fresh, settings, notice, section)
     return save

@@ -30,7 +30,12 @@ class Digest(UIFlow):
         self.assertNotIn('тестмаркер', self.sent[-1]['text'])
         await self.click('digest', OWNER, mid=sent+1)
         self.assertEqual(await self.scalar('SELECT digest_seen FROM recipients'), 100)
-        await self.click('notices:quiet')
+        mid = self.edits[-1]['message_id']
+        await self.click(self.rule_button('В меню'), mid=mid)
+        await self.click('more', mid=mid)
+        await self.click('notices', mid=mid)
+        await self.click(self.rule_button('Только по запросу'), mid=mid)
+        self.assertEqual(await self.scalar('SELECT notice_mode FROM recipients'), 'quiet')
         await self.review(post=True, mid=999)
         self.now += timedelta(minutes=16)
         self.assertEqual(await digest.refresh_once(self.pool, self.telegram, self.clock), 0)
