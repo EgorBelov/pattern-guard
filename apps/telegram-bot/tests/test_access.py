@@ -18,7 +18,7 @@ class TestAccess(UIFlow):
             self.assertNotIn(f'/case {hidden}', str(self.sent[-1]))
             await self.say(f'/case {hidden}', user)
             self.assertIn('Недоступно', self.sent[-1]['text'])
-            await self.say('/status', user)
+            await self.say('/status_full', user)
             self.assertIn(profile, self.sent[-1]['text'])
             self.assertNotIn(secret, self.sent[-1]['text'])
             self.assertNotIn('тестмаркер', self.sent[-1]['text'])
@@ -64,8 +64,8 @@ class TestAccess(UIFlow):
             await self.review(post=True, mid=mid)
         await self.say('/pending')
         rows = self.sent[-1]['reply_markup']['inline_keyboard']
-        self.assertEqual(len(rows), 21)
-        self.assertEqual(rows[-1][0]['callback_data'], '/pending 20')
+        self.assertEqual(len(rows), 22)
+        self.assertEqual(rows[-2][0]['callback_data'], '/pending 20')
         await self.click('/pending 20')
         self.assertEqual(self.edits[-1]['message_id'], len(self.sent))
         rows = self.edits[-1]['reply_markup']['inline_keyboard']

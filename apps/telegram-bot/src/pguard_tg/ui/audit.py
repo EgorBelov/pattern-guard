@@ -130,7 +130,7 @@ async def prepare(conn, dialog, telegram, settings, guard, now):
     # Fail closed if configuration changed since the owner granted access.
     if settings.telegram.configured_operator(user) or await connections.sources(conn, user=user):
         return reply(DENIED)
-    if command == '/start':
+    if command in ('/start', '/help', 'home'):
         async def register(conn, now):
             await conn.execute('''
                 INSERT INTO recipients(user_id,private_chat_id) VALUES (%s,%s)

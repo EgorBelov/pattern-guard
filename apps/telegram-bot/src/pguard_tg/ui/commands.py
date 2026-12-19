@@ -42,7 +42,7 @@ async def pending(conn, channels, after, now, channel=None):
     return reply('На проверке · выберите кейс', keyboard(*buttons))
 
 
-async def status(conn, sources, guard, now, settings):
+async def status(conn, sources, guard, now, settings, details=False):
     channels = [db.primary_id(p) for p in sources]
     cur = await conn.execute('''
         SELECT count(*), coalesce(extract(epoch FROM %s-min(m.received_at)
@@ -71,6 +71,12 @@ async def status(conn, sources, guard, now, settings):
     state = f'Работает: {len(sources) - paused} · на паузе: {paused}'
     if paused:
         state += '\nВозобновить: /connections → Настроить → Возобновить'
+    if not details:
+        health = 'Проверка работает' if api.startswith('API доступен · очередь принимает') and info.workers_active else 'Проверка задерживается. Повторите позже.'
+        if 'Внимание' in api:
+            health = 'Проверьте выбранные профили в источниках.'
+        return reply(f'{state}\n{health}\nВ обработке: {jobs} · ожидание отправки: {max(0, delay)} с',
+                     keyboard([button('Технические детали', '/status_full')]))
     return reply(escape(f'{state}\n{api}\nПоследний опрос Telegram: {poll or "—"}\nЛокально не завершено: {jobs}'
                         f'\nСтарейшая отправка: {max(0, delay)} с\nДоставка неизвестна: {unknown}'
                         f'\nОтключено получателей: {blocked}\nПрофили: {short(profiles, 500)}\nУдаление: {"вручную" if settings.behavior.deletion_enabled else "выключено"}'))
@@ -111,8 +117,9 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
                          'или владельца источника назначить вас модератором.')
         return reply(DENIED)
     if command == 'more':
-        return reply('Дополнительные команды', menu.more())
-    if command.split(' ', 1)[0] in ('/stream', '/stopstream', '/last', '/stats'):
+        return reply('Дополнительные команды', menu.more(await (await conn.execute(
+            'SELECT 1 FROM stream_views WHERE user_id=%s AND active_until>%s', (user, now))).fetchone()))
+    if command.split(' ', 1)[0] in ('/stream', '/stopstream', '/last', '/stats', '/stats_full'):
         return await stream.prepare(conn, dialog, telegram, settings, guard, now, sources)
     channels = [db.primary_id(p) for p in sources]
     connect = [button('Подключить канал', 'connect'), button('Подключить чат', 'connect_chat')] if setup or invitation else []
@@ -144,10 +151,10 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
             row.append(button('Статистика', f'/stats {cid}'))
             rows.append(row)
         return reply('Мои подключения · нажмите на источник для просмотра очереди.', keyboard(*rows, connect))
-    if command == '/status':
+    if command in ('/status', '/status_full'):
         if not sources:
             return reply('Нет доступных подключений. Откройте /connections.')
-        return await status(conn, sources, guard, now, settings)
+        return await status(conn, sources, guard, now, settings, command == "/status_full")
     if command == '/case':
         return reply('Введите номер кейса, например /case 123. Открытые кейсы: /pending.')
     if match := re.fullmatch(r'/pending(?: ([0-9]{1,18})(?: (-[0-9]{1,18}))?)?', command):
@@ -156,7 +163,7 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
                  '/pending — очередь проверки\n/case 123 — восстановить карточку\n/status — состояние сервиса\n'
                  '/last 20 — последние сообщения (1–50)\n/stream — лента на 15 минут\n'
                  '/stopstream — остановить ленту\n/stats — статистика за час и сутки; по источнику — в /connections\n\n'
-                 '«Оставить» и «Закрыть» завершают проверку. Причину можно указать в течение 10 минут.')
+                 'Завершение проверки сохраняет пост. После «Оставить» можно указать причину в течение 10 минут.')
 
 
 async def prepare(conn, update, telegram, settings, guard, now):

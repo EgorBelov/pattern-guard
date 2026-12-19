@@ -38,10 +38,10 @@ class TestMenu(UIFlow):
                 self.assertEqual(fields['commands'][0]['command'], 'start')
                 keys = {item['command'] for item in fields['commands']}
                 if fields['scope']['chat_id'] == OWNER:
-                    self.assertTrue({'status', 'pending', 'stream', 'last', 'stats', 'connections'} <= keys)
+                    self.assertEqual(keys, {'start', 'pending', 'help'})
                     self.assertNotIn('audit', keys)
                 else:
-                    self.assertEqual(keys, {'audit', 'start'})
+                    self.assertEqual(keys, {'audit', 'start', 'help'})
 
     async def test_navigation_reuses_message_and_rechecks_queue(self):
         await self.say('/start')

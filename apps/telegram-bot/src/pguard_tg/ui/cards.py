@@ -123,7 +123,7 @@ async def _notify(pool, telegram, clock, settings, candidate, offer, pacer):
         sending = time.monotonic()
         if pacer and pacer.pause_until > sending:
             raise ApiError('telegram_rate_limit', status=429, retry_after=pacer.pause_until - sending)
-        mid = await telegram.send(dest[0], *render.card(case, username=source.get('username'), delete=bool(offer)))
+        mid = await telegram.send(dest[0], *render.card(case, now=clock(), username=source.get('username'), delete=bool(offer)))
     except ApiError as exc:
         if exc.status == 429:
             if pacer:
@@ -187,7 +187,7 @@ async def refresh_once(pool, telegram, clock=utcnow, *, settings=None):
             if confirming:
                 text, markup = render.confirm_delete(case, token)
             else:
-                text, markup = render.card(case, delete=True)
+                text, markup = render.card(case, now=clock(), delete=True)
             status = 'sent'
         elif case and ask:
             text += '\nУкажите причину решения:'

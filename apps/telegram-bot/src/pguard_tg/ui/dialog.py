@@ -4,7 +4,7 @@ import re
 
 from ..intake.normalize import positive
 
-DENIED = 'Недоступно. Проверьте права или откройте /start.'
+DENIED = 'Недоступно. Вернитесь в меню и проверьте список доступных источников.'
 
 
 def reply(text, markup=None):
@@ -20,7 +20,7 @@ class PrivatePages:
 
     async def send(self, conn, telegram, user):
         for text in self.messages:
-            mid = await telegram.send(user, text)
+            mid = await telegram.send(user, text, {'inline_keyboard': [[{'text': '‹ В меню', 'callback_data': 'home'}]]})
             if self.expires_at:
                 await conn.execute('''INSERT INTO private_redactions(user_id,message_id,next_at)
                                       VALUES (%s,%s,%s) ON CONFLICT DO NOTHING''', (user, mid, self.expires_at))

@@ -6,18 +6,10 @@ from .render import button, keyboard
 
 logger = logging.getLogger(__name__)
 
-MODERATOR = (
-    ('pending', 'На проверке'),
-    ('last', 'Последние сообщения'),
-    ('stream', 'Включить живую ленту'),
-    ('stopstream', 'Остановить ленту'),
-    ('stats', 'Статистика за час и сутки'),
-    ('connections', 'Источники и настройки'),
-    ('status', 'Состояние сервиса'),
-    ('help', 'Подсказки по командам'),
-)
-REVIEWER = (('audit', 'Независимая проверка'),)
-START = (('start', 'Начать / Главное меню'),)
+HELP = ('help', 'Помощь')
+MODERATOR = (('pending', 'На проверке'), HELP)
+REVIEWER = (('audit', 'Независимая проверка'), HELP)
+START = (('start', 'Главное меню'),)
 
 
 def home(sources, connect, counts):
@@ -38,8 +30,9 @@ def home(sources, connect, counts):
     return f'<b>{title}</b>' + (f'\n{summary}' if summary else ''), keyboard(*rows)
 
 
-def more():
-    return keyboard([button('Последние сообщения', '/last'), button('Лента', '/stream')],
+def more(active):
+    toggle = button('Остановить ленту', '/stopstream') if active else button('Включить ленту', '/stream')
+    return keyboard([button('Последние сообщения', '/last'), toggle],
                     [button('Состояние сервиса', '/status'), button('Помощь', '/help')])
 
 

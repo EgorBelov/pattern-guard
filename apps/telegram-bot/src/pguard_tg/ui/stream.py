@@ -11,7 +11,7 @@ from ..app.diagnostics import require_access
 from ..clients.common import ApiError
 from ..db import connections, reports
 from .dialog import DENIED, PrivatePages, reply
-from .render import KINDS, LABELS, REASONS, button, keyboard, short, topic
+from .render import age, KINDS, LABELS, REASONS, button, keyboard, short, topic
 
 utcnow = partial(datetime.now, UTC)
 STOP = keyboard([button('Остановить ленту', '/stream stop')])
@@ -22,11 +22,11 @@ class StopMessage:
     mid: int
 
     async def send(self, conn, telegram, user):
-        await telegram.edit(user, self.mid, 'Лента остановлена.')
+        await telegram.edit(user, self.mid, 'Лента остановлена.', keyboard([button('‹ В меню', 'home')]))
         await conn.execute('DELETE FROM private_redactions WHERE user_id=%s AND message_id=%s', (user, self.mid))
 
 
-def _line(row):
+def _line(row, now):
     status = row['status']
     notes = ''
     if row['stale'] or status == 'superseded':
@@ -52,7 +52,8 @@ def _line(row):
         title = ' '.join((row['title'] or str(row['chat_id'])).split())
         source += f" · {short(title, 24)}{topic(row['message_thread_id'])}"
     body = short(' '.join((row['body'] or '—').split()), 60)
-    line = f'{icon} {received.astimezone(UTC):%H:%M:%S} UTC {source} · «{body}»'
+    stamp = age(row.get('tg_date', received), now)
+    line = f'{icon} {source} · {stamp}\n{body}'
     if notes:
         line += ' · ' + notes
     if row['finished_at']:
@@ -60,19 +61,20 @@ def _line(row):
     return line
 
 
-def _pages(rows):
+def _pages(rows, now=None):
+    now = now or utcnow()
     # Count UTF-16 units before HTML escaping, including the newline between rows.
     pages, lines, size = [], [], 0
     for row in rows:
-        line = _line(row)
-        units = len(line.encode('utf-16-le')) // 2 + 1
+        line = _line(row, now)
+        units = len(line.encode('utf-16-le')) // 2 + 2
         if size + units > 4096:
             pages.append(lines)
             lines, size = [], 0
         lines.append(line)
         size += units
     pages.append(lines or ['Событий пока нет.'])
-    return PrivatePages(['<pre>' + escape('\n'.join(page), quote=False) + '</pre>' for page in pages])
+    return PrivatePages([escape('\n\n'.join(page), quote=False) for page in pages])
 
 
 def _local(hours, data, title):
@@ -120,7 +122,9 @@ async def prepare(conn, dialog, telegram, settings, guard, now, sources):
     if not sources:
         return reply(DENIED)
     channels = [connections.primary_id(p) for p in sources]
-    title = 'доступные подключения'
+    details = command.split()[0] == '/stats_full'
+    command = command.replace('/stats_full', '/stats', 1)
+    title = 'Все источники'
     selected = re.fullmatch(r'/stats (-[1-9][0-9]{0,17})', command)
     if selected:
         cid = int(selected[1])
@@ -137,7 +141,7 @@ async def prepare(conn, dialog, telegram, settings, guard, now, sources):
 
     # No HTTP inside the update transaction. Recheck the local scope before disclosure.
     core = None
-    if command == '/stats' and user == settings.telegram.owner_id and guard is not None:
+    if details and command == '/stats' and user == settings.telegram.owner_id and guard is not None:
         _, all_sources = await reports.scope(conn, user, channels)
         if all_sources:
             core = await asyncio.gather(*(_analytics(guard, hours) for hours in (1, 24)))
@@ -146,8 +150,8 @@ async def prepare(conn, dialog, telegram, settings, guard, now, sources):
         chats, all_sources = await reports.scope(conn, user, channels)
         if not chats:
             return DENIED, None
-        if command == '/stream stop':
-            mid = await reports.stop(conn, user, message_id=dialog.message_id if dialog.callback else None)
+        if command in ('/stream stop', '/stopstream'):
+            mid = await reports.stop(conn, user, message_id=dialog.message_id if dialog.callback and dialog.command != '/stopstream' else None)
             if mid:
                 return StopMessage(mid)
             return 'Эта лента уже остановлена.' if dialog.callback else 'Лента остановлена.', None
@@ -156,9 +160,15 @@ async def prepare(conn, dialog, telegram, settings, guard, now, sources):
             return None
         if last:
             rows = await reports.recent(conn, chats, now, int(last[1] or 20))
-            pages = _pages(rows)
+            pages = _pages(rows, now)
             pages.expires_at = min((row['expires_at'] for row in rows if row['body']), default=None)
             return pages
+        if not details:
+            data = await reports.stats(conn, chats, now, 24)
+            text = (f"<b>{escape(title)} · 24 часа</b>\nПолучено: {data['received']}\n"
+                    f"На проверку направлено: {data['review'] + data['manual']}\n"
+                    f"Из них без оценки: {data['manual']}\nОшибок: {data['errors']}")
+            return text, keyboard([button('Технические детали', command.replace('/stats', '/stats_full'))])
         sections = [_local(h, await reports.stats(conn, chats, now, h), title) for h in (1, 24)]
         if core and all_sources:
             sections.extend(core)
@@ -192,7 +202,7 @@ async def refresh_once(pool, telegram, settings, clock=utcnow):
             if not chats:
                 await reports.stop(conn, user, token)
                 return 1
-            text = _pages(await reports.recent(conn, chats, clock(), 15)).messages[0]
+            text = _pages(await reports.recent(conn, chats, clock(), 15), clock()).messages[0]
             digest = hashlib.sha256(text.encode()).hexdigest()
             if digest == view['last_render_hash']:
                 await reports.finish(conn, view, clock())

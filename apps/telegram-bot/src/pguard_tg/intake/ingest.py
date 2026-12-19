@@ -181,15 +181,18 @@ async def respond(conn, telegram, user, update, response):
         await response.send(conn, telegram, user)
         return
     dialog = parse(update)
-    if dialog and dialog.callback:
+    if dialog:
         text, markup = response
         command = dialog.command.split(' ', 1)[0]
-        navigation = command in ('connections', 'more', '/status', '/pending', '/stats', '/help')
+        navigation = command in ('connections', '/connections', 'more', '/status', '/status_full', '/pending', '/stats', '/stats_full', '/help')
         if navigation and text != DENIED:
             rows = markup['inline_keyboard'] if markup else []
-            markup = keyboard(*rows, [button('‹ В меню', 'home')])
+            back = {'/stats_full': dialog.command.replace('/stats_full', '/stats'), '/status_full': '/status',
+                    '/status': 'more', '/help': 'more'}.get(command)
+            nav = [button('‹ Назад', back)] if back else []
+            markup = keyboard(*rows, nav + [button('‹ В меню', 'home')])
             response = text, markup
-        if markup and (navigation or command == 'home' or command.startswith(('c:', 'e:'))):
+        if dialog.callback and markup and (navigation or command == 'home' or command.startswith(('c:', 'e:'))):
             try:
                 await telegram.edit(user, dialog.message_id, text, markup, parse_mode='HTML')
                 return

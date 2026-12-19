@@ -101,12 +101,24 @@ def _explain(case, details):
     return lines
 
 
-def card(case, *, details=False, username=None, delete=False):
+def age(stamp, now):
+    minutes = max(0, int((now - stamp).total_seconds() // 60))
+    if minutes < 1:
+        return 'только что'
+    if minutes < 60:
+        return f'{minutes} мин назад'
+    if minutes < 1440:
+        return f'{minutes // 60} ч назад'
+    return f'{minutes // 1440} дн. назад'
+
+
+def card(case, *, now=None, details=False, username=None, delete=False):
     post = case['kind'] == 'post'
     title = case['channel_title'] if post else case['group_title']
     kind = KINDS[case['kind']]
     cid = case['id']
-    lines = [f"#{cid} · {kind} · {short(title or case['chat_id'])}{topic(case.get('message_thread_id'))}", f"{case['tg_date']:%d.%m.%Y %H:%M} UTC"]
+    lines = [f"#{cid} · {kind} · {short(title or case['chat_id'])}{topic(case.get('message_thread_id'))}", f"{case['tg_date']:%d.%m.%Y %H:%M} UTC"
+             if details or not now else f"{age(case['tg_date'], now)} · на {now:%H:%M} UTC"]
     context = _items(case['context_snapshot'])
     if context:
         lines.append('Родитель: ' + short(_mapping(context[0]).get('text'), 200))

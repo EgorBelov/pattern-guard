@@ -19,16 +19,16 @@ class Rendering(unittest.TestCase):
         self.assertGreater(len(pages), 1)
         lines = []
         for page in pages:
-            self.assertTrue(page.startswith('<pre>') and page.endswith('</pre>'))
+            self.assertNotIn('<pre>', page)
             self.assertNotIn('<b>', page)
-            text = unescape(page[5:-6])
+            text = unescape(page)
             self.assertLessEqual(len(text.encode('utf-16-le')), 8192)
-            lines.extend(text.splitlines())
+            lines.extend(text.split('\n\n'))
         self.assertEqual(len(lines), 50)
         for i, line in enumerate(lines):
             self.assertIn(f'{i:02} <b> &', line)
             self.assertIn('Мат, Спам', line)
-            self.assertIn('UTC', line)
+            self.assertIn('назад', line)
             self.assertTrue(line.endswith('1.2 с'))
         self.assertEqual(len(stream._pages(rows[:15]).messages), 1)
 
@@ -184,6 +184,9 @@ class Streams(UIFlow):
         await self.conn.execute("""INSERT INTO case_answers(case_id,question,author_id,answer)
                                    VALUES (%s,'delete',%s,'skip')""", (cid, OWNER))
         await self.say('/stats')
+        self.assertNotIn('p95', self.sent[-1]['text'])
+        self.assertFalse(self.analytics)
+        await self.say('/stats_full')
         self.assertCountEqual(self.analytics, [(k, h) for k in ('summary', 'signals', 'usage') for h in ('1', '24')])
         text = self.sent[-1]['text']
         self.assertIn('Получено: 0', text)
@@ -196,6 +199,6 @@ class Streams(UIFlow):
         self.assertNotIn('untrusted', text)
         self.assertIn('Вызовов модели: 36', text)
         self.api_error = True
-        await self.say('/stats')
+        await self.say('/stats_full')
         self.assertIn('Получено: 1', self.sent[-1]['text'])
         self.assertIn('временно недоступна', self.sent[-1]['text'])

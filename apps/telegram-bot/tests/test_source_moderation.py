@@ -71,7 +71,7 @@ class TestSourceModeration(DeleteFlow):
         await feedback.finalize_once(self.pool, self.clock)
         self.assertEqual(await self.scalar("SELECT payload->>'decision' FROM feedback_outbox"), 'keep')
         await self.review(post=True)
-        await self.say(f'/stats {FORUM}')
+        await self.say(f'/stats_full {FORUM}')
         self.assertIn('Посты: 0 · комментарии: 0 · сообщения чата: 1', self.sent[-1]['text'])
         self.assertIn('оставить 1', self.sent[-1]['text'])
         self.assertIn('Создано дел: посты 0 · комментарии 0 · чат 1', self.sent[-1]['text'])

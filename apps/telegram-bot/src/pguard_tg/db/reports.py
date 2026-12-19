@@ -20,7 +20,7 @@ async def scope(conn, user, channels):
 async def recent(conn, chats, now, limit):
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute('''
-            SELECT m.kind,m.expires_at,m.received_at,m.skip_reason,m.message_thread_id,m.chat_id,
+            SELECT m.kind,m.tg_date,m.expires_at,m.received_at,m.skip_reason,m.message_thread_id,m.chat_id,
                    CASE WHEN m.kind='post' THEN p.channel_title ELSE p.group_title END AS title,
                    CASE WHEN m.expires_at>%s THEN left(m.body, 256) END AS body,
                    h.version<>m.version AS stale,s.status,s.finished_at,
