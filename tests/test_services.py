@@ -37,3 +37,16 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             for node in ast.walk(tree):
                 if isinstance(node, ast.Attribute):
                     self.assertNotIn(node.attr, {"execute", "executemany", "pool"}, path.name)
+
+    def test_endpoints_delegate_branching_to_services(self):
+        routers = Path(__file__).resolve().parents[1] / "src/api/routers"
+        for path in routers.glob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for handler in tree.body:
+                if not isinstance(handler, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                if not handler.decorator_list:
+                    continue
+                with self.subTest(path=path.name, endpoint=handler.name):
+                    for node in ast.walk(handler):
+                        self.assertNotIsInstance(node, (ast.If, ast.Match, ast.For, ast.While, ast.Try))

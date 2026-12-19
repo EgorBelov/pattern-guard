@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Request
 
 from contracts.models import QueueStats
-from services.status import gateway_stats
+from services.status import gateway_stats, queue_statistics
 
 from ..dependencies import QueueStorage
 
@@ -15,4 +15,4 @@ async def get_stats(request: Request) -> dict[str, object]:
 
 @router.get("/queue/stats")
 async def queue_stats(request: Request, storage: QueueStorage) -> QueueStats:
-    return await storage.queue_stats(request.app.state.tenant_id, request.app.state.integration_id)
+    return await queue_statistics(storage, request.app.state)

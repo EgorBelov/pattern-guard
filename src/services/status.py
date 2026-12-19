@@ -43,3 +43,7 @@ async def integration_status(state):
 
 def gateway_stats(gateway):
     return {**gateway.stats.snapshot(), "concurrency": gateway.limiter.snapshot()}
+
+
+async def queue_statistics(storage, state):
+    return await storage.queue_stats(state.tenant_id, state.integration_id)

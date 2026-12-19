@@ -1,7 +1,7 @@
 from secrets import compare_digest
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from storage.postgres import Storage
@@ -29,3 +29,16 @@ async def require_storage(request: Request) -> Storage:
 
 
 QueueStorage = Annotated[Storage, Depends(require_storage)]
+
+
+def analytics_scope(
+    request: Request,
+    hours: int = Query(24, ge=1, le=8760),
+    source: Literal["direct", "live", "audit"] | None = None,
+    profile_id: str | None = Query(None, max_length=128),
+) -> tuple:
+    state = request.app.state
+    return state.tenant_id, state.integration_id, hours, source, profile_id
+
+
+AnalyticsScope = Annotated[tuple, Depends(analytics_scope)]
