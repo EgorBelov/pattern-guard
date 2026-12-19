@@ -1,6 +1,6 @@
 # Pattern Guard
 
-[Дорожная карта](docs/ROADMAP.md) · [Текущее состояние](docs/current-state.html) · [Правила проекта](AGENTS.md)
+[Дорожная карта](docs/ROADMAP.md) · [Правила проекта](AGENTS.md)
 
 API классифицирует русскоязычные комментарии по мату, уровню негатива, спаму, травле, политической тематике и нападкам по групповому признаку. Вердикт можно получить сразу по HTTP или через очередь PostgreSQL, которую обрабатывает встроенный воркер.
 
@@ -37,7 +37,7 @@ API классифицирует русскоязычные комментари
 - `src/moderation/` хранит профили внимания, стоп-слова и формирует вердикты для обоих режимов.
 - `src/contracts/` описывает входные данные и вердикт.
 - `src/storage/` содержит очередь и схему PostgreSQL.
-- В `docs/` собраны [обзор реализации](docs/current-state.html), [план MVP](docs/mvp-prototype.md), [инструкция разметки](docs/labeling-guide.md) и два плана разработки — [Telegram-бот](docs/telegram-bot-plan.md) и [доработки сервиса](docs/service-architecture-plan.md). Доступные методы ядра описаны ниже.
+- В `docs/` собраны [план MVP](docs/mvp-prototype.md), [инструкция разметки](docs/labeling-guide.md) и два плана разработки — [Telegram-бот](docs/telegram-bot-plan.md) и [доработки сервиса](docs/service-architecture-plan.md). Доступные методы ядра описаны ниже.
 - [`data/`](data/README.md) содержит три набора для проверки: исходные CSV с метками и копии только с текстом.
 - [`scripts/`](scripts/README.md) содержит внешние скрипты, в том числе прогон через прямой API с экспортом в Excel.
 
