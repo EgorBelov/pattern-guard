@@ -52,6 +52,8 @@ class Service(Section):
 
 class Telegram(Section):
     bot_id: PositiveInt
+    registration: Literal["private", "invite", "public"] = "private"
+    max_sources_per_owner: int = Field(default=5, ge=1, le=100)
     owner_id: PositiveInt | None = None
     administrators: list[PositiveInt] = Field(default_factory=list)
     channel_id: NegativeInt | None = None
@@ -59,7 +61,7 @@ class Telegram(Section):
     moderators: list[PositiveInt] = Field(default_factory=list)
     reviewers: list[PositiveInt] = Field(default_factory=list)
 
-    def can_connect(self, user_id):
+    def configured_operator(self, user_id):
         return user_id == self.owner_id or user_id in self.administrators
 
     @model_validator(mode="after")
@@ -70,9 +72,9 @@ class Telegram(Section):
             if not self.moderators:
                 raise ValueError("missing_moderators")
             self.owner_id = self.owner_id or self.moderators[0]
-        if not self.owner_id:
+        if not self.owner_id and self.registration == "private":
             raise ValueError("missing_owner")
-        operators = {self.owner_id, *self.administrators, *self.moderators}
+        operators = {self.owner_id or 0, *self.administrators, *self.moderators}
         if max(self.bot_id, *operators, *self.reviewers) >= 2**63 or min(self.channel_id or 0, self.discussion_chat_id or 0) <= -2**63:
             raise ValueError("invalid_id")
         if self.bot_id in self.reviewers or not operators.isdisjoint(self.reviewers):

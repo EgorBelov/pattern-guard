@@ -314,6 +314,8 @@ async def prepare(conn, dialog, telegram, settings, guard, now):
         try:
             if 'template' in draft:
                 profile, version = draft['template'], None
+                if not settings.telegram.configured_operator(dialog.user) and profile != settings.service.profile_id:
+                    return reply(DENIED)
                 if profile not in (await guard.status()).profiles:
                     return reply('Шаблон недоступен. Откройте /connections.')
             else:
@@ -353,6 +355,8 @@ async def prepare(conn, dialog, telegram, settings, guard, now):
             return reply(DENIED)
         draft['levels'][code] = int(op[-1])
     elif op == 'reset':
+        if not settings.telegram.configured_operator(dialog.user) and settings.service.profile_id != 'default':
+            return reply('Сброс на default недоступен для этого профиля.')
         return await template(source, guard, 'default', token)
     elif re.fullmatch('pick[0-5]', op):
         draft['selected'] = CODES[int(op[-1])]

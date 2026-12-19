@@ -4,7 +4,7 @@ from html import escape
 
 from ..app.diagnostics import require_access
 from ..clients.common import ApiError
-from ..db import cases, connections as db, rules as rule_db
+from ..db import cases, connections as db, registration, rules as rule_db
 from . import audit, connections, decisions, rules, stream
 from .dialog import DENIED, parse, reply
 from .render import KINDS, button, keyboard, short, topic
@@ -81,7 +81,15 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
     handler = await audit.prepare(conn, dialog, telegram, settings, guard, now)
     if handler is not None:
         return handler
-    setup = settings.telegram.can_connect(user)
+    tg = settings.telegram
+    invitation = None
+    if command.startswith('/start '):
+        match = re.fullmatch(r'/start ([A-Za-z0-9_-]{43})', command)
+        if not match or dialog.callback or tg.registration != 'invite':
+            return reply(DENIED)
+        invitation = match[1]
+        command = '/start'
+    setup = await registration.allowed(conn, tg, user)
     if command.startswith(('r:', '/case ')):
         return await decisions.prepare(conn, dialog, telegram, now, settings)
     started = await (await conn.execute('''SELECT 1 FROM recipients WHERE user_id=%s AND private_chat_id=%s AND active''',
@@ -95,14 +103,18 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
     if command.startswith(('c:', '/profile ', '/add ', '/remove ')):
         return await connections.manage(conn, dialog, telegram, settings, guard)
     sources = await accessible(conn, telegram, user)
-    if not setup and not sources:
+    if not setup and not sources and not invitation:
+        if command == '/start' and tg.registration == 'invite':
+            return reply('Для подключения источника запросите приглашение у администратора.')
         return reply(DENIED)
     if command.split(' ', 1)[0] in ('/stream', '/stopstream', '/last', '/stats'):
         return await stream.prepare(conn, dialog, telegram, settings, guard, now, sources)
     channels = [db.primary_id(p) for p in sources]
-    connect = [button('Подключить канал', 'connect'), button('Подключить чат', 'connect_chat')] if setup else []
+    connect = [button('Подключить канал', 'connect'), button('Подключить чат', 'connect_chat')] if setup or invitation else []
     if command == '/start':
         async def register(conn, now):
+            if invitation and not setup and not await registration.claim(conn, user, invitation, now):
+                return 'Приглашение недействительно или истекло. Запросите новое.', None
             await conn.execute('''
                 INSERT INTO recipients(user_id,private_chat_id) VALUES (%s,%s)
                 ON CONFLICT (user_id) DO UPDATE SET active=true,private_chat_id=excluded.private_chat_id

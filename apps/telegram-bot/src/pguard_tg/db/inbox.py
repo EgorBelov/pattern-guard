@@ -17,6 +17,8 @@ async def bind_chats(conn, settings):
         """)
         legacy = await cur.fetchone()
         if legacy:
+            if not tg.owner_id:
+                raise ApiError("legacy_owner_required")
             if tg.channel_id and legacy != (tg.channel_id, tg.discussion_chat_id):
                 raise ApiError('polling_identity_mismatch')
             await conn.execute("""

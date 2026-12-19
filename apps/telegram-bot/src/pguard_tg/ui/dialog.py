@@ -60,7 +60,8 @@ def parse(update, *, rule_replies=False):
     parent = message.get('reply_to_message')
     if (rule_replies and isinstance(parent, dict) and positive(parent.get('message_id'))
             and isinstance(parent.get('from'), dict)
-            and parent['from'].get('is_bot') is True and isinstance(text, str) and 0 < len(text) <= 4096):
+            and parent['from'].get('is_bot') is True and isinstance(text, str) and 0 < len(text) <= 4096
+            and not text.lstrip().startswith(('/start ', '/start@'))):
         return Dialog(actor['id'], 'rule_input', message['message_id'],
                       {'mid': parent['message_id'], 'bot': parent['from'].get('id'), 'text': text})
     if not isinstance(text, str) or not text.startswith('/') or len(text) > 256:

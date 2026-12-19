@@ -1,6 +1,7 @@
 import asyncio
 import json
 import sys
+from datetime import datetime, timezone
 from uuid import UUID
 
 import psycopg
@@ -8,7 +9,8 @@ import psycopg
 from ..cleanup import cleanup
 from ..clients.common import ApiError
 from ..config import ConfigError, load_config, load_database_url
-from ..db.migrate import MigrationError, migrate
+from ..db import registration
+from ..db.migrate import MigrationError, check_schema, migrate
 from ..db.pool import BotAlreadyRunning
 from .retry import retry_job
 from .runtime import check, run
@@ -25,6 +27,20 @@ async def export_audit(database_url):
                 print(json.dumps(dict(example_id=number, probability=probability, sample_class=group, answer=answer)))
 
 
+async def invitation(config, number=None):
+    if config.settings.telegram.registration != 'invite' and number is None:
+        raise ConfigError("invite_mode_required")
+    async with await psycopg.AsyncConnection.connect(config.database_url.get_secret_value(), connect_timeout=5) as conn:
+        await check_schema(conn)
+        if number is not None:
+            if not await registration.revoke(conn, number):
+                raise ConfigError("invite_not_found")
+            return
+        identifier, token = await registration.issue(conn, datetime.now(timezone.utc))
+    # Only output a credential after commit and only to the requesting terminal.
+    print(f"Invite #{identifier} (24h)\n/start {token}")
+
+
 def main() -> int:
     try:
         match sys.argv[1:]:
@@ -34,6 +50,12 @@ def main() -> int:
             case ["export-audit"]:
                 asyncio.run(export_audit(load_database_url()))
                 return 0
+            case ["invite"]:
+                if not sys.stdout.isatty():
+                    raise ConfigError("interactive_terminal_required")
+                asyncio.run(invitation(load_config()))
+            case ["revoke-invite", raw_id] if raw_id.isdecimal() and 0 < int(raw_id) < 2**63:
+                asyncio.run(invitation(load_config(), int(raw_id)))
             case ["check-config"]:
                 load_config()
             case ["migrate"]:

@@ -6,7 +6,7 @@ from html import escape
 
 from ..app.diagnostics import inspect_saved, inspect_source, require_access, require_admin
 from ..clients.common import ApiError
-from ..db import cases, connections as db
+from ..db import cases, connections as db, registration
 from .dialog import DENIED, reply
 from . import rules
 from .render import button, keyboard, short
@@ -44,7 +44,7 @@ def start_selection(user, pick_chat):
 
 async def selection(conn, dialog, telegram, settings, guard, now):
     user, command = dialog.user, dialog.command
-    if not settings.telegram.can_connect(user):
+    if not await registration.allowed(conn, settings.telegram, user):
         return reply(DENIED)
     if command in ('connect', 'connect_chat'):
         return start_selection(user, command == 'connect_chat')
@@ -112,6 +112,17 @@ async def selection(conn, dialog, telegram, settings, guard, now):
                                           [button('Отмена', f'cancel:{token}')])
         if await db.consume(conn, user, token, now) != request:
             return EXPIRED, None
+        tg = settings.telegram
+        if not await registration.allowed(conn, tg, user, lock=True):
+            return DENIED, REMOVE
+        if not tg.configured_operator(user):
+            # Serialize quota checks with source creation and reactivation.
+            await conn.execute('SELECT singleton FROM polling_state FOR UPDATE')
+            count, = await (await conn.execute("""
+                SELECT count(*) FROM sources WHERE owner_id=%s AND state<>'disconnected'
+            """, (user,))).fetchone()
+            if count >= tg.max_sources_per_owner:
+                return 'Достигнут лимит источников. Отключите один из них в /connections.', REMOVE
         if not await db.activate(conn, user, channel, group, profile, chat_type=chat_type):
             return 'Источник уже закреплён за подключением.', REMOVE
         await cases.backfill(conn, now, channels=[cid])
@@ -214,13 +225,21 @@ async def manage(conn, dialog, telegram, settings, guard):
                                back]))
     if op == 'rules':
         return await rules.open_editor(pair, guard)
-    if op == 'profiles':
+    if op in ('profiles', 'profile') or re.fullmatch('p[0-9a-f]{16}', op):
         names = (await guard.status()).profiles
-        rows = [[button(short(name, 48), f"c:{cid}:{pair['revision']}:p{profile_code(name)}")] for name in names[:30]]
-        return reply('Профиль для новых сообщений. Другие профили доступны через /profile.',
-                     keyboard(*rows, [back]))
-    if click and re.fullmatch('p[0-9a-f]{16}', op):
-        names = [name for name in (await guard.status()).profiles if profile_code(name) == op[1:]]
+        operator = settings.telegram.configured_operator(user)
+        if not operator:
+            names = [name for name in names if name == settings.service.profile_id]
+        if op == 'profiles':
+            rows = [[button(short(name, 48), f"c:{cid}:{pair['revision']}:p{profile_code(name)}")]
+                    for name in names[:30]]
+            text = ('Профиль для новых сообщений. Другие профили доступны через /profile.' if operator
+                    else 'Начальный шаблон. Свои правила можно задать в редакторе.')
+            return reply(text, keyboard(*rows, [back]))
+        if command:
+            names = [name for name in names if name == command[3]]
+        else:
+            names = [name for name in names if profile_code(name) == op[1:]]
         if len(names) != 1:
             return reply(ERRORS['profile_not_found'])
         return await rules.template(pair, guard, names[0])
@@ -261,10 +280,6 @@ async def manage(conn, dialog, telegram, settings, guard):
         fields = {op: not pair[op]}
         if op == 'moderate_chat':
             fields['delete_chat'] = False
-    elif command and op == 'profile':
-        if command[3] not in (await guard.status()).profiles:
-            return reply(ERRORS['profile_not_found'])
-        return await rules.template(pair, guard, command[3])
     elif command and op in ('add', 'remove') and re.fullmatch('[1-9][0-9]{0,17}', command[3]):
         target = int(command[3])
         if target == user or target in pair['reviewers'] or target == settings.telegram.bot_id:
