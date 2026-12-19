@@ -30,6 +30,10 @@ async def process_job(
 ) -> None:
     job_id, attempt = job["id"], job["attempts"]
     message = MessageVersion.model_validate(job["payload"])
+    if message.single_pass and attempt > 1:
+        # A previous worker may have sent the request before losing its lease.
+        await storage.finish(job_id, attempt, "needs_review", error="single_pass_interrupted")
+        return
     try:
         pinned = None
         if job.get("rule_id"):
@@ -49,7 +53,9 @@ async def process_job(
     except ProviderFailure as exc:
         logger.warning("job=%s attempt=%s error=%s", job_id, attempt, exc.code)
         cycle_attempt = attempt - job.get("retry_base", 0)
-        if exc.temporary and cycle_attempt < MAX_ATTEMPTS:
+        if message.single_pass:
+            await storage.finish(job_id, attempt, "needs_review", error=exc.code)
+        elif exc.temporary and cycle_attempt < MAX_ATTEMPTS:
             delay = max(exc.retry_after, 2**cycle_attempt + random.uniform(0, 1))
             await storage.finish(job_id, attempt, "queued", error=exc.code, retry_delay=delay)
         else:

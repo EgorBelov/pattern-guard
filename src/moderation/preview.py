@@ -21,6 +21,7 @@ def review(sample: Sample, profile: LoadedProfile) -> bool:
     verdict = sample.verdict
     return decide(
         verdict.signals, sample.text, profile, context_expected=sample.context_expected,
+        uncertain=verdict.confidence == "uncertain",
         possible_prompt_injection=verdict.reason == 'possible_prompt_injection',
         unresolved_refinement=bool(verdict.reason == 'unresolved_refinement' or
                                    (verdict.refinement and verdict.refinement.status != 'resolved')),

@@ -116,3 +116,10 @@ def scores_prompt(registry: Registry, guarded: bool) -> str:
         guard = read_fragment("injection-guard.md").replace(" и подтверждающими их цитатами", "")
         system += f"\n\n{guard}"
     return system
+
+
+def single_pass_prompts(registry: Registry) -> Prompts:
+    base = with_routing(load_prompts(registry, prompt_injection_guard=True), guarded=True)
+    note = "\n\n" + read_fragment("single-pass.md")
+    return replace(base, version="26", with_context=base.with_context + note,
+                   without_context=base.without_context + note)

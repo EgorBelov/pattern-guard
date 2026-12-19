@@ -28,8 +28,12 @@ async def classify_message(
     calls: list[CallMetrics] = []
     settings = gateway.settings
     cache_hit = None
+    single = message.single_pass and settings.provider != "mock"
+    prompts = gateway.single_prompts if single else gateway.prompts
 
     async def fetch() -> SignalsBase | ScoresOnly:
+        if single:
+            return await call_model()
         for retry_format in (False, True):
             try:
                 return await call_model(retry_format=retry_format)
@@ -74,7 +78,7 @@ async def classify_message(
             gateway.stats.level_zero_reviews += 1
             return LocalVerdict(matched_rules=matched_rules, **metadata)
 
-        if memo is not None and memo.store is not None and settings.provider != "mock":
+        if not single and memo is not None and memo.store is not None and settings.provider != "mock":
             cache_hit = False
             try:
                 first, cache_hit = await memo.get_or_compute(
@@ -84,16 +88,16 @@ async def classify_message(
                 gateway.stats.cache["hits" if cache_hit else "misses"] += 1
         else:
             first = await fetch()
-        possible_prompt_injection = settings.prompt_injection_guard and any(
+        possible_prompt_injection = (single or settings.prompt_injection_guard) and any(
             looks_like_prompt_injection(entry.text) for entry in (message, *message.context)
         )
         short = isinstance(first, ScoresOnly)
-        classes = () if short else refinement_classes(
+        classes = () if short or single else refinement_classes(
             gateway, message, first, possible_prompt_injection=possible_prompt_injection,
         )
         signals = (
             Signals.model_validate(first.model_dump(exclude={"uncertain_signals"}))
-            if gateway.refinement_enabled and not short else first
+            if (gateway.refinement_enabled or single) and not short else first
         )
         refinement = None
         if classes:
@@ -109,13 +113,14 @@ async def classify_message(
         ]
         cost = sum(prices) if prices and None not in prices else None
         decision = decide(
-            signals, message.text, profile, context_expected=message.context_expected, registry=gateway.registry,
+            signals, message.text, profile, context_expected=single or message.context_expected, registry=gateway.registry,
             possible_prompt_injection=possible_prompt_injection,
+            uncertain=single and bool(first.uncertain_signals),
             unresolved_refinement=bool(refinement and refinement.status != "resolved"),
         )
         verdict_type = ScoresVerdict if short else Verdict
         version = GUARDED_SCORES_PROMPT_VERSION if settings.prompt_injection_guard else SCORES_PROMPT_VERSION
-        schema = CASCADE_VERDICT_SCHEMA_VERSION if gateway.refinement_enabled else VERDICT_SCHEMA_VERSION
+        schema = CASCADE_VERDICT_SCHEMA_VERSION if gateway.refinement_enabled and not single else VERDICT_SCHEMA_VERSION
         return verdict_type(
             signals=signals,
             recommendation=decision.recommendation,
@@ -125,7 +130,8 @@ async def classify_message(
             provider=settings.provider,
             model=settings.model,
             schema_version="9" if short else schema,
-            prompt_version=version if short else gateway.prompts.version,
+            prompt_version=version if short else prompts.version,
+            confidence=("uncertain" if first.uncertain_signals else "certain") if single else None,
             usage=metrics.usage,
             latency_ms=metrics.latency_ms,
             model_calls=len(calls),
@@ -140,7 +146,7 @@ async def classify_message(
         metrics = combine_metrics(calls)
         prices = [estimate_cost(settings, call.usage, settings.model) for call in calls]
         return FilteredVerdict(
-            reason=exc.reason, model=settings.model, prompt_version=gateway.prompts.version,
+            reason=exc.reason, model=settings.model, prompt_version=prompts.version,
             usage=metrics.usage, latency_ms=metrics.latency_ms, model_calls=len(calls),
             estimated_cost_usd=sum(prices) if prices and None not in prices else None,
             cache_hit=cache_hit, **metadata,

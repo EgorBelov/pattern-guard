@@ -197,7 +197,11 @@ class BaselineTests(unittest.TestCase):
         self.assertIn({"HTTPBearer": []}, stats["security"])
         self.assertIn("200", stats["responses"])
         self.assertIn("cached_prompt_tokens", schemas.pop("Usage")["properties"])
+        for name in ("ClassifyRequest", "MessageEvent"):
+            self.assertIs(schemas[name]["properties"].pop("single_pass")["default"], False)
         verdict = schemas["Verdict"]
+        verdict["properties"]["reason"]["enum"].remove("uncertain_signals")
+        self.assertEqual(verdict["properties"].pop("confidence")["anyOf"][0]["enum"], ["certain", "uncertain"])
         verdict["properties"]["provider"]["enum"].remove("gigachat")
         baseline_required = baseline["components"]["schemas"]["Verdict"]["required"]
         self.assertCountEqual(verdict["required"], baseline_required)

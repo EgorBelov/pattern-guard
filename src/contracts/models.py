@@ -40,7 +40,7 @@ JobStatus = Literal["queued", "running", "completed", "needs_review", "failed"]
 Target = Literal["product_or_situation", "idea_or_decision", "person", "group", "other", "unclear"]
 VerdictReason = Literal[
     "no_violation_signal", "moderation_signal", "missing_context", "stop_word", "context_unavailable",
-    "possible_prompt_injection", "unresolved_refinement",
+    "uncertain_signals", "possible_prompt_injection", "unresolved_refinement",
 ]
 
 
@@ -62,6 +62,7 @@ class MessageWithContext(ContextMessage):
     context: list[ContextMessage] = Field(default_factory=list, max_length=MAX_CONTEXT)
     profile_id: ExternalId = "default"
     profile_ref: ProfileRef | None = None
+    single_pass: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
     context_expected: Annotated[bool, Field(strict=True)] = True
 
     @model_validator(mode="after")
@@ -219,6 +220,7 @@ class VerdictBase(VerdictMetadata):
     model_calls: int | None = None
     estimated_cost_usd: float | None = None
     cache_hit: bool | None = None
+    confidence: Literal["certain", "uncertain"] | None = Field(default=None, exclude_if=lambda value: value is None)
     refinement: Refinement | None = None
 
 

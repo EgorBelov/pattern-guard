@@ -36,6 +36,37 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status_code, 200, result.text)
         return result.json()
 
+    async def test_single_pass_never_refines_or_retries(self):
+        replies = iter([first("spam"), first(), SIGNALS, httpx.Response(503)])
+        calls = []
+
+        def provider(req):
+            calls.append(1)
+            item = next(replies)
+            return item if isinstance(item, httpx.Response) else complete(item)
+
+        async with with_provider(provider, PGUARD_REFINEMENT="on") as client:
+            v = await self.direct(client, single_pass=True)
+            self.assertEqual((v["confidence"], v["reason"], v["recommendation"]),
+                             ("uncertain", "uncertain_signals", "review"))
+            for status in ("completed", "needs_review", "needs_review"):
+                storage = AsyncMock(spec=Storage)
+                job_id = uuid4()
+                await process_job(storage, app.state.gateway, app.state.profiles, {
+                    "id": job_id, "attempts": 1,
+                    "payload": {"message_id": "m", "version": 1, "text": TEXT, "single_pass": True},
+                })
+                self.assertEqual(storage.finish.await_args.args, (job_id, 1, status))
+                if status == "completed":
+                    verdict = storage.finish.await_args.kwargs["verdict"]
+                    self.assertEqual((verdict.confidence, verdict.model_calls), ("certain", 1))
+            await process_job(storage, app.state.gateway, app.state.profiles, {
+                "id": job_id, "attempts": 2,
+                "payload": {"message_id": "m", "version": 1, "text": TEXT, "single_pass": True},
+            })
+            storage.finish.assert_awaited_with(job_id, 2, "needs_review", error="single_pass_interrupted")
+        self.assertEqual(len(calls), 4)
+
     async def test_only_selected_classes_change_and_both_paths_mask_text(self):
         calls = []
         other = dict(signal='spam', source_id='message', quote='реклама')

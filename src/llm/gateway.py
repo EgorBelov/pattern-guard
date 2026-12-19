@@ -21,7 +21,7 @@ from utils.masking import mask_texts
 
 from .config import LLMSettings
 from .limiter import RequestLimiter
-from .prompts import Prompts, load_prompts, scores_prompt, with_routing
+from .prompts import Prompts, load_prompts, scores_prompt, single_pass_prompts, with_routing
 from .usage import CallMetrics, estimate_cost, read_usage
 
 
@@ -138,6 +138,7 @@ class Gateway:
         self.stats = Stats()
         self.limiter = RequestLimiter(settings)
         self.prompts = load_prompts(self.registry, prompt_injection_guard=settings.prompt_injection_guard)
+        self.single_prompts = single_pass_prompts(self.registry)
         self.refinement_enabled = settings.refinement_enabled and settings.provider != "mock"
         self.signal_model = RoutingSignals if self.refinement_enabled else Signals
         if self.refinement_enabled:
@@ -155,6 +156,11 @@ class Gateway:
                 target=None, evidence=[], needs_context=False,
             ))
 
+        if message.single_pass:
+            return await self._classify(
+                message, system=self.single_prompts.for_request(bool(message.context)), model=settings.model,
+                signal_model=RoutingSignals, format_spec=response_format(settings, RoutingSignals),
+            )
         system = self.prompts.for_request(bool(message.context), retry_format)
         return await self._classify(message, system=system, model=settings.model,
                                     signal_model=self.signal_model, format_spec=self.response_format,

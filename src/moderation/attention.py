@@ -20,7 +20,7 @@ class Decision:
 def decide(
     signals: Signals | ScoresOnly, text: str, profile: LoadedProfile, *, context_expected: bool = True,
     registry: Registry | None = None, possible_prompt_injection: bool = False,
-    unresolved_refinement: bool = False,
+    uncertain: bool = False, unresolved_refinement: bool = False,
 ) -> Decision:
     attention = profile.profile.attention
     matched = []
@@ -42,6 +42,8 @@ def decide(
     needs_context = not isinstance(signals, ScoresOnly) and signals.needs_context
     if needs_context and context_expected:
         return Decision("review", "missing_context", matched, stop_words)
+    if uncertain:
+        return Decision("review", "uncertain_signals", matched, stop_words)
     if stop_words:
         return Decision("review", "stop_word", matched, stop_words)
     if matched:
