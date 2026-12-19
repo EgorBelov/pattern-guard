@@ -32,8 +32,19 @@ def previous(dc, pg, tmp):
         folder = tmp / service
         folder.mkdir()
         folder.chmod(0o755)
-        for path in sorted((ROOT / directory).glob('*.sql'))[:-1]:
-            shutil.copy(path, folder)
+        migrations = sorted((ROOT / directory).glob('*.sql'))
+        for path in migrations[:-1]:
+            copy = Path(shutil.copyfile(path, folder / path.name))
+            copy.chmod(0o644)
+        mounts = ['-v', f'{folder}:{target}:ro']
+        if service == 'api':
+            # Simulate the previous release with its original checksums, including schema.sql.
+            manifest = tmp / 'migrations.sha256'
+            entries = (ROOT / 'src/storage/migrations.sha256').read_text(encoding='utf-8').splitlines()
+            require(entries[-1].endswith(f'  migrations/{migrations[-1].name}'), 'unexpected last migration')
+            manifest.write_text('\n'.join(entries[:-1]) + '\n', encoding='utf-8')
+            manifest.chmod(0o644)
+            mounts.extend(['-v', f'{manifest}:/app/src/storage/migrations.sha256:ro'])
         cmd = ['python', 'main.py', 'migrate'] if service == 'telegram-bot' else ['python', '-c', '''
 import asyncio
 from storage.postgres import Storage
@@ -44,7 +55,7 @@ async def init():
     await db.close()
 asyncio.run(init())
 ''']
-        sp.run([*dc, 'run', '--rm', '--no-deps', '-T', '-v', f'{folder}:{target}:ro', service, *cmd], check=True)
+        sp.run([*dc, 'run', '--rm', '--no-deps', '-T', *mounts, service, *cmd], check=True)
     sql(pg, 'tgbot', """INSERT INTO connections(channel_id, discussion_chat_id, owner_id, moderators, profile_id, state)
                        VALUES (-10001,-10002,111111111,'{111111111}','default','active')""")
 
