@@ -109,6 +109,7 @@ class TestPipeline(FlowCase):
                           'calls', verdict.get('model_calls'), 'tokens', usage.get('total_tokens'),
                           'latency_ms', verdict.get('latency_ms'))
                 if uid == 504:
+                    await self.conn.execute("UPDATE recipients SET notice_mode='each'")
                     self.assertEqual(await self.rows('SELECT status FROM review_cases'), [('open',)])
                     self.assertEqual(await cards.notify_once(self.pool, tg, self.clock), 1)
                     self.assertEqual(await cards.notify_once(self.pool, tg, self.clock), 0)

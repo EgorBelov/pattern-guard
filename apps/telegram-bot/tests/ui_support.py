@@ -32,6 +32,7 @@ class UIFlow(DatabaseCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         await migrate(self.url)
+        await self.conn.execute("ALTER TABLE recipients ALTER COLUMN notice_mode SET DEFAULT 'each'")
         self.pool = await self.enterAsyncContext(open_pool(self.url))
         cfg = config()
         self.settings = cfg.settings

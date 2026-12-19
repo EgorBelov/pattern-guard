@@ -194,7 +194,7 @@ async def respond(conn, telegram, user, update, response):
             nav = [button('‹ Назад', back)] if back else []
             markup = keyboard(*rows, nav + [button('‹ В меню', 'home')])
             response = text, markup
-        if dialog.callback and markup and 'inline_keyboard' in markup and (navigation or command == 'home' or command.startswith(('c:', 'e:', 't:'))):
+        if dialog.callback and markup and 'inline_keyboard' in markup and (navigation or command == 'home' or command.startswith(('c:', 'e:', 't:', 'notices', 'digest'))):
             try:
                 await telegram.edit(user, dialog.message_id, text, markup, parse_mode='HTML')
                 return

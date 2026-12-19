@@ -15,7 +15,7 @@ from ..db import actions, connections, inbox
 from ..db.pool import bot_lock, open_pool
 from ..intake import ingest
 from ..queue import delivery, feedback
-from ..ui import cards, decisions, menu, stream
+from ..ui import cards, decisions, digest, menu, stream
 from ..ui.connections import recheck
 from .diagnostics import check_guard, check_telegram, probe
 
@@ -178,6 +178,7 @@ async def serve(pool, owner, telegram, guard, settings, stop):
                 _repeat(lambda: feedback.finalize_once(pool)), _repeat(lambda: feedback.send_once(pool, guard)),
                 _repeat(lambda: menu.sync(pool, telegram, settings, installed), 5),
                 _repeat(lambda: redact_once(pool, telegram), 5),
+                _repeat(lambda: digest.refresh_once(pool, telegram), 1),
                 _repeat(lambda: stream.refresh_once(pool, telegram, settings)),
                 _repeat(resolve, 5), *(_repeat(lambda: deliver(True), wake=outgoing) for _ in range(4)),
                 _repeat(lambda: deliver(False), wake=results),

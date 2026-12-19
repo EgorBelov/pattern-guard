@@ -33,7 +33,7 @@ def home(sources, connect, counts):
 def more(active):
     toggle = button('Остановить ленту', '/stopstream') if active else button('Включить ленту', '/stream')
     return keyboard([button('Последние сообщения', '/last'), toggle],
-                    [button('Состояние сервиса', '/status'), button('Помощь', '/help')])
+                    [button('Уведомления', 'notices')], [button('Состояние сервиса', '/status'), button('Помощь', '/help')])
 
 
 async def sync(pool, telegram, settings, installed):

@@ -5,7 +5,7 @@ from html import escape
 from ..app.diagnostics import require_access
 from ..clients.common import ApiError
 from ..db import cases, connections as db, registration, rules as rule_db
-from . import audit, connections, decisions, menu, rules, stream, team
+from . import audit, connections, decisions, digest, menu, rules, stream, team
 from .dialog import DENIED, parse, reply
 from .render import KINDS, button, keyboard, short, topic
 
@@ -118,6 +118,18 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
             return reply('Доступ закрыт. Попросите администратора бота добавить вас в список '
                          'или владельца источника назначить вас модератором.')
         return reply(DENIED)
+    if dialog.callback and command.split(':')[0] == 'notices':
+        return digest.preferences(user, command.partition(':')[2])
+    if dialog.callback and command == 'digest':
+        async def open_digest(conn, now):
+            result = await conn.execute('''UPDATE recipients SET digest_seen=greatest(digest_high,
+                coalesce((SELECT max(id) FROM case_details WHERE primary_id=ANY(%s) AND current_version),0)),
+                digest_count=0,digest_mid=NULL,digest_remind=false WHERE user_id=%s AND digest_mid=%s''',
+                ([db.primary_id(p) for p in sources], user, dialog.message_id))
+            if not result.rowcount:
+                return 'Сводка устарела.', keyboard([button('В меню', 'home')])
+            return 'Очередь открыта.', keyboard([button('На проверке', '/pending')])
+        return open_digest
     if command == 'more':
         return reply('Дополнительные команды', menu.more(await (await conn.execute(
             'SELECT 1 FROM stream_views WHERE user_id=%s AND active_until>%s', (user, now))).fetchone()))

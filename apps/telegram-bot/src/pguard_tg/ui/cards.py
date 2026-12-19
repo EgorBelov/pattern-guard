@@ -57,7 +57,7 @@ async def notify_once(pool, telegram, clock=utcnow, *, settings=None, checking=N
             SELECT n.case_id,n.moderator_id,d.channel_id,d.chat_id,n.preflight_failures,d.submission_id FROM notifications n
             JOIN case_details d ON d.id=n.case_id JOIN recipients r ON r.user_id=n.moderator_id
             WHERE n.delivery_status='pending' AND n.next_at<=%s AND r.active AND d.state='active'
-            AND (n.requested OR d.notify) AND n.moderator_id=ANY(d.moderators) AND d.current_version
+            AND (n.requested OR (d.notify AND r.notice_mode='each')) AND n.moderator_id=ANY(d.moderators) AND d.current_version
             AND d.expires_at>%s AND r.private_chat_id=n.notification_chat_id AND r.private_chat_id=r.user_id
             AND NOT (n.case_id=ANY(%s::bigint[])) AND NOT (n.moderator_id=ANY(%s::bigint[]))
             ORDER BY n.requested DESC,n.next_at,n.case_id LIMIT 1
@@ -107,7 +107,7 @@ async def _notify(pool, telegram, clock, settings, candidate, offer, pacer):
             UPDATE notifications n SET delivery_status='sending',first_check_at=coalesce(first_check_at,%s),
                 first_send_at=coalesce(first_send_at,%s) FROM case_details d
             WHERE d.id=n.case_id AND n.case_id=%s AND n.moderator_id=%s AND n.delivery_status='pending'
-              AND n.next_at<=%s AND (n.requested OR d.notify) RETURNING n.notification_chat_id
+              AND n.next_at<=%s AND (n.requested OR (d.notify AND EXISTS (SELECT 1 FROM recipients WHERE user_id=n.moderator_id AND notice_mode='each'))) RETURNING n.notification_chat_id
         ''', (started, clock(), cid, user, clock()))
         if not (dest := await cur.fetchone()):
             return 0

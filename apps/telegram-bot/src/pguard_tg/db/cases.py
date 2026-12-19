@@ -50,6 +50,13 @@ async def open_case(conn, submission_id, now):
     """, (submission_id,))
     if row := await cur.fetchone():
         await backfill(conn, now, case_id=row[0])
+        await conn.execute('''
+            UPDATE recipients r SET notice_mode='digest',digest_due=%s
+            WHERE notice_mode='each' AND user_id IN (SELECT moderator_id FROM notifications WHERE case_id=%s)
+              AND (SELECT count(*) FROM notifications n JOIN review_cases c ON c.id=n.case_id
+                   WHERE n.moderator_id=r.user_id AND NOT n.requested
+                     AND (n.delivery_status='pending' OR n.sent_at>%s))>=10
+        ''', (now, row[0], now - timedelta(minutes=1)))
 
 
 async def backfill(conn, now, *, case_id=None, user=None, channels=None):
