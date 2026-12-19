@@ -35,3 +35,43 @@ class Digest(UIFlow):
         self.now += timedelta(minutes=16)
         self.assertEqual(await digest.refresh_once(self.pool, self.telegram, self.clock), 0)
         self.assertEqual(await self.notify(), 0)
+
+    async def test_empty_to_busy_and_restart(self):
+        await self.connect()
+        await self.click('notices:digest')
+        await self.review(post=True)
+        sent = len(self.sent)
+        await digest.refresh_once(self.pool, self.telegram, self.clock)
+        await self.conn.execute("UPDATE review_cases SET status='superseded'")
+        self.now += timedelta(seconds=10)
+        await digest.refresh_once(self.pool, self.telegram, self.clock)
+        self.assertIn('Всё проверено', self.edits[-1]['text'])
+        await self.review(post=True, mid=998)
+        self.now += timedelta(seconds=10)
+        await digest.refresh_once(self.pool, self.telegram, self.clock)
+        self.assertEqual(len(self.sent), sent + 1)
+        self.now += timedelta(minutes=15)
+        await digest.refresh_once(self.pool, self.telegram, self.clock)
+        self.assertEqual(len(self.sent), sent + 2)
+        self.now += timedelta(minutes=15)
+        await digest.refresh_once(self.pool, self.telegram, self.clock)
+        self.assertEqual(len(self.sent), sent + 2)
+
+    async def test_retry_after_then_unknown(self):
+        from pguard_tg.clients.common import ApiError
+        await self.connect()
+        await self.click('notices:digest')
+        await self.review(post=True)
+        self.error = 429
+        with self.assertRaises(ApiError):
+            await digest.refresh_once(self.pool, self.telegram, self.clock)
+        self.now += timedelta(seconds=14)
+        self.assertFalse(await digest.refresh_once(self.pool, self.telegram, self.clock))
+        self.now += timedelta(seconds=1)
+        self.error = 'timeout'
+        self.assertTrue(await digest.refresh_once(self.pool, self.telegram, self.clock))
+        attempts = self.methods.count('sendMessage')
+        self.error = None
+        self.now += timedelta(minutes=16)
+        await digest.refresh_once(self.pool, self.telegram, self.clock)
+        self.assertEqual(self.methods.count('sendMessage'), attempts)
