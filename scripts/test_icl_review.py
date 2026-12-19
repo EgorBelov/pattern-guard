@@ -197,7 +197,8 @@ class PilotTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.Future()  # The gateway deadline cancels the stalled HTTP call.
             raise httpx.ReadTimeout('network detail', request=request)
 
-        settings = LLMSettings('deepseek', 'https://provider.test', 'test-model', 'fake-key', 1)
+        settings = LLMSettings('deepseek', 'https://provider.test', 'test-model', 'fake-key', 1,
+                               max_retries=1, retry_delay=0)
         results, stats = await run_comparison([row], settings, 'Тестовый пример ICL',
                                               transport=httpx.MockTransport(provider))
         report = tables([row], results, stats, {})
@@ -205,7 +206,7 @@ class PilotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(['Ответы: provider_timeout_httpx', 1, 0], report[SUMMARY])
         self.assertIn(['Ответы: provider_timeout_deadline', 0, 1], report[SUMMARY])
         self.assertIn(['harassment', 0, *[None] * 8], report[SUMMARY])
-        self.assertIn(['Вызовы модели', 1, 1], report[SUMMARY])
+        self.assertIn(['Вызовы модели', 2, 2], report[SUMMARY])
         self.assertIn(['Повторы формата', 0, 0], report[SUMMARY])
         for snapshot in stats:
-            self.assertEqual(snapshot['provider_failures'], {'provider_timeout': 1})
+            self.assertEqual(snapshot['provider_failures'], {'provider_timeout': 2})

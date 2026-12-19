@@ -72,7 +72,8 @@ class SizeComparisonTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json={'choices': [{'finish_reason': 'stop',
                                                           'message': {'content': json.dumps(signals)}}]})
 
-        settings = LLMSettings('deepseek', 'https://provider.test', 'fake-model', 'fake-key', 30, max_concurrency=1)
+        settings = LLMSettings('deepseek', 'https://provider.test', 'fake-model', 'fake-key', 30,
+                               max_concurrency=1, max_retries=0)
         results, stats = await run_comparison(rows, settings, compact, FULL, transport=httpx.MockTransport(provider))
         self.assertEqual(set(map(tuple, seen.values())), set(itertools.permutations(range(3))))
         self.assertEqual([arm.verdict.prompt_version for arm in results[rows[0].id]], ['4', '12', '11'])

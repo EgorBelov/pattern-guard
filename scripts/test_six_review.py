@@ -11,7 +11,7 @@ from run_six_review import classify_rows
 
 @unittest.skipUnless(get_registry().codes == tuple(REVIEW_SCORES), 'requires the active six-class registry')
 class SixReviewTests(unittest.IsolatedAsyncioTestCase):
-    async def test_one_baseline_per_case_uses_masked_text_and_no_manual_scores(self):
+    async def test_only_timeout_retries_and_no_manual_scores_are_sent(self):
         rows = [PilotRow('private-id', 'Иванов Иван Иванович, спасибо!', {'identity_attack': 2}),
                 PilotRow('other-id', 'Вторая реплика', {'politics': 1})]
         sent = []
@@ -27,11 +27,12 @@ class SixReviewTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json={'choices': [{'finish_reason': 'stop',
                                                           'message': {'content': json.dumps(scores)}}]})
 
-        settings = LLMSettings('deepseek', 'https://provider.test', 'fake-model', 'fake-key', 30)
+        settings = LLMSettings('deepseek', 'https://provider.test', 'fake-model', 'fake-key', 30,
+                               max_concurrency=1, max_retries=2, retry_delay=0)
         outcomes, stats = await classify_rows(rows, settings, transport=httpx.MockTransport(provider))
-        self.assertEqual(sent, [{'message': {'message_id': 'message', 'text': '<PERSON_1>, спасибо!'}},
-                                {'message': {'message_id': 'message', 'text': 'Вторая реплика'}}])
+        self.assertEqual(sent[:1], [{'message': {'message_id': 'message', 'text': '<PERSON_1>, спасибо!'}}])
+        self.assertEqual(sent[1:], [{'message': {'message_id': 'message', 'text': 'Вторая реплика'}}] * 3)
         self.assertEqual(outcomes[rows[0].id]['verdict']['prompt_version'], '18')
         self.assertEqual(outcomes[rows[0].id]['verdict']['signals']['identity_attack'], 0)
         self.assertEqual(outcomes[rows[1].id], {'state': 'provider_timeout_httpx'})
-        self.assertEqual(stats['model_calls'], 2)
+        self.assertEqual(stats['model_calls'], 4)
