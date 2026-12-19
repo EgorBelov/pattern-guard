@@ -10,7 +10,7 @@ from html import escape
 from ..app.diagnostics import require_access
 from ..clients.common import ApiError
 from ..db import connections, reports
-from .dialog import DENIED, reply
+from .dialog import DENIED, PrivatePages, reply
 from .render import KINDS, LABELS, REASONS, button, keyboard, short, topic
 
 utcnow = partial(datetime.now, UTC)
@@ -24,19 +24,6 @@ class StopMessage:
     async def send(self, conn, telegram, user):
         await telegram.edit(user, self.mid, 'Лента остановлена.')
         await conn.execute('DELETE FROM private_redactions WHERE user_id=%s AND message_id=%s', (user, self.mid))
-
-
-@dataclass
-class Pages:
-    messages: list[str]
-    expires_at: datetime | None = None
-
-    async def send(self, conn, telegram, user):
-        for text in self.messages:
-            mid = await telegram.send(user, text)
-            if self.expires_at:
-                await conn.execute('''INSERT INTO private_redactions(user_id,message_id,next_at)
-                                      VALUES (%s,%s,%s) ON CONFLICT DO NOTHING''', (user, mid, self.expires_at))
 
 
 def _line(row):
@@ -85,7 +72,7 @@ def _pages(rows):
         lines.append(line)
         size += units
     pages.append(lines or ['Событий пока нет.'])
-    return Pages(['<pre>' + escape('\n'.join(page), quote=False) + '</pre>' for page in pages])
+    return PrivatePages(['<pre>' + escape('\n'.join(page), quote=False) + '</pre>' for page in pages])
 
 
 def _local(hours, data, title):

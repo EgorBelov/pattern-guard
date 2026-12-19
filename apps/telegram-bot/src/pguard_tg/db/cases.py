@@ -83,14 +83,27 @@ async def get(conn, cid, user, now, *, message=None):
 
 
 async def request_card(conn, cid, user, now):
-    cur = await conn.execute("""
-        INSERT INTO notifications(case_id,moderator_id,notification_chat_id,delivery_status,next_at,requested)
-        SELECT %s,user_id,private_chat_id,'pending',%s,true FROM recipients WHERE user_id=%s AND active
-        ON CONFLICT (case_id,moderator_id) DO UPDATE SET delivery_status='pending',
-            chat_message_id=NULL, sent_at=NULL, needs_edit=false,confirm_token=NULL,confirm_until=NULL,
-            delete_offered=false,offered_revision=NULL, next_at=excluded.next_at,requested=true
-        WHERE notifications.delivery_status<>'sending'
-    """, (cid, now, user))
+    # Replacing a card invalidates its buttons. Keep its private address for
+    # redaction in the same transaction, even if sending the new card fails.
+    async with conn.transaction():
+        old = await (await conn.execute("""
+            SELECT chat_message_id FROM notifications
+            WHERE case_id=%s AND moderator_id=%s AND notification_chat_id=%s
+            FOR UPDATE
+        """, (cid, user, user))).fetchone()
+        cur = await conn.execute("""
+            INSERT INTO notifications(case_id,moderator_id,notification_chat_id,delivery_status,next_at,requested)
+            SELECT %s,user_id,private_chat_id,'pending',%s,true FROM recipients WHERE user_id=%s AND active
+            ON CONFLICT (case_id,moderator_id) DO UPDATE SET delivery_status='pending',
+                chat_message_id=NULL, sent_at=NULL, needs_edit=false,confirm_token=NULL,confirm_until=NULL,
+                delete_offered=false,offered_revision=NULL, next_at=excluded.next_at,requested=true
+            WHERE notifications.delivery_status<>'sending'
+        """, (cid, now, user))
+        if old and old[0] is not None and cur.rowcount:
+            await conn.execute("""
+                INSERT INTO private_redactions(user_id,message_id,next_at)
+                VALUES (%s,%s,%s) ON CONFLICT DO NOTHING
+            """, (user, old[0], now))
     return cur.rowcount
 
 

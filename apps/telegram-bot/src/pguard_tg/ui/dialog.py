@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 import re
 
 from ..intake.normalize import positive
@@ -10,6 +11,19 @@ def reply(text, markup=None):
     async def read_only(conn, now):
         return text, markup
     return read_only
+
+
+@dataclass
+class PrivatePages:
+    messages: list[str]
+    expires_at: datetime | None = None
+
+    async def send(self, conn, telegram, user):
+        for text in self.messages:
+            mid = await telegram.send(user, text)
+            if self.expires_at:
+                await conn.execute('''INSERT INTO private_redactions(user_id,message_id,next_at)
+                                      VALUES (%s,%s,%s) ON CONFLICT DO NOTHING''', (user, mid, self.expires_at))
 
 
 @dataclass(frozen=True)

@@ -3,9 +3,10 @@ from unittest.mock import patch
 from datetime import timedelta
 from html import unescape
 
+from pguard_tg.cleanup import expire_batch, redact_once
 from pguard_tg.ui import cards, render
 from support import NOW, SCENARIO
-from ui_support import GROUP, LOCAL, UIFlow
+from ui_support import GROUP, LOCAL, OWNER, UIFlow
 
 
 class Rendering(unittest.TestCase):
@@ -57,6 +58,56 @@ class Rendering(unittest.TestCase):
 
 
 class TestCards(UIFlow):
+    async def test_reissued_card_and_every_detail_are_redacted(self):
+        await self.connect()
+        cid = await self.review()
+        await self.notify()
+        original = len(self.sent)
+        for _ in range(2):
+            await self.click(f'r:{cid}:i', mid=original)
+            self.assertIn('Комментарий:', self.sent[-1]['text'])
+        await self.say(f'/case {cid}')
+        await self.notify()
+        current = len(self.sent)
+        self.assertEqual(current, original + 3)
+        await self.click(f'r:{cid}:k', mid=original)
+        self.assertEqual(await self.scalar('SELECT status FROM review_cases'), 'open')
+        self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 1)
+        self.assertEqual(self.edits[-1]['message_id'], original)
+        self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 0)
+
+        self.now = await self.scalar('SELECT max(expires_at) FROM messages')
+        await expire_batch(self.conn, self.now)
+        await self.refresh()
+        for _ in range(2):
+            self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 1)
+        self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 0)
+        self.assertCountEqual([(e['chat_id'], e['message_id']) for e in self.edits],
+                              [(OWNER, mid) for mid in range(original, current + 1)])
+        self.assertFalse(any('тестмаркер' in e['text'] for e in self.edits))
+        self.assertEqual(await self.scalar('SELECT count(*) FROM private_redactions'), 0)
+
+    async def test_details_expire_with_visible_parent_only(self):
+        await self.connect()
+        await self.review(post=True)
+        self.now += timedelta(hours=1)
+        cid = await self.review()
+        await self.notify()
+        await self.notify()
+        mid = await self.scalar(f'SELECT chat_message_id FROM notifications WHERE case_id={cid}')
+        await self.click(f'r:{cid}:i', mid=mid)
+        self.assertIn('Родитель:', self.sent[-1]['text'])
+        first = len(self.sent)
+        self.now = await self.scalar('SELECT min(expires_at) FROM messages')
+        await self.click(f'r:{cid}:i', mid=mid)
+        self.assertNotIn('Родитель:', self.sent[-1]['text'])
+        self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 1)
+        self.assertEqual(self.edits[-1]['message_id'], first)
+        self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 0)
+        self.now += timedelta(hours=1)
+        self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 1)
+        self.assertEqual(self.edits[-1]['message_id'], first + 1)
+
     async def test_fixture_card_edit_late_callback(self):
         await self.connect()
         for update in SCENARIO['updates'][1:3]:

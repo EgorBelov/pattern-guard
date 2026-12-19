@@ -5,7 +5,7 @@ from ..clients.common import ApiError
 from ..db import actions, cases
 from . import render
 from .cards import utcnow
-from .dialog import DENIED, reply
+from .dialog import DENIED, PrivatePages, reply
 
 
 async def prepare(conn, dialog, telegram, now, settings):
@@ -40,7 +40,11 @@ async def prepare(conn, dialog, telegram, now, settings):
         if not row or not row['actionable']:
             return render.closed(row), None
         if match:
-            return render.card(row, details=True)
+            text, _ = render.card(row, details=True)
+            deadline = row['expires_at']
+            if row['context_snapshot'] and row['context_expires_at']:
+                deadline = min(deadline, row['context_expires_at'])
+            return PrivatePages([text], deadline)
         await cases.request_card(conn, cid, user, now)
         return None
     return save
