@@ -197,6 +197,11 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
         return reply('Укажите номер для восстановления, например /case 123. Очередь доступна через /pending.')
     if match := re.fullmatch(r'/pending(?: ([0-9]{1,18})(?: (-[0-9]{1,18}))?)?', command):
         async def pending(conn, now):
+            if not match[2]:
+                await conn.execute('''UPDATE recipients SET digest_seen=greatest(digest_seen,coalesce((
+                    SELECT max(id) FROM case_details WHERE primary_id=ANY(%s) AND current_version
+                      AND state='active' AND expires_at>%s),0)),digest_remind=false
+                    WHERE user_id=%s AND notice_mode='digest' ''', (channels, now, user))
             return await panels.page(conn, channels, int(match[1] or 0), now, int(match[2]) if match[2] else None)
         return pending
     return reply('/start — меню и регистрация уведомлений\n/connections — подключения и настройки\n'

@@ -54,7 +54,7 @@ class Screen:
 
     pending_delete: bool = False
 
-    async def bind(self, conn, user, mid, now):
+    async def bind(self, conn, user, mid, now, *, staging=False):
         allowed = ['outcome'] if self.pending_delete else []
         for row in self.markup['inline_keyboard']:
             for key in row:
@@ -66,8 +66,10 @@ class Screen:
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT(user_id) DO UPDATE SET message_id=excluded.message_id,revision=excluded.revision,
                 actions=excluded.actions,page_after=excluded.page_after,channel=excluded.channel,
-                visible=excluded.visible,expires_at=excluded.expires_at,check_at=excluded.check_at
-        """, (user, mid, self.revision, Jsonb(allowed), self.after, self.channel, self.ids, self.deadline, now))
+                visible=excluded.visible,
+                expires_at=CASE WHEN %s THEN least(moderator_panels.expires_at,excluded.expires_at)
+                                ELSE excluded.expires_at END,check_at=excluded.check_at
+        """, (user, mid, self.revision, Jsonb(allowed), self.after, self.channel, self.ids, self.deadline, now, staging))
 
 
 async def page(conn, channels, after, now, channel=None):
@@ -235,9 +237,13 @@ async def display(conn, telegram, dialog, screen, now):
     async with conn.transaction():
         if not any(key.get('callback_data', '').startswith('r:') for row in screen.markup['inline_keyboard'] for key in row):
             await detach(conn, user, mid)
-        await screen.bind(conn, user, mid, now)
+        # If interrupted before Telegram acknowledges the edit, retain the earlier
+        # privacy deadline. A stale cleanup task still has to match this revision.
+        await screen.bind(conn, user, mid, now, staging=True)
     try:
         await telegram.edit(user, mid, screen.text, screen.markup, parse_mode='HTML')
+        await conn.execute('UPDATE moderator_panels SET expires_at=%s WHERE user_id=%s AND revision=%s',
+                           (screen.deadline, user, screen.revision))
     except ApiError as exc:
         await retire(conn, user, now)
         if exc.status != 400:

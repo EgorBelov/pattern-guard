@@ -80,3 +80,13 @@ class Digest(UIFlow):
         self.now += timedelta(minutes=16)
         await digest.refresh_once(self.pool, self.telegram, self.clock)
         self.assertEqual(self.methods.count('sendMessage'), attempts)
+
+    async def test_open_queue_before_delivery(self):
+        await self.connect()
+        await self.click('notices:digest')
+        await self.review(post=True)
+        await self.say('/pending')
+        self.assertEqual(await digest.refresh_once(self.pool, self.telegram, self.clock), 0)
+        await self.review(post=True, mid=777)
+        self.assertEqual(await digest.refresh_once(self.pool, self.telegram, self.clock), 1)
+        self.assertIn('На проверке · 2', self.sent[-1]['text'])
