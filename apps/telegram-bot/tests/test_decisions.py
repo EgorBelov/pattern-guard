@@ -1,6 +1,6 @@
 import asyncio
 
-from pguard_tg.db import cases
+from pguard_tg.db.review import cases
 from support import SCENARIO
 from ui_support import CHANNEL, OTHER, OWNER, UIFlow
 

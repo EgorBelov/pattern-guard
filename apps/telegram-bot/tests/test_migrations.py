@@ -8,13 +8,18 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
-from psycopg import errors
-
 from database import DatabaseCase, get_test_database_url
 from pguard_tg.clients.contracts import REVIEW_SCHEMAS
 from pguard_tg.config import APP_DIR
-from pguard_tg.db.migrate import MIGRATIONS, MIGRATION_LOCK, MigrationError, migrate, read_migrations
+from pguard_tg.db.migrate import (
+    MIGRATION_LOCK,
+    MIGRATIONS,
+    MigrationError,
+    migrate,
+    read_migrations,
+)
 from pguard_tg.db.pool import BotAlreadyRunning, bot_lock, open_pool
+from psycopg import errors
 
 
 class TestSafety(unittest.TestCase):

@@ -6,10 +6,11 @@ from uuid import UUID
 
 import psycopg
 
+from pguard_tg.db.sources import registration
+
 from ..cleanup import cleanup
 from ..clients.common import ApiError
 from ..config import ConfigError, load_config, load_database_url
-from ..db import registration
 from ..db.migrate import MigrationError, check_schema, migrate
 from ..db.pool import BotAlreadyRunning
 from .retry import retry_job

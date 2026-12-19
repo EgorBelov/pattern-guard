@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from psycopg.rows import dict_row
 
-from ..config import AuditFractions
+from pguard_tg.config import AuditFractions
 
 
 async def sample(conn, submission, group, behavior):

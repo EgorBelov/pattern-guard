@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from pguard_tg.ui import digest
+from pguard_tg.ui.review import digest
 from ui_support import OWNER, SECOND, UIFlow
 
 

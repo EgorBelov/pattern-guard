@@ -7,11 +7,13 @@ from html import escape
 
 from psycopg.rows import dict_row
 
-from ..app.diagnostics import require_access
-from ..db import connections as db
-from . import audit, connections, rules
-from .dialog import DENIED, reply
-from .render import button, keyboard
+from pguard_tg.app.diagnostics import require_access
+from pguard_tg.db.sources import connections as db
+from pguard_tg.ui import audit
+from pguard_tg.ui.dialog import DENIED, reply
+from pguard_tg.ui.editor import rules
+from pguard_tg.ui.render import button, keyboard
+from pguard_tg.ui.sources import connections
 
 EXPIRED = 'Приглашение устарело. Откройте раздел «Команда» заново.'
 

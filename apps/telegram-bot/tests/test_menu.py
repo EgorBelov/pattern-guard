@@ -3,8 +3,9 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from pguard_tg.clients.common import ApiError
-from pguard_tg.ui import cards, menu
-from pguard_tg.ui.connections import recheck
+from pguard_tg.ui import menu
+from pguard_tg.ui.review import cards
+from pguard_tg.ui.sources.connections import recheck
 from ui_support import CHANNEL, OWNER, UIFlow
 
 

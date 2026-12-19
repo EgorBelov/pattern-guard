@@ -2,7 +2,6 @@ import json
 import unittest
 
 import httpx
-
 from pguard_tg.clients.common import ApiError
 from pguard_tg.clients.telegram import ALLOWED_UPDATES, TelegramClient
 from support import config, telegram_response

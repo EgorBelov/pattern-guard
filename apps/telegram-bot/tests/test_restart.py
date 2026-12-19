@@ -2,9 +2,8 @@ from datetime import timedelta
 
 import httpx
 import psycopg
-
 from pguard_tg.app.runtime import clients
-from pguard_tg.db import inbox, jobs
+from pguard_tg.db.delivery import inbox, jobs
 from pguard_tg.db.pool import open_pool
 from pguard_tg.intake.ingest import apply_update
 from pguard_tg.queue.delivery import submit_once

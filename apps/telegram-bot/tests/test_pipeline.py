@@ -6,18 +6,17 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
-from pydantic import SecretStr
-
 from pguard_tg.app.diagnostics import probe
 from pguard_tg.app.runtime import clients, serve
 from pguard_tg.clients.common import ApiError
-from pguard_tg.db import connections
 from pguard_tg.db.pool import bot_lock
+from pguard_tg.db.sources import connections
 from pguard_tg.intake.ingest import receive_once
 from pguard_tg.queue.delivery import poll_once, submit_once
-from pguard_tg.ui import cards
-from ui_support import LOCAL, OWNER
+from pguard_tg.ui.review import cards
+from pydantic import SecretStr
 from support import FlowCase, config, guard_response, job, telegram_response
+from ui_support import LOCAL, OWNER
 
 
 class LocalQueue:

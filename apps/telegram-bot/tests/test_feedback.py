@@ -3,8 +3,7 @@ import json
 from datetime import timedelta
 
 import httpx
-
-from pguard_tg.db import cases
+from pguard_tg.db.review import cases
 from pguard_tg.queue import feedback
 from ui_support import CHANNEL, OTHER, OWNER, UIFlow
 

@@ -73,7 +73,7 @@ async def schedule(conn, cid, now):
 
 
 async def reopen(conn, cid, now):
-    from .cases import backfill
+    from pguard_tg.db.review.cases import backfill
     # Keep the error on the case and free the action slot for a human decision.
     row = await (await conn.execute("""
         DELETE FROM moderation_actions WHERE case_id=%s AND automatic

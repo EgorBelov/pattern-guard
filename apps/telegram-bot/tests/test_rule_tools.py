@@ -6,13 +6,12 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
-from pydantic import SecretStr
-
 from database import DatabaseCase
-from pguard_tg.db import connections, rules
 from pguard_tg.db.migrate import MIGRATIONS, migrate
+from pguard_tg.db.sources import connections, rules
+from pydantic import SecretStr
 from support import SCENARIO
-from ui_support import CHANNEL, GROUP, SECOND, OWNER, OTHER, UIFlow
+from ui_support import CHANNEL, GROUP, OTHER, OWNER, SECOND, UIFlow
 
 
 class Migration(DatabaseCase):

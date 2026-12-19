@@ -6,10 +6,9 @@ from uuid import uuid4
 
 import httpx
 import psycopg
-
 from pguard_tg.clients.common import ApiError
 from pguard_tg.clients.guard import GuardClient
-from pguard_tg.db import jobs
+from pguard_tg.db.delivery import jobs
 from pguard_tg.queue.delivery import poll_once, submit_once
 from support import FlowCase, config, job
 

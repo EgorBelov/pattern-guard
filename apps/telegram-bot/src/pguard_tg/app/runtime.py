@@ -7,16 +7,20 @@ from dataclasses import dataclass
 import psycopg
 from psycopg_pool import PoolTimeout
 
+from pguard_tg.db.delivery import inbox
+from pguard_tg.db.review import actions
+from pguard_tg.db.sources import connections
+from pguard_tg.ui import menu, stream
+from pguard_tg.ui.review import cards, decisions, digest, panels
+from pguard_tg.ui.sources.connections import recheck
+
 from ..cleanup import redact_once
 from ..clients.common import ApiError
 from ..clients.guard import GuardClient
 from ..clients.telegram import TelegramClient
-from ..db import actions, connections, inbox
 from ..db.pool import bot_lock, open_pool
 from ..intake import ingest
 from ..queue import delivery, feedback
-from ..ui import cards, decisions, digest, menu, panels, stream
-from ..ui.connections import recheck
 from .diagnostics import check_guard, check_telegram, probe
 
 logger = logging.getLogger(__name__)

@@ -3,7 +3,7 @@ from datetime import timedelta
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from ..clients.common import ApiError
+from pguard_tg.clients.common import ApiError
 
 
 async def bind_chats(conn, settings):

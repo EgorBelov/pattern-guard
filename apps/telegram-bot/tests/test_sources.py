@@ -3,15 +3,15 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from psycopg import AsyncConnection, errors
-
 from database import DatabaseCase
-from pguard_tg.db import connections, inbox, jobs, reports
+from pguard_tg.db import reports
+from pguard_tg.db.delivery import inbox, jobs
 from pguard_tg.db.migrate import MIGRATIONS, migrate
+from pguard_tg.db.sources import connections
 from pguard_tg.intake.events import IncomingMessage
 from pguard_tg.intake.ingest import apply_update
+from psycopg import AsyncConnection, errors
 from support import NOW, config
-
 
 CHAT = '''
     INSERT INTO sources(source_kind,chat_id,chat_type,owner_id,moderators,profile_id,state,

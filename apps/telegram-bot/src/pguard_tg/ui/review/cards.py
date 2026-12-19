@@ -4,11 +4,11 @@ import time
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
-from .. import timing
-from ..app.diagnostics import check_delete, require_access
-from ..clients.common import ApiError
-from ..db import actions, cases
-from . import render
+from pguard_tg import timing
+from pguard_tg.app.diagnostics import check_delete, require_access
+from pguard_tg.clients.common import ApiError
+from pguard_tg.db.review import actions, cases
+from pguard_tg.ui import render
 
 logger = logging.getLogger(__name__)
 utcnow = partial(datetime.now, UTC)

@@ -6,16 +6,15 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from pydantic import ValidationError
-
 from database import DatabaseCase
-from pguard_tg.db.migrate import MIGRATIONS, migrate
 from pguard_tg.app.cli import invitation
 from pguard_tg.config import Telegram
-from pguard_tg.db import registration
+from pguard_tg.db.migrate import MIGRATIONS, migrate
+from pguard_tg.db.sources import registration
 from pguard_tg.ui import menu
+from pydantic import ValidationError
 from support import config
-from ui_support import CHANNEL, GROUP, SECOND, OTHER, OWNER, UIFlow
+from ui_support import CHANNEL, GROUP, OTHER, OWNER, SECOND, UIFlow
 
 
 class RegistrationConfig(unittest.TestCase):

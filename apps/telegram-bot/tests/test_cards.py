@@ -1,10 +1,11 @@
 import unittest
-from unittest.mock import patch
 from datetime import timedelta
 from html import unescape
+from unittest.mock import patch
 
 from pguard_tg.cleanup import expire_batch, redact_once
-from pguard_tg.ui import cards, render
+from pguard_tg.ui import render
+from pguard_tg.ui.review import cards
 from support import NOW, SCENARIO
 from ui_support import GROUP, LOCAL, OWNER, UIFlow
 

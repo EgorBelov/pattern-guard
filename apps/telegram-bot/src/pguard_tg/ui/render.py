@@ -1,8 +1,9 @@
-from html import escape
 import re
+from html import escape
+
+from pguard_tg.db.review.cases import OPTIONS
 
 from ..clients.contracts import REVIEW_SCHEMAS
-from ..db.cases import OPTIONS
 
 KINDS = {'post': 'Пост', 'comment': 'Комментарий', 'chat_message': 'Сообщение'}
 

@@ -1,9 +1,9 @@
-from datetime import timedelta
 import secrets
+from datetime import timedelta
 
 from psycopg.rows import dict_row
 
-from . import actions, automatic
+from pguard_tg.db.review import actions, automatic
 
 OPTIONS = {
     'keep': {'mistake': 'Ошибка модели', 'acceptable': 'Допустимо здесь', 'context': 'Мало контекста',

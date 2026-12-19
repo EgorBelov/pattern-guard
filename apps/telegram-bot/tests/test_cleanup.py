@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 from pguard_tg.cleanup import cleanup, expire_batch, plan_expiry, redact_once
 from pguard_tg.clients.common import ApiError
-from pguard_tg.db import jobs
+from pguard_tg.db.delivery import jobs
 from pguard_tg.queue.delivery import submit_once
 from support import FlowCase
 

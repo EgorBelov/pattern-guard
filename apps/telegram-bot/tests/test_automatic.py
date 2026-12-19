@@ -1,4 +1,4 @@
-from pguard_tg.db import actions, automatic
+from pguard_tg.db.review import actions, automatic
 from pguard_tg.queue import feedback
 from test_delete import DeleteFlow
 from ui_support import CHANNEL, SCORES_ONLY

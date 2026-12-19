@@ -2,14 +2,18 @@ import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
+from pguard_tg.db.delivery import inbox
+from pguard_tg.db.review import cases
+from pguard_tg.db.sources import connections
+from pguard_tg.ui import audit, commands
+from pguard_tg.ui.editor.rule_lists import Prompt
+from pguard_tg.ui.review import panels
+from pguard_tg.ui.sources.connections import recheck
+
 from .. import timing
 from ..clients.common import ApiError
-from ..db import cases, connections, inbox
-from ..ui import audit, commands, panels
 from ..ui.dialog import DENIED, parse
 from ..ui.render import button, keyboard
-from ..ui.rule_lists import Prompt
-from ..ui.connections import recheck
 from .normalize import build_event, parse_update
 
 

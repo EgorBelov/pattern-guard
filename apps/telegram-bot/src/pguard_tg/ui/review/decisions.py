@@ -1,12 +1,12 @@
 import re
 
-from ..app.diagnostics import check_delete, require_access
-from ..clients.common import ApiError
-from ..clients.contracts import REVIEW_SCHEMAS
-from ..db import actions, automatic, cases
-from . import render
-from .cards import utcnow
-from .dialog import DENIED, PrivatePages, reply
+from pguard_tg.app.diagnostics import check_delete, require_access
+from pguard_tg.clients.common import ApiError
+from pguard_tg.clients.contracts import REVIEW_SCHEMAS
+from pguard_tg.db.review import actions, automatic, cases
+from pguard_tg.ui import render
+from pguard_tg.ui.dialog import DENIED, PrivatePages, reply
+from pguard_tg.ui.review.cards import utcnow
 
 
 async def prepare(conn, dialog, telegram, now, settings):

@@ -6,10 +6,11 @@ from functools import partial
 
 from psycopg.errors import UniqueViolation
 
+from pguard_tg.db.delivery import jobs
+
 from .. import timing
 from ..clients.common import ApiError
 from ..clients.contracts import MissingJob
-from ..db import jobs
 
 logger = logging.getLogger(__name__)
 utcnow = partial(datetime.now, UTC)

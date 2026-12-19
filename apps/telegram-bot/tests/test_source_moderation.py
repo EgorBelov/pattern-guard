@@ -2,13 +2,13 @@ import json
 from uuid import uuid4
 
 import httpx
-
-from pguard_tg.db import jobs
+from pguard_tg.db.delivery import jobs
 from pguard_tg.queue import feedback
-from pguard_tg.ui import cards, stream
+from pguard_tg.ui import stream
+from pguard_tg.ui.review import cards
 from support import job
 from test_delete import DeleteFlow
-from ui_support import CHANNEL, GROUP, OWNER, LOCAL, OTHER, SCORES_ONLY, SECOND
+from ui_support import CHANNEL, GROUP, LOCAL, OTHER, OWNER, SCORES_ONLY, SECOND
 
 CHAT, FORUM, REVIEWER = -321, -10098765, 444444444
 
@@ -85,6 +85,7 @@ class TestSourceModeration(DeleteFlow):
 
     async def test_auto_chat(self):
         from datetime import timedelta
+
         from test_automatic import CERTAIN
         await self.attach(CHAT)
         await self.click(f'c:{CHAT}:1:delete_chat')

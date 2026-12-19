@@ -6,8 +6,15 @@ from typing import Annotated, Literal, Self
 
 from dotenv.parser import parse_stream
 from pydantic import (
-    BaseModel, ConfigDict, Field, HttpUrl, NegativeInt, PositiveInt,
-    SecretStr, field_validator, model_validator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    NegativeInt,
+    PositiveInt,
+    SecretStr,
+    field_validator,
+    model_validator,
 )
 
 APP_DIR = Path(__file__).resolve().parents[2]

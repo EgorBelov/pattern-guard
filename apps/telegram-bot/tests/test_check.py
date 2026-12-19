@@ -2,7 +2,6 @@ import json
 import unittest
 
 import httpx
-
 from pguard_tg.app.diagnostics import probe
 from pguard_tg.app.runtime import clients
 from pguard_tg.clients.common import ApiError

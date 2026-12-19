@@ -4,11 +4,10 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import httpx
-
-from pguard_tg.db import actions, cases
+from pguard_tg.db.review import actions, cases
 from pguard_tg.queue import feedback
-from pguard_tg.ui import cards, decisions
 from pguard_tg.ui.dialog import Dialog
+from pguard_tg.ui.review import cards, decisions
 from support import SCENARIO
 from ui_support import CHANNEL, GROUP, LOCAL, OTHER, OWNER, SCORES_ONLY, SECOND, UIFlow
 

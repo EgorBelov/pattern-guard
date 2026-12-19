@@ -1,4 +1,4 @@
-from unittest.mock import patch, AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from ui_support import CHANNEL, OTHER, OWNER, UIFlow
 

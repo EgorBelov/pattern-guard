@@ -3,7 +3,7 @@ from datetime import timedelta
 from psycopg import sql
 from psycopg.rows import dict_row
 
-from ..intake.events import IntakeScope
+from pguard_tg.intake.events import IntakeScope
 
 
 async def pairs(conn, *, user=None, chat=None, active=False):

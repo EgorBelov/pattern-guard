@@ -3,7 +3,8 @@ from datetime import timedelta
 from itertools import product
 from uuid import uuid4
 
-from pguard_tg.db import connections, jobs
+from pguard_tg.db.delivery import jobs
+from pguard_tg.db.sources import connections
 from pguard_tg.intake.ingest import resolve_links_once
 from support import FlowCase
 from ui_support import GROUP, OWNER

@@ -3,7 +3,6 @@ import unittest
 from uuid import uuid4
 
 import httpx
-
 from pguard_tg.clients.common import ApiError
 from pguard_tg.clients.contracts import MissingJob
 from pguard_tg.clients.guard import GuardClient

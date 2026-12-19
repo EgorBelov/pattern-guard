@@ -3,18 +3,18 @@ import asyncio
 import re
 import secrets
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, UTC
+from datetime import UTC, datetime, timedelta
 from html import escape
 
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from ..app.diagnostics import check_delete, require_access
-from ..clients.common import ApiError
-from ..db import actions, cases
-from . import render
-from .dialog import DENIED, reply
-from .render import button, keyboard
+from pguard_tg.app.diagnostics import check_delete, require_access
+from pguard_tg.clients.common import ApiError
+from pguard_tg.db.review import actions, cases
+from pguard_tg.ui import render
+from pguard_tg.ui.dialog import DENIED, reply
+from pguard_tg.ui.render import button, keyboard
 
 # One polling process. Never let a delayed expiry edit race the next screen.
 locks = [asyncio.Lock() for _ in range(64)]

@@ -3,9 +3,11 @@ from datetime import timedelta
 from html import escape
 from uuid import UUID
 
+from pguard_tg.db.review import audit as db
+from pguard_tg.db.sources import connections
+
 from ..app.diagnostics import inspect_saved, require_admin
 from ..clients.common import ApiError
-from ..db import audit as db, connections
 from ..queue.feedback import enqueue_control
 from .dialog import DENIED, reply
 from .render import KINDS, button, keyboard, short, topic

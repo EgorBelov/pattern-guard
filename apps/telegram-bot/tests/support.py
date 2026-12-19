@@ -5,14 +5,13 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
-from pydantic import SecretStr
-
 from database import DatabaseCase
 from pguard_tg.config import APP_DIR, Config, Settings
-from pguard_tg.db import inbox
+from pguard_tg.db.delivery import inbox
 from pguard_tg.db.migrate import migrate
 from pguard_tg.db.pool import open_pool
 from pguard_tg.intake.ingest import apply_update
+from pydantic import SecretStr
 
 SCENARIO = json.loads((Path(__file__).parent / 'fixtures/scenario.json').read_text(encoding='utf-8'))
 NOW = datetime.fromtimestamp(1797033610, timezone.utc)

@@ -2,9 +2,9 @@ from datetime import datetime, timezone
 from html import escape
 from uuid import UUID
 
-from ..clients.common import ApiError
-from ..db import rules as db
-from .render import short
+from pguard_tg.clients.common import ApiError
+from pguard_tg.db.sources import rules as db
+from pguard_tg.ui.render import short
 
 PAGE = 5
 

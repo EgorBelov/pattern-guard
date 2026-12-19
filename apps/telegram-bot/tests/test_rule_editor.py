@@ -6,9 +6,7 @@ from uuid import uuid4
 
 import httpx
 from pydantic import SecretStr
-
-from ui_support import CHANNEL, GROUP, OWNER, OTHER, UIFlow
-
+from ui_support import CHANNEL, GROUP, OTHER, OWNER, UIFlow
 
 DEFAULT_ACTIONS = {
     'profanity': ['review'],

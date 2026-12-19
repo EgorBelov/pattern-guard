@@ -3,7 +3,6 @@ from datetime import timedelta
 from html import unescape
 
 import httpx
-
 from pguard_tg.ui import stream
 from pguard_tg.ui.dialog import DENIED
 from support import NOW

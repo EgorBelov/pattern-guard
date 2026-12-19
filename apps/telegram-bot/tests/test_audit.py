@@ -7,9 +7,9 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
-
 from pguard_tg.app.cli import export_audit
-from pguard_tg.db import audit, jobs
+from pguard_tg.db.delivery import jobs
+from pguard_tg.db.review import audit
 from pguard_tg.queue import delivery, feedback
 from pguard_tg.ui.dialog import DENIED
 from support import SCENARIO, job
@@ -62,7 +62,7 @@ class TestAudit(UIFlow):
         await self.register()
         behavior = self.settings.behavior
         behavior.audit_allow_fraction, behavior.audit_review_fraction = 0.25, 0.75
-        with patch('pguard_tg.db.audit.random.random', return_value=0.5):
+        with patch('pguard_tg.db.review.audit.random.random', return_value=0.5):
             first = await self.seed('allow')
             await self.seed('review', 43)
         behavior.audit_allow_fraction = 1.0

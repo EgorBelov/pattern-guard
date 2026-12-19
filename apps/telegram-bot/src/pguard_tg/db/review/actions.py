@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from psycopg.rows import dict_row
 
-from . import automatic
+from pguard_tg.db.review import automatic
 
 
 async def recover(conn, now):

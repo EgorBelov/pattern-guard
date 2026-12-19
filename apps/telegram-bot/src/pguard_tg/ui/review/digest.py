@@ -1,9 +1,9 @@
 """One digest worker per polling process. Reserve a send before talking to Telegram."""
 from datetime import UTC, datetime, timedelta
 
-from ..app.diagnostics import require_access
-from ..clients.common import ApiError
-from .render import button, keyboard
+from pguard_tg.app.diagnostics import require_access
+from pguard_tg.clients.common import ApiError
+from pguard_tg.ui.render import button, keyboard
 
 MODES = {'digest': 'Сводка', 'quiet': 'Только по запросу', 'each': 'Каждое сообщение на проверке'}
 

@@ -3,11 +3,10 @@ import unittest
 from uuid import uuid4
 
 import psycopg
+from pguard_tg.config import read_local_env
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from pydantic import SecretStr
-
-from pguard_tg.config import read_local_env
 
 
 def get_test_database_url() -> SecretStr:

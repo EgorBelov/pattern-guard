@@ -4,13 +4,12 @@ from datetime import timedelta
 from pathlib import Path
 
 import httpx
-from pydantic import SecretStr
-
 from pguard_tg.clients.guard import GuardClient
 from pguard_tg.intake.events import ProfileRef
 from pguard_tg.queue import feedback
 from pguard_tg.queue.delivery import poll_once, submit_once
-from pguard_tg.ui import cards
+from pguard_tg.ui.review import cards
+from pydantic import SecretStr
 from support import SCENARIO
 from test_delete import DeleteFlow
 from ui_support import CHANNEL, GROUP

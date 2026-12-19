@@ -2,9 +2,8 @@ import json
 from datetime import timedelta
 
 import httpx
-
-from pguard_tg.ui.connections import recheck
-from ui_support import CHANNEL, GROUP, OWNER, OTHER, UIFlow
+from pguard_tg.ui.sources.connections import recheck
+from ui_support import CHANNEL, GROUP, OTHER, OWNER, UIFlow
 
 CHAT, NEW, FORUM = -1201, -1202, -1203
 

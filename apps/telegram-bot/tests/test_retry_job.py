@@ -7,13 +7,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import httpx
-from psycopg.types.json import Jsonb
-
 from pguard_tg.app import cli
 from pguard_tg.app.retry import retry_failed
 from pguard_tg.clients.common import ApiError
 from pguard_tg.clients.contracts import JobResult
 from pguard_tg.clients.guard import GuardClient
+from psycopg.types.json import Jsonb
 from support import FlowCase, config, job
 
 

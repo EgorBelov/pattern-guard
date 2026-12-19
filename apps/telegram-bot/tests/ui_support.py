@@ -1,17 +1,15 @@
 import json
 from copy import deepcopy
-from datetime import timedelta
 from uuid import uuid4
 
 import httpx
-
 from database import DatabaseCase
 from pguard_tg.app.runtime import clients
-from pguard_tg.db import inbox, jobs
+from pguard_tg.db.delivery import inbox, jobs
 from pguard_tg.db.migrate import migrate
 from pguard_tg.db.pool import open_pool
 from pguard_tg.intake.ingest import receive_once
-from pguard_tg.ui import cards
+from pguard_tg.ui.review import cards
 from support import NOW, SCENARIO, config, guard_response, job
 
 OWNER, OTHER = 111111111, 222222222

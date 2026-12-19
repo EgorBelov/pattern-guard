@@ -1,21 +1,21 @@
 import asyncio
 import shutil
-from contextlib import asynccontextmanager
-from unittest.mock import patch
 import tempfile
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from database import DatabaseCase
 from pguard_tg.app.diagnostics import probe
 from pguard_tg.app.runtime import check, serve
-from pguard_tg.db.pool import bot_lock
-from pguard_tg.db import inbox, jobs
+from pguard_tg.db.delivery import inbox, jobs
 from pguard_tg.db.migrate import MIGRATIONS, migrate
+from pguard_tg.db.pool import bot_lock
 from pguard_tg.intake.ingest import apply_update
-from pguard_tg.ui.connections import recheck
+from pguard_tg.ui.sources.connections import recheck
 from support import NOW, SCENARIO, config
-from ui_support import CHANNEL, GROUP, SECOND, OTHER, OWNER, UIFlow
+from ui_support import CHANNEL, GROUP, OTHER, OWNER, SECOND, UIFlow
 
 
 class TestMigration(DatabaseCase):

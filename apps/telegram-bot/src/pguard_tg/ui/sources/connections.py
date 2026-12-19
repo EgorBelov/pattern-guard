@@ -1,15 +1,22 @@
 import logging
-from hashlib import blake2s
 import re
 import secrets
+from hashlib import blake2s
 from html import escape
 
-from ..app.diagnostics import inspect_saved, inspect_source, require_access, require_admin
-from ..clients.common import ApiError
-from ..db import cases, connections as db, registration
-from .dialog import DENIED, reply
-from . import rules
-from .render import button, keyboard, short
+from pguard_tg.app.diagnostics import (
+    inspect_saved,
+    inspect_source,
+    require_access,
+    require_admin,
+)
+from pguard_tg.clients.common import ApiError
+from pguard_tg.db.review import cases
+from pguard_tg.db.sources import connections as db
+from pguard_tg.db.sources import registration
+from pguard_tg.ui.dialog import DENIED, reply
+from pguard_tg.ui.editor import rules
+from pguard_tg.ui.render import button, keyboard, short
 
 logger = logging.getLogger(__name__)
 REMOVE = {'remove_keyboard': True}
@@ -245,7 +252,7 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
         return reply(f'Разрешить модераторам действие «{dict(switches(pair))[op]}» после подтверждения?',
                      keyboard([button('Да, разрешить', rules.link(pair, 'grant_' + op)), back]))
     if op in ('team', 'add_mod', 'add_rev'):
-        from . import team
+        from pguard_tg.ui.sources import team
         if op == 'team':
             return await team.screen(conn, pair, now)
         return team.begin(pair, op == 'add_rev')

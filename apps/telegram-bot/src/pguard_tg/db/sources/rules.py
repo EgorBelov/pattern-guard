@@ -3,7 +3,7 @@ from datetime import timedelta
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .connections import change
+from pguard_tg.db.sources.connections import change
 
 
 async def lookup(conn, user, token, now):

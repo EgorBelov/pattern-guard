@@ -1,13 +1,13 @@
 """Local-rule screens. The API, not the bot, canonicalizes entries and detects duplicates."""
-from dataclasses import dataclass
-from html import escape
 import re
 import unicodedata
+from dataclasses import dataclass
+from html import escape
 from uuid import UUID, uuid4
 
-from ..clients.common import ApiError
-from ..db import rules as db
-from .render import short
+from pguard_tg.clients.common import ApiError
+from pguard_tg.db.sources import rules as db
+from pguard_tg.ui.render import short
 
 NAMES = {'words': 'Стоп-слова', 'domains': 'Домены', 'templates': 'Шаблоны спама'}
 HELP = {

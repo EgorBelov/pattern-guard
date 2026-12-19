@@ -6,12 +6,12 @@ from unittest.mock import patch
 
 import httpx
 import psycopg
-
 from pguard_tg.clients.telegram import TelegramClient
-from pguard_tg.db import connections, inbox
+from pguard_tg.db.delivery import inbox
+from pguard_tg.db.sources import connections
 from pguard_tg.intake.ingest import apply_update, receive_once, resolve_links_once
 from pguard_tg.intake.normalize import parse_update
-from support import FlowCase, SCENARIO, config, telegram_response
+from support import SCENARIO, FlowCase, config, telegram_response
 
 
 class TestIngest(FlowCase):

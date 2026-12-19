@@ -1,6 +1,5 @@
-from datetime import timedelta
 
-from pguard_tg.ui import panels
+from pguard_tg.ui.review import panels
 from test_delete import DeleteFlow
 from ui_support import CHANNEL, GROUP, OWNER
 

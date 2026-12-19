@@ -1,4 +1,4 @@
-from ui_support import CHANNEL, SECOND, OTHER, OWNER, UIFlow
+from ui_support import CHANNEL, OTHER, OWNER, SECOND, UIFlow
 
 
 class TestAccess(UIFlow):
