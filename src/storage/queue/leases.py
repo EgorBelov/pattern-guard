@@ -50,6 +50,16 @@ async def claim(pool, lease_seconds: int):
         return await cur.fetchone()
 
 
+async def renew(pool, job_id: UUID, attempt: int, lease_seconds: float) -> bool:
+    # Never revive an expired attempt or update status (attempt history trigger).
+    async with pool.connection() as conn:
+        cur = await conn.execute("""
+            UPDATE pg_jobs SET lease_until = clock_timestamp() + make_interval(secs => %s)
+            WHERE id = %s AND status = 'running' AND attempts = %s AND lease_until > clock_timestamp()
+        """, (lease_seconds, job_id, attempt))
+        return cur.rowcount == 1
+
+
 async def finish(
     pool,
     job_id: UUID,

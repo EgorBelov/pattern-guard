@@ -24,6 +24,7 @@ def bind_sources(signals: SignalsBase, message: MessageWithContext) -> SignalsBa
 class SignalMemo:
     def __init__(self, store: SignalCache | None) -> None:
         self.store = store
+        self.waiters: dict[asyncio.Task, int] = {}
         self.pending: dict[str, asyncio.Task[tuple[Prediction, bool]]] = {}
 
     async def __aenter__(self) -> "SignalMemo":
@@ -48,13 +49,24 @@ class SignalMemo:
             self.pending[key] = task
 
             def done(finished: asyncio.Task) -> None:
-                del self.pending[key]
+                if self.pending.get(key) is finished:
+                    del self.pending[key]
                 if not finished.cancelled():
                     # Observe the exception even if all callers have disconnected.
                     finished.exception()
 
             task.add_done_callback(done)
-        signals, cached = await asyncio.shield(task)
+        self.waiters[task] = self.waiters.get(task, 0) + 1
+        try:
+            signals, cached = await asyncio.shield(task)
+        finally:
+            self.waiters[task] -= 1
+            if not self.waiters[task]:
+                del self.waiters[task]
+                # Stop retries when the last lease or HTTP caller disappears.
+                if not task.done():
+                    self.pending.pop(key, None)
+                    task.cancel()
         if isinstance(signals, ScoresOnly):
             return signals.model_copy() if shared else signals, shared
         return (bind_sources(signals, message), True) if shared else (signals, cached)

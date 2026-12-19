@@ -28,10 +28,15 @@ async def process_job(
     storage: Storage, gateway: Gateway, profiles: ProfileStore, job: dict, memo: SignalMemo | None = None,
 ) -> None:
     job_id, attempt = job["id"], job["attempts"]
+
+    async def finish(status, **kwargs):
+        if not await storage.finish(job_id, attempt, status, **kwargs):
+            record_lost_attempt(gateway, job, "finish")
+
     message = MessageVersion.model_validate(job["payload"])
     if message.single_pass and attempt > 1:
         # A previous worker may have sent the request before losing its lease.
-        await storage.finish(job_id, attempt, "needs_review", error="single_pass_interrupted")
+        await finish("needs_review", error="single_pass_interrupted")
         return
     single = message.single_pass
     try:
@@ -47,7 +52,7 @@ async def process_job(
         if single and attempt > 1:
             # Action profiles also use one-pass classification even when the
             # source has not enabled auto-deletion and did not set single_pass.
-            await storage.finish(job_id, attempt, "needs_review", error="single_pass_interrupted")
+            await finish("needs_review", error="single_pass_interrupted")
             return
         history = (History(storage, job["tenant_id"], job["integration_id"], job["queue"])
                    if "tenant_id" in job else None)
@@ -55,23 +60,23 @@ async def process_job(
                                                 history=history, job_id=job_id, memo=memo, pinned=pinned)
     except UnknownProfile:
         logger.warning("job=%s attempt=%s error=unknown_profile", job_id, attempt)
-        await storage.finish(job_id, attempt, "failed", error="unknown_profile")
+        await finish("failed", error="unknown_profile")
         return
     except InvalidModelOutput:
-        await storage.finish(job_id, attempt, "needs_review", error="invalid_model_output")
+        await finish("needs_review", error="invalid_model_output")
         return
     except ProviderFailure as exc:
         # Gateway has already used the configured retry budget for this job.
         logger.warning("job=%s attempt=%s error=%s", job_id, attempt, exc.code)
-        await storage.finish(
-            job_id, attempt, "needs_review" if single else "failed", error=exc.code,
+        await finish(
+            "needs_review" if single else "failed", error=exc.code,
         )
         return
 
     if isinstance(verdict, FilteredVerdict):
-        await storage.finish(job_id, attempt, "needs_review", error=verdict.reason)
+        await finish("needs_review", error=verdict.reason)
         return
-    await storage.finish(job_id, attempt, "completed", verdict=verdict)
+    await finish("completed", verdict=verdict)
 
 
 async def connect_storage(storage: Storage) -> Storage | None:
@@ -165,11 +170,35 @@ async def _heartbeat(storage: Storage, gateway: Gateway, stopping: asyncio.Event
             await storage.unregister(worker_id)
 
 
+def record_lost_attempt(gateway, job, stage):
+    gateway.stats.lost_attempts += 1
+    logger.warning("job=%s attempt=%s lease_lost stage=%s", job["id"], job["attempts"], stage)
+
+
+async def run_leased(storage, gateway, profiles, job, memo, lease_seconds):
+    task = asyncio.create_task(process_job(storage, gateway, profiles, job, memo))
+    try:
+        # Retry-After can exceed the initial lease. No connection is held while waiting.
+        while not task.done():
+            done, _ = await asyncio.wait({task}, timeout=lease_seconds / 3)
+            if done:
+                break
+            async with asyncio.timeout(lease_seconds / 3):
+                renewed = await storage.renew(job["id"], job["attempts"], lease_seconds)
+            if not renewed and not task.done():
+                record_lost_attempt(gateway, job, "renew")
+                return
+        await task
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
 async def _consume(
     storage: Storage, gateway: Gateway, profiles: ProfileStore, stopping: asyncio.Event,
     memo: SignalMemo | None, index: int,
 ) -> None:
-    # The first pass, fallback, optional refinement and their retries fit inside the lease.
     lease_seconds = gateway.settings.message_lease_seconds
     while not stopping.is_set():
         if gateway.limiter.adaptive and index >= gateway.limiter.limit:
@@ -184,9 +213,9 @@ async def _consume(
             job = await storage.claim(lease_seconds)
             if job is not None:
                 with timing.attempt(job["id"], job["attempts"]):
-                    await process_job(storage, gateway, profiles, job, memo)
+                    await run_leased(storage, gateway, profiles, job, memo, lease_seconds)
                 continue
-        except OperationalError:
+        except (OperationalError, TimeoutError):
             logger.warning("Database unavailable")
             delay = 2
         await wait_or_stop(stopping, delay)

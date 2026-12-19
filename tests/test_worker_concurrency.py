@@ -15,7 +15,7 @@ from llm.gateway import Gateway, ProviderFailure
 from moderation.profile import ProfileStore
 from storage.postgres import Storage
 from test_stats import SIGNALS, response
-from worker.runner import background_worker
+from worker.runner import background_worker, process_job, run_leased
 
 
 SETTINGS = LLMSettings("groq", "https://example.test", "test-model", "key", 1, max_concurrency=2,
@@ -25,6 +25,27 @@ TEST_DSN = os.environ.get("PGUARD_TEST_DATABASE_URL")
 
 
 class ProviderConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_lease_loss_cancels_pending_cache_retry(self):
+        from dataclasses import replace
+        from cache.memo import SignalMemo
+        from cache.store import MemorySignalCache
+        storage = AsyncMock(spec=Storage)
+        storage.renew.return_value = False
+        job = dict(id=uuid4(), attempts=1, payload=dict(message_id="m", version=1, text="Example"))
+        async with httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda _: httpx.Response(429, headers={"Retry-After": "10"})
+        )) as client, SignalMemo(MemorySignalCache(1)) as memo:
+            gateway = Gateway(replace(SETTINGS, max_retries=1), client)
+            await asyncio.wait_for(run_leased(storage, gateway, ProfileStore(), job, memo, 0.3), 2)
+            self.assertFalse(memo.pending)
+            storage.finish.assert_not_awaited()
+            self.assertEqual(gateway.stats.lost_attempts, 1)
+            storage.finish.return_value = False
+            job["attempts"] = 2
+            job["payload"]["single_pass"] = True
+            await process_job(storage, gateway, ProfileStore(), job)
+            self.assertEqual(gateway.stats.lost_attempts, 2)
+
     async def test_semaphore_caps_http_concurrency(self):
         active = peak = 0
 
@@ -50,6 +71,7 @@ class ProviderConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                     await gateway.classify(MESSAGE)
         self.assertEqual(caught.exception.code, "provider_timeout")
         self.assertEqual(caught.exception.timeout_source, "deadline")
+        self.assertEqual(caught.exception.metrics.calls, 0)
         self.assertEqual(gateway.stats.model_calls, 0)
 
     async def test_retry_after_prevents_new_claims_until_cooldown_expires(self):
@@ -124,6 +146,30 @@ class WorkerConcurrencyTests(unittest.IsolatedAsyncioTestCase):
 
     async def collect_batch(self, tenant, jobs):
         return await asyncio.gather(*(self.storage.result(tenant, "test", job) for job in jobs))
+
+    async def test_second_consumer_cannot_reclaim_during_retry_after(self):
+        from dataclasses import replace
+        tenant, jobs = await self.publish_batch(1)
+        job = await self.storage.claim(0.6)
+        self.assertEqual(job["id"], jobs[0])
+        sent = asyncio.Event()
+
+        def handler(_):
+            if not sent.is_set():
+                sent.set()
+                return httpx.Response(429, headers={"Retry-After": "1"})
+            return response(json.dumps(SIGNALS))
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            gateway = Gateway(replace(SETTINGS, max_retries=1), client)
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(run_leased(self.storage, gateway, ProfileStore(), job, None, 0.6))
+                await asyncio.wait_for(sent.wait(), 2)
+                await asyncio.sleep(0.75)
+                self.assertIsNone(await self.storage.claim(1))
+        result, = await self.collect_batch(tenant, jobs)
+        self.assertEqual((result.status, result.attempts), ("completed", 1))
+        self.assertFalse(await self.storage.renew(job["id"], 1, 1))
 
     async def test_parallel_queue_is_faster_and_does_not_duplicate_jobs(self):
         durations = []

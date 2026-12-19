@@ -10,6 +10,7 @@ from .economics import Economics
 class Stats:
     def __init__(self) -> None:
         self.economics = Economics()
+        self.lost_attempts = 0
         self.model_calls = 0
         self.level_zero_reviews = 0
         self.format_retries = 0
@@ -33,6 +34,7 @@ class Stats:
         return {
             "economics": self.economics.snapshot(),
             "model_calls": self.model_calls,
+            "lost_attempts": self.lost_attempts,
             "level_zero_reviews": self.level_zero_reviews,
             "format_retries": self.format_retries,
             "refinement_calls": self.refinement_calls,
