@@ -26,7 +26,7 @@ make down
 **Остановите другие экземпляры с тем же токеном**, даже подключённые к другой базе. Бот подтверждает обновления Telegram. Первый запуск создаёт пустые базы, подключения и история из предыдущего стенда не переносятся. Для независимого теста предпочтителен отдельный тестовый бот.
 
 1. В корневом `.env` укажите `PGUARD_API_KEY`, `LLM_PROVIDER`, параметры провайдера и воркера. Для Telegram с имитацией модели задайте `LLM_PROVIDER=mock`. Для GigaChat нужны его модель и ключ. Реальная классификация может расходовать квоту. См. [пример](../.env.example).
-2. В `apps/telegram-bot/.env` укажите `TG_BOT_TOKEN` и тот же `PGUARD_API_KEY`. В `apps/telegram-bot/config.toml` — ID бота, владельца и настройки поведения по [примеру](../apps/telegram-bot/config.example.toml). Не помещайте ключ модели в окружение бота. Не включайте рабочие секреты в Git или логи.
+2. В `apps/telegram-bot/.env` укажите `TG_BOT_TOKEN` и тот же `PGUARD_API_KEY`. В `apps/telegram-bot/config.toml` — ID бота, режим регистрации, владельца для `private` и настройки поведения по [примеру](../apps/telegram-bot/config.example.toml). Не помещайте ключ модели в окружение бота. Не включайте рабочие секреты в Git или логи.
 3. Выполните `make local`. На первом запуске `make init-local` создаёт `deploy/.env` с тремя случайными паролями и правами 0600. Повторно файл не перезаписывается. Не теряйте его: смена файла не меняет пароли в непустом томе. В [local](compose.local.yaml) Compose заменяет оба адреса БД и передаёт соответствующий пароль через `PGPASSWORD`. Для бота `PGUARD_API_URL=http://api:8000` заменяет адрес из TOML, не изменяя файл. Не экспортируйте переменные `PGD_*_PASSWORD` в оболочку: они имеют приоритет над файлом.
 4. Проверьте `make status MODE=local`. После готовности трёх контейнеров откройте личный чат, отправьте `/start` и подключите тестовую пару канала и группы. Настройки удаления самой пары по умолчанию выключены.
 
@@ -85,3 +85,13 @@ make restore FILE=deploy/backups/ИМЯ_КОПИИ.age
 ## Production — только шаблон
 
 [compose.prod.yaml](compose.prod.yaml) объединяется только с [общим файлом](compose.yaml) из `deploy/`, не с корневым dev-проектом. Нужны `deploy/release.env` и `deploy/config/{postgres.env,api.env,telegram-bot.env,telegram-bot.toml}` по соответствующим примерам. В TOML укажите `http://api:8000`, обеспечьте чтение файла UID 10002. Укажите три разных пароля, соответствующие им DSN и один внутренний ключ для API и бота. Проверка структуры: `docker compose --env-file deploy/release.env -f deploy/compose.yaml -f deploy/compose.prod.yaml config -q`. Не запускать на рабочем потоке до [приёмки](../docs/deployment.md).
+
+### Подключение без ID оператора
+
+Для первого подключения через `/start` задайте в `deploy/config/telegram-bot.toml` режим `public` по [инструкции бота](../apps/telegram-bot/README.md#регистрация-владельцев). Для допуска по одноразовой ссылке выберите `invite`. Удалите строку с демонстрационным `owner_id`. Старый конфиг без `registration` сохраняет закрытый режим. При обновлении сделайте копию БД до запуска контейнера с миграцией 018.
+
+Для `invite` запустите в терминале на VPS после старта контейнера следующую команду. Для отзыва замените `invite` в конце на `revoke-invite НОМЕР`. Команды не запускают второй polling.
+
+```bash
+docker compose --env-file deploy/release.env -f deploy/compose.yaml -f deploy/compose.prod.yaml exec telegram-bot python main.py invite
+```
