@@ -35,6 +35,10 @@ LEGACY_SIGNAL_SCHEMA_VERSIONS = {
     "politics": LEGACY_VERDICT_SCHEMA_VERSIONS,
     "identity_attack": LEGACY_VERDICT_SCHEMA_VERSIONS | {"4", "6"},
 }
+# Schemas 7–9 shipped with these six scores. Extensions may be absent
+# from historical JSONB, but the live provider contract stays strict.
+BASE_SCORES = frozenset({"profanity", "negative_intensity", "spam", "harassment", "politics", "identity_attack"})
+EXTENSION_SCORES = set(REGISTRY.codes) - BASE_SCORES
 SignalName = Literal[*REGISTRY.codes]
 VerdictAction = Literal["skip", "review", "delete"]
 JobStatus = Literal["queued", "running", "completed", "needs_review", "failed"]
@@ -154,7 +158,7 @@ def build_signals_model(
     for item in registry.classes:
         score = Annotated[int, Field(strict=True, ge=0, le=item.max_score)]
         # Only stored verdicts from before the class was introduced may report it as unevaluated.
-        fields[item.code] = (score | None if for_storage and item.code in LEGACY_SIGNAL_SCHEMA_VERSIONS else score, ...)
+        fields[item.code] = (score | None if for_storage and (item.code in LEGACY_SIGNAL_SCHEMA_VERSIONS or item.code not in BASE_SCORES) else score, ...)
     if track_uncertainty:
         classes = Literal[*registry.codes]
         fields["uncertain_signals"] = (list[classes], Field(max_length=len(registry.codes)))
@@ -245,6 +249,30 @@ class FilteredVerdict(VerdictBase):
     signals: None = None
 
 
+def require_extension_scores(verdict):
+    if verdict.registry_digest in REGISTRY.compatible_digests:
+        for code in EXTENSION_SCORES:
+            if getattr(verdict.signals, code) is None:
+                raise ValueError(f"{code} score is required for the active registry")
+    return verdict
+
+
+if EXTENSION_SCORES:
+    StoredScores = create_model(
+        "StoredScores", __base__=ScoresOnly,
+        **{code: (ScoresOnly.model_fields[code].rebuild_annotation() | None, ...) for code in EXTENSION_SCORES},
+    )
+
+    class StoredScoresVerdict(ScoresVerdict):
+        signals: StoredScores
+
+        @model_validator(mode="after")
+        def require_current_scores(self):
+            return require_extension_scores(self)
+else:
+    StoredScoresVerdict = ScoresVerdict
+
+
 class StoredVerdict(VerdictBase):
     signals: StoredSignals
 
@@ -253,7 +281,7 @@ class StoredVerdict(VerdictBase):
         for code, legacy_versions in LEGACY_SIGNAL_SCHEMA_VERSIONS.items():
             if self.schema_version not in legacy_versions and getattr(self.signals, code, 0) is None:
                 raise ValueError(f"{code} score is required for new verdicts")
-        return self
+        return require_extension_scores(self)
 
 
 class LocalRuleMatch(Contract):
@@ -282,7 +310,7 @@ class JobResult(Contract):
     is_current: bool
     status: JobStatus
     attempts: int
-    verdict: StoredVerdict | ScoresVerdict | LocalVerdict | None
+    verdict: StoredVerdict | StoredScoresVerdict | LocalVerdict | None
     error: str | None
     created_at: datetime | None = None
     started_at: datetime | None = None

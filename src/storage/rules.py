@@ -54,8 +54,8 @@ async def read_private(conn, tenant, integration, source_key, profile_id, versio
     cur = await conn.execute('''
         SELECT document,profile_digest FROM pg_rule_versions
         WHERE id=%s AND tenant_id=%s AND integration_id=%s AND profile_id=%s
-          AND source_key IS NOT DISTINCT FROM %s AND registry_digest=%s
-    ''', (version_id, tenant, integration, profile_id, source_key, REGISTRY.digest))
+          AND source_key IS NOT DISTINCT FROM %s AND registry_digest=ANY(%s)
+    ''', (version_id, tenant, integration, profile_id, source_key, list(REGISTRY.compatible_digests)))
     row = await cur.fetchone()
     if not row:
         raise UnknownProfile(profile_id)

@@ -2,6 +2,8 @@ import hashlib
 import json
 
 from contracts.models import (
+    EXTENSION_SCORES,
+    REGISTRY,
     LEGACY_SIGNAL_SCHEMA_VERSIONS,
     LEGACY_VERDICT_SCHEMA_VERSIONS,
     JobResult,
@@ -37,6 +39,8 @@ def decode_job_result(row: dict) -> JobResult:
             and version in old_versions
             and code not in signals
         }
+        if isinstance(signals, dict) and verdict.get("registry_digest") not in REGISTRY.compatible_digests:
+            missing.update(dict.fromkeys(EXTENSION_SCORES.difference(signals)))
         if version in LEGACY_VERDICT_SCHEMA_VERSIONS or missing:
             verdict = dict(verdict)
             if version in LEGACY_VERDICT_SCHEMA_VERSIONS:

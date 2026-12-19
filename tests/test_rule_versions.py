@@ -62,6 +62,17 @@ class RuleVersionTests(unittest.IsolatedAsyncioTestCase):
     async def post(self, path, data):
         return await self.client.post('/v1/' + path, headers=AUTHORIZATION, json=data)
 
+    async def test_legacy_registry_snapshot_and_changed_definitions(self):
+        from dataclasses import replace
+        from contracts.models import REGISTRY
+        with patch("storage.rules.REGISTRY", replace(REGISTRY, digest=REGISTRY.legacy_digest)):
+            legacy = await self.create(RULES)
+        data = {"text": "test", "profile_ref": legacy.model_dump(mode="json")}
+        self.assertEqual((await self.post("classify", data)).status_code, 200)
+        data["profile_ref"] = self.ref.model_dump(mode="json")
+        with patch("storage.rules.REGISTRY", replace(REGISTRY, digest="v2-other")):
+            self.assertEqual((await self.post("classify", data)).status_code, 422)
+
     async def test_scope_and_immutability(self):
         ref = self.ref.model_dump(mode='json')
         data = {'text': 'маркер', 'profile_ref': ref}

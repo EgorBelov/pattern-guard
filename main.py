@@ -9,8 +9,11 @@ if __name__ == "__main__":
 
 from settings import env_text, load_config
 
+# ASGI imports contracts (and builds their registry) before lifespan starts.
 if __name__ == "__main__":
     load_config(project_dir)
+else:
+    load_config()
 
 import httpx
 from fastapi import FastAPI

@@ -63,6 +63,12 @@ class Registry:
     digest: str
     classes: tuple[ClassDefinition, ...]
     fragments: tuple[str, ...]
+    legacy_digest: str
+
+    @property
+    def compatible_digests(self) -> tuple[str, str]:
+        # Before v2 only the JSON was recorded. Never equate two v2 revisions.
+        return self.digest, self.legacy_digest
 
     @property
     def codes(self) -> tuple[str, ...]:
@@ -92,7 +98,10 @@ def load_registry(path: Path) -> Registry:
     except (OSError, ValueError) as exc:
         raise ValueError(f'invalid class registry {path}: {exc}') from exc
     canonical = json.dumps(raw, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
-    return Registry(document.version, hashlib.sha256(canonical.encode()).hexdigest()[:12], active, tuple(fragments))
+    legacy = hashlib.sha256(canonical.encode()).hexdigest()[:12]
+    effective = json.dumps([canonical, fragments], ensure_ascii=False, separators=(',', ':'))
+    digest = 'v2-' + hashlib.sha256(effective.encode()).hexdigest()[:12]
+    return Registry(document.version, digest, active, tuple(fragments), legacy)
 
 
 @lru_cache(maxsize=1)
