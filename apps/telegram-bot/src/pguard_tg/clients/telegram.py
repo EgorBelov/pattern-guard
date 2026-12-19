@@ -50,7 +50,7 @@ class TelegramClient:
                            status=status, retryable=status == 429 or status >= 500,
                            retry_after=delay if type(delay) is int and delay > 0 else 0)
         result = data.get('result')
-        if method in ('answerCallbackQuery', 'deleteMessage', 'setMyCommands', 'setChatMenuButton') and result is True:
+        if method in ('answerCallbackQuery', 'deleteMessage', 'setMyCommands', 'setChatMenuButton', 'setMyDescription') and result is True:
             return result
         if not isinstance(result, list if polling else dict):
             raise ApiError('telegram_protocol')
@@ -86,6 +86,12 @@ class TelegramClient:
         await self._call('editMessageText', chat_id=chat_id, message_id=mid, text=text,
                          reply_markup=markup or {'inline_keyboard': []},
                          **({'parse_mode': parse_mode, 'link_preview_options': {'is_disabled': True}} if parse_mode else {}))
+
+    async def setup_description(self):
+        current = await self._call('getMyDescription')
+        if current.get('description') == '':
+            await self._call('setMyDescription', description=(
+                'Помогу проверить посты и комментарии. Нажмите «Старт», чтобы подключить канал или чат.'))
 
     async def menu(self, user, commands):
         await self._call('setMyCommands', scope={'type': 'chat', 'chat_id': user},

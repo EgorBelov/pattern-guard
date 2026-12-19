@@ -52,8 +52,10 @@ class Screen:
     deadline: datetime | None = None
     revision: str = field(default_factory=lambda: secrets.token_hex(10))
 
+    pending_delete: bool = False
+
     async def bind(self, conn, user, mid, now):
-        allowed = []
+        allowed = ['outcome'] if self.pending_delete else []
         for row in self.markup['inline_keyboard']:
             for key in row:
                 if 'callback_data' in key:
@@ -112,7 +114,10 @@ async def prepare(conn, dialog, telegram, settings, now):
         view = await cur.fetchone()
     if not view or int(match[2]) >= len(view['actions']):
         return None
-    return view, view['actions'][int(match[2])]
+    operation = view['actions'][int(match[2])]
+    if operation == 'outcome':
+        return None
+    return view, operation
 
 
 async def card(conn, dialog, telegram, settings, now, view, op, channels):
@@ -193,7 +198,9 @@ async def card(conn, dialog, telegram, settings, now, view, op, channels):
                     return result('Проверка завершена. Пост оставлен.', keyboard([button('Следующее', 'next'), home]))
                 markup = render.question(row)
                 markup['inline_keyboard'].append([back, home])
-                return result(render.closed(row) + '\nУкажите причину или пропустите.', markup)
+                question = result(render.closed(row) + '\nУкажите причину или пропустите.', markup)
+                question.pending_delete = choice == 'delete'
+                return question
         if not row['actionable']:
             return stale()
         text, markup = render.card(row, details=action == 'i', delete=bool(offer), now=now)
@@ -269,4 +276,45 @@ async def cleanup_once(pool, telegram, clock=lambda: datetime.now(UTC)):
                 return 1
             async with conn.transaction():
                 await retire(conn, user, now)
+    return 1
+
+
+async def result_once(pool, telegram, clock=lambda: datetime.now(UTC)):
+    """Refresh a pending deletion only while the matching question is on screen."""
+    async with pool.connection() as conn:
+        item = await (await conn.execute("""
+            SELECT p.user_id,p.message_id,p.revision,p.page_after,p.channel,n.case_id
+            FROM moderator_panels p JOIN notifications n ON n.moderator_id=p.user_id AND n.chat_message_id=p.message_id
+            JOIN moderation_actions a ON a.case_id=n.case_id
+            WHERE n.in_panel AND n.asking AND a.status NOT IN ('pending','sending')
+              AND p.actions->>0='outcome' AND p.check_at<=%s LIMIT 1
+        """, (clock(),))).fetchone()
+        if not item:
+            return 0
+        user, mid, rev, after, channel, cid = item
+        row = await cases.get(conn, cid, user, clock())
+        if row:
+            try:
+                await require_access(telegram, row['channel_id'], row['chat_id'], user)
+            except ApiError:
+                row = None
+        async with lock(user):
+            async with conn.transaction():
+                checked = await conn.execute("""SELECT 1 FROM moderator_panels WHERE user_id=%s AND revision=%s
+                                                FOR UPDATE""", (user, rev))
+                if not await checked.fetchone():
+                    return 1
+                if not row:
+                    await retire(conn, user, clock())
+                    return 1
+                markup = render.question(row)
+                markup['inline_keyboard'].append([button('‹ К очереди', f'page:{after}'), button('В меню', 'home')])
+                screen = Screen(render.closed(row) + '\nУкажите причину или пропустите.', markup, after, channel)
+                await screen.bind(conn, user, mid, clock())
+            try:
+                await telegram.edit(user, mid, screen.text, markup, parse_mode='HTML')
+            except ApiError as exc:
+                await retire(conn, user, clock())
+                if exc.status == 429:
+                    raise
     return 1

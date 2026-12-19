@@ -34,6 +34,8 @@ class Panels(DeleteFlow):
         await self.press('Да, удалить')
         await self.execute()
         self.assertEqual(self.deletes, [{'chat_id': GROUP, 'message_id': 83}])
+        await panels.result_once(self.pool, self.telegram, self.clock)
+        self.assertIn('Комментарий удалён', self.edits[-1]['text'])
         await self.press('Пропустить')
         self.assertEqual(await self.scalar('SELECT answer FROM case_answers'), 'skip')
         self.assertEqual(total, len(self.sent))

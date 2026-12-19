@@ -40,8 +40,10 @@ async def status(conn, sources, guard, now, settings, details=False):
         WHERE d.primary_id=ANY(%s)
     ''', (channels,))).fetchone()
     poll, = await (await conn.execute('SELECT last_poll_at FROM polling_state')).fetchone()
+    ready = False
     try:
         info = await guard.status()
+        ready = info.accepting_messages and info.workers_active > 0
         mode = 'принимает' if info.accepting_messages else 'не принимает'
         api = f'API доступен · очередь {mode} задания · воркеров: {info.workers_active}'
         if any(not p['profile_version_id'] and p['profile_id'] not in info.profiles for p in sources):
@@ -52,9 +54,9 @@ async def status(conn, sources, guard, now, settings, details=False):
     paused = sum(p['state'] == 'paused' for p in sources)
     state = f'Работает: {len(sources) - paused} · на паузе: {paused}'
     if paused:
-        state += '\nВозобновить: /connections → Настроить → Возобновить'
+        state += '\nИсточники → Настройки → Управление → Возобновить'
     if not details:
-        health = 'Проверка работает' if api.startswith('API доступен · очередь принимает') and info.workers_active else 'Проверка задерживается. Повторите позже.'
+        health = 'Проверка работает' if ready else 'Проверка задерживается. Повторите позже.'
         if 'Внимание' in api:
             health = 'Проверьте выбранные профили в источниках.'
         return reply(f'{state}\n{health}\nВ обработке: {jobs} · ожидание отправки: {max(0, delay)} с',

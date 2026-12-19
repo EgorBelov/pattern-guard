@@ -32,7 +32,7 @@ def _line(row, now):
     if row['stale'] or status == 'superseded':
         icon = '🔁'
     elif row['skip_reason']:
-        icon, notes = '—', row['skip_reason']
+        icon, notes = '—', 'Пропущено'
     elif status in ('pending_submit', 'submitted', 'stalled', None):
         icon = '⏳'
     elif status == 'completed' and row['recommendation'] in ('allow', 'review'):
@@ -41,11 +41,10 @@ def _line(row, now):
         notes = ', '.join(label for code, label in LABELS.items() if code in matched)
         if not notes and row['recommendation'] == 'review':
             notes = 'Локальное правило' if row['reason'] == 'local_rule' else REASONS.get(row['reason'], 'Проверка')
+    elif status == 'needs_review':
+        icon, notes = '⚠', 'Без оценки'
     else:
-        icon = '❌'
-        notes = row['error'] or status
-        if not re.fullmatch('[a-z0-9_]{1,64}', notes):
-            notes = status
+        icon, notes = '❌', 'Проверка не завершена'
     received = row['received_at']
     source = KINDS[row['kind']].lower()
     if 'chat_id' in row:

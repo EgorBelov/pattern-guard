@@ -102,6 +102,10 @@ async def _repeat(step, interval=0.5, *, wake=None):
 
 async def serve(pool, owner, telegram, guard, settings, stop):
     await check_telegram(telegram, settings)
+    try:
+        await telegram.setup_description()
+    except ApiError as exc:
+        logger.warning('description_unavailable code=%s', exc.code)
     async with pool.connection() as conn:
         await inbox.bind_chats(conn, settings)
         await cards.recover(conn)
@@ -178,6 +182,7 @@ async def serve(pool, owner, telegram, guard, settings, stop):
                 _repeat(lambda: feedback.finalize_once(pool)), _repeat(lambda: feedback.send_once(pool, guard)),
                 _repeat(lambda: menu.sync(pool, telegram, settings, installed), 5),
                 _repeat(lambda: redact_once(pool, telegram), 5),
+                _repeat(lambda: panels.result_once(pool, telegram), 1),
                 _repeat(lambda: panels.cleanup_once(pool, telegram), 1),
                 _repeat(lambda: digest.refresh_once(pool, telegram), 1),
                 _repeat(lambda: stream.refresh_once(pool, telegram, settings)),
