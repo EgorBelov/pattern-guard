@@ -34,11 +34,22 @@ async def process_job(
         # A previous worker may have sent the request before losing its lease.
         await storage.finish(job_id, attempt, "needs_review", error="single_pass_interrupted")
         return
+    single = message.single_pass
     try:
         pinned = None
         if job.get("rule_id"):
             async with storage.pool.connection() as conn:
                 pinned = await load_version(conn, job["tenant_id"], job["integration_id"], message, job["rule_id"])
+        profile = pinned
+        if profile is None and not message.profile_ref:
+            profile = profiles.resolve(message.profile_id)
+        if profile is not None and profile.profile.actions is not None:
+            single = True
+        if single and attempt > 1:
+            # Action profiles also use one-pass classification even when the
+            # source has not enabled auto-deletion and did not set single_pass.
+            await storage.finish(job_id, attempt, "needs_review", error="single_pass_interrupted")
+            return
         history = (History(storage, job["tenant_id"], job["integration_id"], job["queue"])
                    if "tenant_id" in job else None)
         verdict = await observed_classification(classify_message, gateway, message, profiles,
@@ -53,7 +64,7 @@ async def process_job(
     except ProviderFailure as exc:
         logger.warning("job=%s attempt=%s error=%s", job_id, attempt, exc.code)
         cycle_attempt = attempt - job.get("retry_base", 0)
-        if message.single_pass:
+        if single:
             await storage.finish(job_id, attempt, "needs_review", error=exc.code)
         elif exc.temporary and cycle_attempt < MAX_ATTEMPTS:
             delay = max(exc.retry_after, 2**cycle_attempt + random.uniform(0, 1))

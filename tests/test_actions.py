@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import httpx
 from pydantic import ValidationError
@@ -10,7 +11,9 @@ from llm.gateway import Gateway, ModelResult
 from moderation.attention import decide
 from moderation.classifier import classify_message
 from moderation.profile import LoadedProfile, Profile, ProfileStore, digest, effective_actions, legacy_actions
+from storage.postgres import Storage
 from test_stats import SIGNALS
+from worker.runner import process_job
 
 
 DEFAULT = ProfileStore().resolve('default')
@@ -150,3 +153,29 @@ class ActionClassifierTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((verdict.action, verdict.recommendation, verdict.model_calls),
                          ('review', 'review', 0))
         self.assertFalse(classify.await_count)
+
+
+class ActionWorkerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_action_profile_job_is_not_retried_even_without_single_pass_flag(self):
+        calls = []
+
+        def handler(_request):
+            calls.append(1)
+            return httpx.Response(429)
+
+        profile = Profile.model_validate({'actions': effective_actions(DEFAULT.profile)})
+        store = ProfileStore({'edited': profile})
+        payload = {'message_id': 'm1', 'version': 1, 'text': 'Example text', 'profile_id': 'edited'}
+        settings = LLMSettings('groq', 'https://example.test', 'test-model', 'key', 1)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            gateway = Gateway(settings, client)
+            job_id = uuid4()
+            storage = AsyncMock(spec=Storage)
+            await process_job(storage, gateway, store, {'id': job_id, 'attempts': 1, 'payload': payload})
+            storage.finish.assert_awaited_with(job_id, 1, 'needs_review', error='provider_http_429')
+            self.assertEqual(calls, [1])
+
+            storage = AsyncMock(spec=Storage)
+            await process_job(storage, gateway, store, {'id': job_id, 'attempts': 2, 'payload': payload})
+            storage.finish.assert_awaited_with(job_id, 2, 'needs_review', error='single_pass_interrupted')
+            self.assertEqual(calls, [1])
