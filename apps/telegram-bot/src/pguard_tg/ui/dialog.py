@@ -53,6 +53,8 @@ def parse(update, *, rule_replies=False):
                 or not positive(message.get('date')) or 'inline_message_id' in raw or not isinstance(raw.get('id'), str)):
             return None
         return Dialog(actor['id'], data, message['message_id'], callback=True)
+    if isinstance(message.get('users_shared'), dict):
+        return Dialog(actor['id'], 'users_shared', message['message_id'], message['users_shared'])
     shared = message.get('chat_shared')
     if isinstance(shared, dict):
         return Dialog(actor['id'], 'shared', message['message_id'], shared)

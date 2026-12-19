@@ -5,7 +5,7 @@ from html import escape
 from ..app.diagnostics import require_access
 from ..clients.common import ApiError
 from ..db import cases, connections as db, registration, rules as rule_db
-from . import audit, connections, decisions, menu, rules, stream
+from . import audit, connections, decisions, menu, rules, stream, team
 from .dialog import DENIED, parse, reply
 from .render import KINDS, button, keyboard, short, topic
 
@@ -84,6 +84,8 @@ async def status(conn, sources, guard, now, settings, details=False):
 
 async def _prepare(conn, dialog, telegram, settings, guard, now):
     user, command = dialog.user, dialog.command
+    if command.startswith(('t:', '/start team_')) or command in ('users_shared', '/teamlink'):
+        return await team.prepare(conn, dialog, telegram, settings, guard, now)
     handler = await audit.prepare(conn, dialog, telegram, settings, guard, now)
     if handler is not None:
         return handler
@@ -107,7 +109,7 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
     if (command.startswith('e:') and dialog.callback) or (command == 'rule_input' and not dialog.callback):
         return await rules.prepare(conn, dialog, telegram, settings, guard, now)
     if command.startswith(('c:', '/profile ', '/add ', '/remove ')):
-        return await connections.manage(conn, dialog, telegram, settings, guard)
+        return await connections.manage(conn, dialog, telegram, settings, guard, now)
     sources = await accessible(conn, telegram, user)
     if not setup and not sources and not invitation:
         if command == '/start' and tg.registration == 'invite':

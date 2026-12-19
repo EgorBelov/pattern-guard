@@ -50,6 +50,7 @@ async def selection(conn, dialog, telegram, settings, guard, now):
         return start_selection(user, command == 'connect_chat')
     if command == '/cancel':
         async def cancel(conn, now):
+            await conn.execute('DELETE FROM team_requests WHERE owner_id=%s', (user,))
             await conn.execute('DELETE FROM connection_requests WHERE user_id=%s', (user,))
             return 'Подключение отменено.', REMOVE
         return cancel
@@ -196,7 +197,7 @@ def panel(pair, settings, notice=None, section="show"):
     return '\n'.join(lines), keyboard(*rows)
 
 
-async def manage(conn, dialog, telegram, settings, guard):
+async def manage(conn, dialog, telegram, settings, guard, now=None):
     user = dialog.user
     click = re.fullmatch(r'c:(-[0-9]{1,18}):([0-9]{1,18}):([a-z_]+|[py][0-9a-f]{16})', dialog.command)
     command = re.fullmatch(r'/(profile|add|remove) (-[0-9]{1,18}) (\S{1,128})', dialog.command)
@@ -227,12 +228,11 @@ async def manage(conn, dialog, telegram, settings, guard):
     if op.startswith('ask_delete_') and op[4:] in dict(switches(pair)) and not pair[op[4:]]:
         return reply(f'Разрешить модераторам действие «{dict(switches(pair))[op[4:]]}» после подтверждения?',
                      keyboard([button('Да, разрешить', rules.link(pair, op[4:])), back]))
-    if op == 'team':
-        return reply(f"Модераторы: {', '.join(map(str, pair['moderators']))}\n"
-                     f"Проверяющие: {short(', '.join(map(str, pair['reviewers'])) or 'нет', 1100)}\n\n"
-                     'Модераторы с правами Telegram могут удалять сообщения при включённых переключателях.\n'
-                     f'Добавить: /add {cid} ID\nУбрать: /remove {cid} ID\n\n'
-                     f'Независимая проверка: /reviewer {cid} ID\nСнять: /unreviewer {cid} ID', keyboard([back]))
+    if op in ('team', 'add_mod', 'add_rev'):
+        from . import team
+        if op == 'team':
+            return await team.screen(conn, pair, now)
+        return team.begin(pair, op == 'add_rev')
     if op == 'disconnect':
         return reply('Отключить источник и остановить обработку? История останется в БД.',
                      keyboard([button('Да, отключить', f"c:{cid}:{pair['revision']}:off"),
