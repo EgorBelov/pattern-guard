@@ -184,11 +184,13 @@ async def respond(conn, telegram, user, update, response):
     if dialog:
         text, markup = response
         command = dialog.command.split(' ', 1)[0]
-        navigation = command in ('connections', '/connections', 'more', '/status', '/status_full', '/pending', '/stats', '/stats_full', '/help')
+        navigation = command.startswith('source:') or command in ('connections', '/connections', 'more', '/status', '/status_full', '/pending', '/stats', '/stats_full', '/help')
         if navigation and text != DENIED:
             rows = markup['inline_keyboard'] if markup else []
             back = {'/stats_full': dialog.command.replace('/stats_full', '/stats'), '/status_full': '/status',
                     '/status': 'more', '/help': 'more'}.get(command)
+            if command == '/stats' and ' ' in dialog.command:
+                back = 'source:' + dialog.command.split()[-1]
             nav = [button('‹ Назад', back)] if back else []
             markup = keyboard(*rows, nav + [button('‹ В меню', 'home')])
             response = text, markup

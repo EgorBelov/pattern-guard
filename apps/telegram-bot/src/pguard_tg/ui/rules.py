@@ -107,15 +107,18 @@ def screen(source, draft, previous=None, notice=None):
                 mark = ' •' if levels[code] != draft['original'][code] else ''
                 rows.append([key(f'{LABELS[code]}: {value(code, levels[code])}{mark}', f'pick{i}')])
             rows.append([key('Локальные правила' + (' •' if draft.get('local') != draft.get('original_local') else ''),
-                             'local'), key('История', 'history')])
+                             'local')])
             if changed(draft):
                 rows.append([key('Проверить изменения', 'check')])
-            rows.append([button('Шаблоны', link(source, 'profiles')), key('Сбросить на default', 'reset')])
+
     rows.append([key('Отмена', 'cancel')])
 
     async def save(conn, now):
         if not await db.save(conn, source, token, draft, now, previous):
             return STALE, None
+        deadline = await (await conn.execute('SELECT expires_at FROM rule_drafts WHERE token=%s', (token,))).fetchone()
+        if deadline:
+            lines.append(f'До конца редактирования · {max(0, int((deadline[0]-now).total_seconds()))} с')
         return '\n\n'.join(lines), keyboard(*rows)
     return save
 
@@ -144,7 +147,7 @@ async def current(source, guard, *, expected_request=None):
     return draft
 
 
-async def open_editor(source, guard):
+async def open_editor(source, guard, *, conn=None, history=False):
     if not guard.rules_key:
         return reply('Редактор не настроен. Нужен отдельный ключ управления в API и боте.',
                      keyboard([button('‹ Настройки', link(source, 'show'))]))
@@ -155,6 +158,8 @@ async def open_editor(source, guard):
             return reply('Правила недоступны. Проверьте ключ редактора, версию API и профиль.',
                          keyboard([button('‹ Настройки', link(source, 'show'))]))
         raise
+    if history:
+        return await browse(conn, source, guard, draft, None, 'history')
     return screen(source, draft)
 
 
@@ -282,7 +287,12 @@ async def prepare(conn, dialog, telegram, settings, guard, now):
     draft = source['draft']
     if source['revision'] != source['draft_revision']:
         return await conflict(source, guard, draft)
-    if op == 'cancel':
+    if op == 'cancel' and 'levels' in draft and changed(draft):
+        return reply('Выйти без сохранения изменений?', keyboard(
+            [button('Да, выйти', action(token, 'discard')), button('Продолжить', action(token, 'resume'))]))
+    if op == 'resume':
+        return screen(source, draft, token)
+    if op in ('cancel', 'discard'):
         async def cancel(conn, now):
             if not await db.consume(conn, source, token, now):
                 return STALE, None
@@ -356,7 +366,7 @@ async def prepare(conn, dialog, telegram, settings, guard, now):
         draft['levels'][code] = int(op[-1])
     elif op == 'reset':
         if not settings.telegram.configured_operator(dialog.user) and settings.service.profile_id != 'default':
-            return reply('Сброс на default недоступен для этого профиля.')
+            return reply('Возврат к стандартным правилам недоступен для этого профиля.')
         return await template(source, guard, 'default', token)
     elif re.fullmatch('pick[0-5]', op):
         draft['selected'] = CODES[int(op[-1])]

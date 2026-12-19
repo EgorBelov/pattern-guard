@@ -140,17 +140,24 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
             return menu.home(sources, connect, dict(counts))
         return show_home
     if command in ('connections', '/connections'):
-        rows = []
-        for p in sources:
+        rows, lines = [], ['<b>Источники</b>']
+        for index, p in enumerate(sources, 1):
             cid = db.primary_id(p)
-            state = connections.STATES[p['state']]
-            label = f"{connections.label(p)} · {state}"
-            row = [button(label, f'/pending 0 {cid}')]
-            if p['owner_id'] == user:
-                row.append(button('Настроить', f"c:{cid}:{p['revision']}:show"))
-            row.append(button('Статистика', f'/stats {cid}'))
-            rows.append(row)
-        return reply('Мои подключения · нажмите на источник для просмотра очереди.', keyboard(*rows, connect))
+            label = connections.label(p)
+            lines.append(f"{index}. {escape(label)} · {connections.STATES[p['state']]}")
+            rows.append([button(f'{index}. {short(label, 30)}', f'source:{cid}')])
+        return reply('\n'.join(lines), keyboard(*rows, connect))
+    if dialog.callback and (match := re.fullmatch(r'source:(-[0-9]{1,18})', command)):
+        cid = int(match[1])
+        if cid not in channels:
+            return reply(DENIED)
+        p = sources[channels.index(cid)]
+        rows = [[button('На проверке', f'/pending 0 {cid}'), button('Статистика', f'/stats {cid}')]]
+        if p['owner_id'] == user:
+            rows.append([button('Настройки', f"c:{cid}:{p['revision']}:show")])
+        title = p['channel_title'] or p['group_title'] or str(cid)
+        return reply(f"{escape(title)} · {connections.STATES[p['state']]}",
+                     keyboard(*rows, [button('‹ Источники', 'connections')]))
     if command in ('/status', '/status_full'):
         if not sources:
             return reply('Нет доступных подключений. Откройте /connections.')

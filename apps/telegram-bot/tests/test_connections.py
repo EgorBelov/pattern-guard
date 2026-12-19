@@ -175,9 +175,9 @@ class TestConnections(UIFlow):
     async def test_profile_buttons_and_muted_notifications(self):
         await self.connect()
         await self.click('connections')
-        await self.click(self.edits[-1]['reply_markup']['inline_keyboard'][0][1]['callback_data'])
-        rows = self.edits[-1]['reply_markup']['inline_keyboard']
-        await self.click(next(row[0]['callback_data'] for row in rows if row[0]['text'] == 'Выбрать профиль'))
+        await self.click(self.edits[-1]['reply_markup']['inline_keyboard'][0][0]['callback_data'])
+        for title in ('Настройки', 'Правила', 'Шаблоны'):
+            await self.click(self.rule_button(title))
         await self.click(self.edits[-1]['reply_markup']['inline_keyboard'][1][0]['callback_data'])
         self.assertEqual(await self.scalar('SELECT profile_id FROM connections'), 'tg-test')
         await self.click(self.rule_button('Применить шаблон'))

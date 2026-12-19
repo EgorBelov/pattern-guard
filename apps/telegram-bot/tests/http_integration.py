@@ -29,7 +29,7 @@ class TestHTTP(DeleteFlow):
         self.addAsyncCleanup(self.guard.close)
 
     async def test_editor_http(self):
-        await self.click(f'c:{CHANNEL}:1:rules')
+        await self.click(f'c:{CHANNEL}:1:edit_rules')
         for label in ('Политика', 'Только основная тема', 'Проверить изменения'):
             await self.click(self.rule_button(label))
         self.assertIsNone(await self.scalar('SELECT profile_version_id FROM sources'))
@@ -40,7 +40,7 @@ class TestHTTP(DeleteFlow):
         self.assertEqual(revision, 2)
         history = await self.guard.rules(key, 'history', {})
         self.assertEqual([x['version_id'] for x in history['versions']], [str(version)])
-        await self.click(f'c:{CHANNEL}:2:rules')
+        await self.click(f'c:{CHANNEL}:2:edit_rules')
         self.rule_button('Политика: Только основная тема')
         await self.receive(SCENARIO['updates'][0])
         self.assertEqual(await self.scalar("SELECT payload->'profile_ref'->>'version_id' FROM submissions"), str(version))
@@ -185,7 +185,7 @@ class TestHTTP(DeleteFlow):
                 await poll_once(self.pool, self.guard, self.settings, clock=self.clock)
                 await asyncio.sleep(.1)
         before = await self.rows('SELECT id,result FROM submissions')
-        await self.click(f'c:{CHANNEL}:1:rules')
+        await self.click(f'c:{CHANNEL}:1:edit_rules')
         await choose('Локальные правила', 'Стоп-слова', 'Добавить')
         await answer('реклам*')
         await sent_choice('Добавить')

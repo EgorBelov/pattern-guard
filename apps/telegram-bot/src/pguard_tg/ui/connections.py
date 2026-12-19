@@ -126,9 +126,10 @@ async def selection(conn, dialog, telegram, settings, guard, now):
         if not await db.activate(conn, user, channel, group, profile, chat_type=chat_type):
             return 'Источник уже закреплён за подключением.', REMOVE
         await cases.backfill(conn, now, channels=[cid])
-        if not channel:
-            return 'Чат подключён. Управление: /connections', REMOVE
-        return 'Канал подключён. Управление: /connections', REMOVE
+        source, = await db.sources(conn, user=user, chat=cid)
+        return ('Канал подключён.' if channel else 'Чат подключён.',
+                keyboard([button('Открыть настройки', f"c:{cid}:{source['revision']}:show")],
+                         [button('‹ В меню', 'home')]))
     return save
 
 
@@ -158,7 +159,7 @@ def switches(source):
         yield 'delete_chat', 'Удаление сообщений чата'
 
 
-def panel(pair, settings, notice=None):
+def panel(pair, settings, notice=None, section="show"):
     cid = db.primary_id(pair)
     prefix = f"c:{cid}:{pair['revision']}:"
     active = pair['state'] == 'active'
@@ -174,14 +175,24 @@ def panel(pair, settings, notice=None):
         lines.append('Удаление выключено в конфигурации бота.')
     if notice:
         lines.append('\n' + escape(notice))
+    def key(title, op):
+        return button(title, prefix + op)
+
     rows = []
-    for key, title in switches(pair):
-        rows.append([button(f"{title}: {'✅ вкл' if pair[key] else '◻ выкл'}", prefix + key)])
-    rows += [[button('Правила', prefix + 'rules')],
-             [button('Выбрать профиль', prefix + 'profiles'), button('Команда', prefix + 'team')],
-             [button('Приостановить' if active else 'Возобновить', prefix + ('pause' if active else 'resume')),
-              button('Отключить источник', prefix + 'disconnect')],
-             [button('‹ Мои подключения', 'connections'), button('Обновить', prefix + 'show')]]
+    if section == 'show':
+        rows = [[key('Что проверять', 'scope'), key('Правила', 'rules')],
+                [key('Команда', 'team'), key('Удаление', 'deletion')],
+                [key('Управление', 'manage')], [button('‹ К источнику', f'source:{cid}')]]
+    elif section == 'manage':
+        rows = [[key('Приостановить' if active else 'Возобновить', 'pause' if active else 'resume')],
+                [key('Отключить источник…', 'disconnect')]]
+    else:
+        for code, title in switches(pair):
+            if code.startswith('delete_') == (section == 'deletion'):
+                op = 'ask_' + code if section == 'deletion' and not pair[code] else code
+                rows.append([key(f"{title}: {'✅ вкл' if pair[code] else '◻ выкл'}", op)])
+    if section != 'show':
+        rows.append([key('‹ Настройки', 'show')])
     return '\n'.join(lines), keyboard(*rows)
 
 
@@ -211,8 +222,11 @@ async def manage(conn, dialog, telegram, settings, guard):
     else:
         await inspect_saved(telegram, settings, pair, user)
     back = button('‹ Настройки', f"c:{cid}:{pair['revision']}:show")
-    if op == 'show':
-        return reply(*panel(pair, settings))
+    if op in ('show', 'scope', 'deletion', 'manage'):
+        return reply(*panel(pair, settings, section=op))
+    if op.startswith('ask_delete_') and op[4:] in dict(switches(pair)) and not pair[op[4:]]:
+        return reply(f'Разрешить модераторам действие «{dict(switches(pair))[op[4:]]}» после подтверждения?',
+                     keyboard([button('Да, разрешить', rules.link(pair, op[4:])), back]))
     if op == 'team':
         return reply(f"Модераторы: {', '.join(map(str, pair['moderators']))}\n"
                      f"Проверяющие: {short(', '.join(map(str, pair['reviewers'])) or 'нет', 1100)}\n\n"
@@ -224,7 +238,16 @@ async def manage(conn, dialog, telegram, settings, guard):
                      keyboard([button('Да, отключить', f"c:{cid}:{pair['revision']}:off"),
                                back]))
     if op == 'rules':
-        return await rules.open_editor(pair, guard)
+        return reply(f"Правила · {escape(pair['profile_id'])}",
+                     keyboard([button('Изменить', rules.link(pair, 'edit_rules'))],
+                              [button('Шаблоны', rules.link(pair, 'profiles')), button('История', rules.link(pair, 'history'))],
+                              [back]))
+    if op in ('edit_rules', 'history'):
+        return await rules.open_editor(pair, guard, conn=conn, history=op == 'history')
+    if op == 'standard':
+        if not settings.telegram.configured_operator(user) and settings.service.profile_id != 'default':
+            return reply('Стандартный шаблон недоступен для этого профиля.')
+        return await rules.template(pair, guard, 'default')
     if op in ('profiles', 'profile') or re.fullmatch('p[0-9a-f]{16}', op):
         names = (await guard.status()).profiles
         operator = settings.telegram.configured_operator(user)
@@ -235,6 +258,8 @@ async def manage(conn, dialog, telegram, settings, guard):
                     for name in names[:30]]
             text = ('Профиль для новых сообщений. Другие профили доступны через /profile.' if operator
                     else 'Начальный шаблон. Свои правила можно задать в редакторе.')
+            if 'default' in names:
+                rows.append([button('Вернуть стандартные правила', rules.link(pair, 'standard'))])
             return reply(text, keyboard(*rows, [back]))
         if command:
             names = [name for name in names if name == command[3]]
@@ -310,10 +335,11 @@ async def manage(conn, dialog, telegram, settings, guard):
             return DENIED, None
         await cases.backfill(conn, now, channels=[cid])
         if op == 'off':
-            return 'Источник отключён.', keyboard([button('Мои подключения', 'connections')])
+            return 'Источник отключён.', keyboard([button('Источники', 'connections')])
         fresh, = await db.sources(conn, user=user, chat=cid)
         notice = 'Сохранено. Для открытого кейса обновите карточку: /case N.' if op.startswith('delete_') else 'Сохранено.'
-        return panel(fresh, settings, notice)
+        section = 'deletion' if op.startswith('delete_') else 'scope' if op in dict(switches(pair)) else 'show'
+        return panel(fresh, settings, notice, section)
     return save
 
 

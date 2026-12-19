@@ -62,8 +62,7 @@ class Tools(UIFlow):
         return httpx.Response(200, json=out)
 
     async def test_unactivated_history_cannot_be_applied(self):
-        await self.click(f'c:{CHANNEL}:1:rules')
-        await self.click(self.rule_button('История'))
+        await self.click(f'c:{CHANNEL}:1:history')
         await self.click(self.rule_button('№1 '))
         self.assertIn('только сравнение', self.edits[-1]['text'], 'orphan offered for rollback')
         token = self.rule_button('‹ К истории')
@@ -74,7 +73,7 @@ class Tools(UIFlow):
 
     async def test_private_input_is_bound_to_prompt_owner_and_rights(self):
         await self.say('/start', OTHER)
-        await self.click(f'c:{CHANNEL}:1:rules')
+        await self.click(f'c:{CHANNEL}:1:edit_rules')
         for label in ('Локальные', 'Стоп-слова', 'Далее', '6. Е', '‹ К списку', 'Добавить'):
             await self.click(self.rule_button(label))
         prompt = len(self.sent)
@@ -99,6 +98,7 @@ class Tools(UIFlow):
         await self.click(next(x['callback_data'] for row in rows for x in row if x['text'].startswith('7. ')))
         self.assertIn('&lt;тест&gt;', self.edits[-1]['text'])
         await self.click(self.rule_button('Отмена'))
+        await self.click(self.rule_button('Да, выйти'))
         self.assertFalse(await self.rows('SELECT 1 FROM rule_drafts'))
         self.assertFalse(await self.rows('SELECT 1 FROM messages'))
 

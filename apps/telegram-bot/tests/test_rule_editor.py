@@ -50,7 +50,7 @@ class Editor(UIFlow):
         return httpx.Response(200, json=result)
 
     async def preview(self):
-        await self.click(f'c:{CHANNEL}:1:rules')
+        await self.click(f'c:{CHANNEL}:1:edit_rules')
         await self.click(self.rule_button('Политика'))
         await self.click(self.rule_button('Любое упоминание'))
         await self.click(self.rule_button('Проверить изменения'))
@@ -60,9 +60,9 @@ class Editor(UIFlow):
     async def test_owner_and_revocation(self):
         await self.say('/start', OTHER)
         await self.say(f'/add {CHANNEL} {OTHER}')
-        await self.click(f'c:{CHANNEL}:2:rules', OTHER)
+        await self.click(f'c:{CHANNEL}:2:edit_rules', OTHER)
         self.assertFalse(await self.rows('SELECT 1 FROM rule_drafts'), 'editor exposed to moderator')
-        await self.click(f'c:{CHANNEL}:2:rules')
+        await self.click(f'c:{CHANNEL}:2:edit_rules')
         for name in ('Спам', 'Выключено', 'Проверить изменения'):
             await self.click(self.rule_button(name))
         token = self.rule_button('Применить')
@@ -76,6 +76,7 @@ class Editor(UIFlow):
     async def test_expiry_cancel_and_conflict(self):
         old = await self.preview()
         await self.click(self.rule_button('Отмена'))
+        await self.click(self.rule_button('Да, выйти'))
         await self.click(old)
         old = await self.preview()
         self.now += timedelta(minutes=5)
@@ -143,7 +144,7 @@ class Editor(UIFlow):
         self.assertNotIn('сохранены', self.edits[-1]['text'])
 
     async def test_six_categories_and_replaced_buttons(self):
-        await self.click(f'c:{CHANNEL}:1:rules')
+        await self.click(f'c:{CHANNEL}:1:edit_rules')
         original = self.rule_button('Мат')
         await self.click(original.replace('pick0', 'apply'))
         for label, choice in [('Мат', 'Выключено'), ('Спам', 'Выключено'), ('Политика', 'Только основная'),

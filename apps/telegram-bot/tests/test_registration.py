@@ -160,7 +160,7 @@ class Registration(UIFlow):
         self.tg.registration = 'private'
         self.tg.owner_id = OTHER
         await self.say('/connections')
-        self.assertIn('Настроить', str(self.sent[-1]))
+        self.assertIn(f'source:{CHANNEL}', str(self.sent[-1]))
         self.assertNotIn('Подключить канал', str(self.sent[-1]))
         await self.click('connect')
         self.assertIn('Недоступно', self.sent[-1]['text'])
