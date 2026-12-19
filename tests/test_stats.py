@@ -73,6 +73,15 @@ class StatsTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("synthetic private sample", logs.output[0])
         self.assertNotIn("fake-provider-key", logs.output[0])
 
+    async def test_partial_retry_usage_is_not_a_total_price(self):
+        replies = iter([response("bad format"), response(json.dumps(SIGNALS), dict(prompt_tokens=5, completion_tokens=2))])
+        async with with_provider(lambda _: next(replies), LLM_PRICE_INPUT_PER_1M="1",
+                                 LLM_PRICE_OUTPUT_PER_1M="2", LLM_RETRY_DELAY_SECONDS="0") as client:
+            verdict = (await client.post("/v1/classify", json={"text": "test"}, headers=AUTH)).json()
+        self.assertEqual(verdict["usage"]["prompt_tokens"], 5)
+        self.assertEqual(verdict["model_calls"], 2)
+        self.assertIsNone(verdict["estimated_cost_usd"])
+
     async def test_missing_usage_and_missing_prices(self):
         options = [None, dict(prompt_tokens=4, completion_tokens=2, total_tokens=6,
                               prompt_tokens_details={"cached_tokens": 1})]

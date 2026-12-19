@@ -53,7 +53,7 @@ async def refine_signals(
         metrics = exc.metrics
         signals = first
     else:
-        metrics = CallMetrics(result.usage, result.latency_ms, result.calls)
+        metrics = CallMetrics(result.usage, result.latency_ms, result.calls, result.cost)
         if result.signals.uncertain_signals:
             status = "unresolved"
             signals = first

@@ -35,7 +35,7 @@ from .prompts import (
 )
 from .request import completion_body, response_format
 from .response import InvalidModelOutput, parse_signals
-from .usage import CallMetrics, combine_attempt_metrics, estimate_cost, read_usage
+from .usage import CallMetrics, combine_metrics, estimate_cost, read_usage
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,7 @@ class ModelResult:
     usage: Usage | None = None
     latency_ms: int | None = None
     calls: int = 1
+    cost: float | None = None
 
 
 class ProviderFailure(Exception):
@@ -140,7 +141,7 @@ class Gateway:
             try:
                 result = await attempt(format_retry)
             except (ProviderFailure, InvalidModelOutput) as exc:
-                total = combine_attempt_metrics([total, exc.metrics])
+                total = combine_metrics([total, exc.metrics])
                 if number >= self.settings.max_retries or not self._retryable(exc):
                     exc.metrics = total
                     raise
@@ -151,8 +152,8 @@ class Gateway:
                 if delay > 0:
                     await asyncio.sleep(delay)
             else:
-                total = combine_attempt_metrics([total, CallMetrics(result.usage, result.latency_ms, result.calls)])
-                return ModelResult(result.signals, total.usage, total.latency_ms, total.calls)
+                total = combine_metrics([total, CallMetrics(result.usage, result.latency_ms, result.calls, result.cost)])
+                return ModelResult(result.signals, total.usage, total.latency_ms, total.calls, total.cost)
         raise AssertionError("retry loop did not return or raise")
 
     async def classify(self, message: MessageWithContext, *, retry_format: bool = False) -> ModelResult:
@@ -225,7 +226,7 @@ class Gateway:
         try:
             signals = parse_signals(payload, local_message, signal_model, gigachat=settings.provider == "gigachat")
             if isinstance(signals, ScoresOnly):
-                return ModelResult(signals, metrics.usage, metrics.latency_ms, metrics.calls)
+                return ModelResult(signals, metrics.usage, metrics.latency_ms, metrics.calls, metrics.cost)
             for entry in signals.evidence:
                 quote = masked.original_quote(entry.quote, message.text, max_length=300)
                 if quote is None:
@@ -240,11 +241,12 @@ class Gateway:
             raise
         finally:
             timing.elapsed("validation_ms", validating)
-        return ModelResult(signals, metrics.usage, metrics.latency_ms, metrics.calls)
+        return ModelResult(signals, metrics.usage, metrics.latency_ms, metrics.calls, metrics.cost)
 
     async def _complete(self, body: dict, *, retry_format: bool, refinement: bool, scores_only: bool = False) -> tuple[object, CallMetrics]:
         settings = self.settings
         latency_ms = None
+        cost = None
         failure = None
         payload = None
         usage = None
@@ -295,11 +297,11 @@ class Gateway:
                 self.stats.record_call(latency_ms, usage)
                 stage = ("scores_only" if scores_only else "refinement" if refinement
                          else "format_retry" if retry_format else "first")
-                self.stats.economics.record(settings.provider, body["model"], stage, usage,
-                                            estimate_cost(settings, usage, body["model"]))
+                cost = estimate_cost(settings, usage, body["model"])
+                self.stats.economics.record(settings.provider, body["model"], stage, usage, cost)
         if latency_ms is not None:
             self.limiter.record(generation, failure.code if failure else None, failure.retry_after if failure else 0)
-        metrics = CallMetrics(usage, latency_ms, 1)
+        metrics = CallMetrics(usage, latency_ms, int(latency_ms is not None), cost)
         if failure is not None:
             self.stats.provider_failures[failure.code] += 1
             failure.metrics = metrics

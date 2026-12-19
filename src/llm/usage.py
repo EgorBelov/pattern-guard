@@ -10,6 +10,7 @@ class CallMetrics:
     usage: Usage | None = None
     latency_ms: int | None = None
     calls: int = 1
+    cost: float | None = None
 
 
 def read_usage(payload: object, provider: str) -> Usage | None:
@@ -27,19 +28,6 @@ def read_usage(payload: object, provider: str) -> Usage | None:
 
 
 def combine_metrics(calls: list[CallMetrics]) -> CallMetrics:
-    # A missing value on any attempt makes the total unknowable.
-    def total(values: list[int | None]) -> int | None:
-        return sum(values) if values and all(value is not None for value in values) else None
-
-    tokens = {
-        name: total([getattr(call.usage, name, None) for call in calls])
-        for name in Usage.model_fields
-    }
-    usage = Usage(**tokens) if any(value is not None for value in tokens.values()) else None
-    return CallMetrics(usage, total([call.latency_ms for call in calls]), sum(call.calls for call in calls))
-
-
-def combine_attempt_metrics(calls: list[CallMetrics]) -> CallMetrics:
     # Retries may have no usage on failed attempts; retain the known usage of
     # successful or partially accounted attempts instead of discarding it.
     def total(values: list[int | None]) -> int | None:
@@ -51,7 +39,10 @@ def combine_attempt_metrics(calls: list[CallMetrics]) -> CallMetrics:
         for name in Usage.model_fields
     }
     usage = Usage(**tokens) if any(value is not None for value in tokens.values()) else None
-    return CallMetrics(usage, total([call.latency_ms for call in calls]), sum(call.calls for call in calls))
+    # Partial usage is useful, but a total price requires every HTTP attempt.
+    prices = [call.cost for call in calls if call.calls]
+    cost = sum(prices) if prices and None not in prices else None
+    return CallMetrics(usage, total([call.latency_ms for call in calls]), sum(call.calls for call in calls), cost)
 
 
 def estimate_cost(settings: LLMSettings, usage: Usage | None, model: str | None = None) -> float | None:

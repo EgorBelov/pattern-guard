@@ -1,3 +1,5 @@
+from psycopg.types.json import Jsonb
+
 from .postgres import Storage
 
 FILTER = """
@@ -7,6 +9,16 @@ FILTER = """
         AND source=coalesce(%s, source) AND profile_id=coalesce(%s, profile_id)
     )
 """
+
+
+async def record_classification(storage: Storage, tenant, integration, source, profile,
+                                outcome, cache_hit, local_rule, signals, calls) -> None:
+    async with storage.pool.connection() as conn:
+        await conn.execute("""
+            INSERT INTO pg_classifications(tenant_id,integration_id,source,profile_id,
+                outcome,cache_hit,local_rule,signals,calls)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        """, (tenant, integration, source, profile, outcome, cache_hit, local_rule, signals, Jsonb(calls)))
 
 
 async def summary(storage: Storage, params: tuple) -> dict:

@@ -36,6 +36,14 @@ class RetrySettingsTests(unittest.TestCase):
             }, clear=True), self.assertRaisesRegex(ValueError, name):
                 LLMSettings.from_env()
 
+    def test_known_usage_survives_missing_refinement_usage(self):
+        from contracts.models import Usage
+        from llm.usage import CallMetrics, combine_metrics
+        known = Usage(prompt_tokens=100, completion_tokens=20)
+        total = combine_metrics([CallMetrics(known, 11), CallMetrics(None, 5)])
+        self.assertEqual(total.usage, known)
+        self.assertEqual((total.calls, total.latency_ms), (2, 16))
+
     def test_lease_covers_model_retries(self):
         settings = LLMSettings("deepseek", "https://example.test", "test", "key", 10,
                                max_retries=2, retry_delay=1.0)

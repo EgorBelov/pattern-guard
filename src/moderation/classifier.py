@@ -9,7 +9,7 @@ from contracts.models import (
 )
 from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure
 from llm.prompts import GUARDED_SCORES_PROMPT_VERSION, SCORES_PROMPT_VERSION
-from llm.usage import CallMetrics, combine_metrics, estimate_cost
+from llm.usage import CallMetrics, combine_metrics
 from moderation.attention import decide
 from moderation.level_zero import match_local_rules
 from moderation.profile import LoadedProfile, ProfileStore, UnknownProfile
@@ -59,7 +59,7 @@ async def classify_message(
         except (InvalidModelOutput, ProviderFailure) as exc:
             calls.append(exc.metrics)
             raise
-        calls.append(CallMetrics(result.usage, result.latency_ms, result.calls))
+        calls.append(CallMetrics(result.usage, result.latency_ms, result.calls, result.cost))
         return result.signals
 
     try:
@@ -117,13 +117,6 @@ async def classify_message(
             if refinement.model_calls:
                 calls.append(refinement_metrics)
         metrics = combine_metrics(calls)
-        # Price each HTTP attempt separately: cache usage may be missing on just one response.
-        prices = [
-            estimate_cost(settings, call.usage, refinement.model
-                          if refinement and refinement.model_calls and i == len(calls) - 1 else settings.model)
-            for i, call in enumerate(calls)
-        ]
-        cost = sum(prices) if prices and None not in prices else None
         decision = decide(
             signals, message.text, profile, context_expected=single or message.context_expected, registry=gateway.registry,
             possible_prompt_injection=possible_prompt_injection,
@@ -149,7 +142,7 @@ async def classify_message(
             usage=metrics.usage,
             latency_ms=metrics.latency_ms,
             model_calls=sum(call.calls for call in calls),
-            estimated_cost_usd=cost,
+            estimated_cost_usd=metrics.cost,
             cache_hit=cache_hit,
             refinement=refinement,
             **metadata,
@@ -158,12 +151,11 @@ async def classify_message(
         if exc.reason not in ("content_filter", "response_filter"):
             raise
         metrics = combine_metrics(calls)
-        prices = [estimate_cost(settings, call.usage, settings.model) for call in calls]
         return FilteredVerdict(
             action="review" if requires_actions else None,
             reason=exc.reason, model=settings.model, prompt_version=prompts.version,
             usage=metrics.usage, latency_ms=metrics.latency_ms, model_calls=sum(call.calls for call in calls),
-            estimated_cost_usd=sum(prices) if prices and None not in prices else None,
+            estimated_cost_usd=metrics.cost,
             cache_hit=cache_hit, **metadata,
         )
     finally:

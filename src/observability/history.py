@@ -3,10 +3,10 @@ import logging
 from dataclasses import dataclass
 
 from psycopg import Error
-from psycopg.types.json import Jsonb
 
 from contracts.models import REGISTRY
 from moderation.profile import UnknownProfile
+from storage.analytics import record_classification
 
 from .economics import current_calls
 
@@ -25,14 +25,11 @@ class History:
         signals = getattr(verdict, "signals", None)
         positive = [code for code in REGISTRY.codes if signals and getattr(signals, code) > 0]
         try:
-            async with self.storage.pool.connection() as conn:
-                await conn.execute("""
-                    INSERT INTO pg_classifications(tenant_id,integration_id,source,profile_id,
-                        outcome,cache_hit,local_rule,signals,calls)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                """, (self.tenant, self.integration, self.source, profile,
-                      getattr(verdict, "recommendation", "error"), bool(getattr(verdict, "cache_hit", False)),
-                      getattr(verdict, "reason", None) == "local_rule", positive, Jsonb(calls)))
+            await record_classification(
+                self.storage, self.tenant, self.integration, self.source, profile,
+                getattr(verdict, "recommendation", "error"), bool(getattr(verdict, "cache_hit", False)),
+                getattr(verdict, "reason", None) == "local_rule", positive, calls,
+            )
         except Error:
             logger.warning("analytics_write_failed")
 
