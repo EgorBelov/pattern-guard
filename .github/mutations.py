@@ -20,7 +20,7 @@ CASES = {
         ('worker/runner.py', 'if job.get("rule_id"):', 'if False:',
          'test_rule_versions.RuleVersionTests.test_template_snapshot_not_worker_configuration',
          'worker ignored pinned template'),
-        ('llm/gateway.py', 'choice.get("finish_reason") != "stop" or ', '',
+        ('llm/response.py', 'choice.get("finish_reason") != "stop" or ', '',
          'test_gigachat.CloudTests.test_filtered_completion_never_allows', 'filtered completion accepted'),
         ('storage/postgres.py', 'row["version"] != item.version or ', '',
          'test_queue.QueueTests.test_feedback_requires_matching_job_and_decision', 'accepted feedback for wrong version'),

@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import time
 from dataclasses import dataclass, replace
@@ -9,10 +8,16 @@ from functools import lru_cache
 from typing import Literal
 
 import httpx
-from pydantic import ValidationError
 
 from contracts.models import (
-    ContextMessage, MessageWithContext, RoutingSignals, ScoresOnly, Signals, SignalsBase, Usage, build_signals_model,
+    ContextMessage,
+    MessageWithContext,
+    RoutingSignals,
+    ScoresOnly,
+    Signals,
+    SignalsBase,
+    Usage,
+    build_signals_model,
 )
 from observability import timing
 from observability.stats import Stats
@@ -21,9 +26,16 @@ from utils.masking import mask_texts
 
 from .config import LLMSettings
 from .limiter import RequestLimiter
-from .prompts import Prompts, load_prompts, scores_prompt, single_pass_prompts, with_routing
+from .prompts import (
+    Prompts,
+    load_prompts,
+    scores_prompt,
+    single_pass_prompts,
+    with_routing,
+)
+from .request import completion_body, response_format
+from .response import InvalidModelOutput, parse_signals
 from .usage import CallMetrics, combine_attempt_metrics, estimate_cost, read_usage
-
 
 logger = logging.getLogger(__name__)
 
@@ -49,13 +61,6 @@ class ProviderFailure(Exception):
         self.timeout_source = timeout_source
 
 
-class InvalidModelOutput(Exception):
-    def __init__(self, reason: str = "bad_response_shape", metrics: CallMetrics = CallMetrics()) -> None:
-        super().__init__(reason)
-        self.reason = reason
-        self.metrics = metrics
-
-
 FORMAT_RETRY_REASONS = frozenset({
     "malformed_json", "schema_violation", "quote_mismatch", "bad_response_shape", "incomplete_completion",
 })
@@ -73,46 +78,6 @@ def retry_after_seconds(header: str | None) -> float:
         return max(0, (date - datetime.now(timezone.utc)).total_seconds())
     except (ValueError, TypeError, OverflowError):
         return 0
-
-
-def completion_content(payload: object, *, gigachat: bool = False) -> str:
-    try:
-        choice = payload["choices"][0]
-        if gigachat and isinstance(choice, dict):
-            reason = choice.get("finish_reason")
-            if reason in ("content_filter", "response_filter"):
-                raise InvalidModelOutput(reason)
-        content = choice["message"]["content"]
-    except (KeyError, IndexError, TypeError):
-        raise InvalidModelOutput("bad_response_shape") from None
-    if choice.get("finish_reason") != "stop" or not isinstance(content, str):
-        raise InvalidModelOutput("incomplete_completion")
-    return content
-
-
-def parse_signals(
-    payload: object, message: ContextMessage, signal_model: type[SignalsBase] | type[ScoresOnly] = Signals,
-    *, gigachat: bool = False,
-) -> SignalsBase | ScoresOnly:
-    content = completion_content(payload, gigachat=gigachat)
-    try:
-        return signal_model.model_validate_json(content, context={"message": message})
-    except ValidationError as exc:
-        first = exc.errors(include_url=False, include_context=False, include_input=False)[0]["type"]
-        reason = {
-            "json_invalid": "malformed_json", "quote_mismatch": "quote_mismatch",
-        }.get(first, "schema_violation")
-        raise InvalidModelOutput(reason) from None
-
-
-def response_format(settings: LLMSettings, signal_model: type[SignalsBase] = Signals) -> dict:
-    if settings.structured_output == "json_object":
-        return {"type": "json_object"}
-    # The contract already requires every property and forbids extras on both objects.
-    return {
-        "type": "json_schema",
-        "json_schema": {"name": "signals", "strict": True, "schema": signal_model.model_json_schema()},
-    }
 
 
 @lru_cache(maxsize=32)
@@ -253,31 +218,7 @@ class Gateway:
                 {"message_id": f"context-{index}", "text": entry.text}
                 for index, entry in enumerate(masked_context, start=1)
             ]
-        body = {
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
-            ],
-            "response_format": format_spec,
-        }
-        if settings.provider == "gigachat":
-            body.pop("response_format")  # Cloud.ru request uses the JSON instructions in the prompt.
-            body.update(presence_penalty=0, provider={"sort": "price"})
-        if settings.reasoning_effort is not None:
-            body["reasoning_effort"] = settings.reasoning_effort
-        elif settings.provider == "deepseek":
-            body["thinking"] = {"type": "disabled"}
-        elif model.startswith("openai/gpt-oss-"):
-            body["reasoning_effort"] = "low"
-        if settings.temperature is not None:
-            body["temperature"] = settings.temperature
-        if settings.top_p is not None:
-            body["top_p"] = settings.top_p
-
-        if settings.max_tokens is not None:
-            body["max_tokens"] = settings.max_tokens
-
+        body = completion_body(settings, model, system, data, format_spec)
         payload, metrics = await self._complete(body, retry_format=retry_format, refinement=refinement,
                                                 scores_only=signal_model is ScoresOnly)
         validating = time.monotonic()
