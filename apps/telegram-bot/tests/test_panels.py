@@ -1,3 +1,7 @@
+from datetime import UTC, datetime, timedelta
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock
+
 
 from pguard_tg.ui.review import panels
 from test_delete import DeleteFlow
@@ -49,3 +53,20 @@ class Panels(DeleteFlow):
         await panels.cleanup_once(self.pool, self.telegram, self.clock)
         self.assertFalse(await self.rows('SELECT 1 FROM moderator_panels'))
         self.assertIn((mid,), await self.rows('SELECT message_id FROM private_redactions'))
+
+
+class QueuePage(IsolatedAsyncioTestCase):
+    async def test_only_visible_cases_set_the_cleanup_deadline(self):
+        now = datetime(2026, 12, 1, tzinfo=UTC)
+        rows = [
+            (i, 'post', 'Канал', CHANNEL, None, f'Пост {i}', now + timedelta(minutes=minutes), now)
+            for i, minutes in enumerate([8, 3, 5, 6, 7, 1], 1)
+        ]
+        conn = AsyncMock()
+        conn.execute.return_value.fetchall.side_effect = [[], rows]
+        screen = await panels.page(conn, [CHANNEL], 0, now)
+        self.assertEqual(screen.ids, [1, 2, 3, 4, 5])
+        self.assertEqual(screen.deadline, now + timedelta(minutes=3))
+        self.assertNotIn('Пост 6', screen.text)
+        buttons = [b['callback_data'] for row in screen.markup['inline_keyboard'] for b in row]
+        self.assertIn('page:5', buttons)

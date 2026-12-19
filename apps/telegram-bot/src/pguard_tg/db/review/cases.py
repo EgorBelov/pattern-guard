@@ -185,3 +185,17 @@ async def answer(conn, cid, user, mid, code, now):
     await conn.execute("UPDATE notifications SET needs_edit=true,next_at=%s WHERE case_id=%s AND delivery_status='sent'",
                        (now, cid))
     return True
+
+
+async def queue_page(conn, scope, now, after, size):
+    """Fetch one extra case in either direction to determine navigation."""
+    base = """ FROM case_details WHERE primary_id=ANY(%s) AND state='active'
+               AND current_version AND expires_at>%s """
+    prev = await (await conn.execute('SELECT id' + base + 'AND id<=%s ORDER BY id DESC LIMIT %s',
+                                     (scope, now, after, size + 1))).fetchall()
+    rows = await (await conn.execute("""
+        SELECT id,kind,CASE WHEN kind='post' THEN channel_title ELSE group_title END,
+            chat_id,message_thread_id,body,expires_at,tg_date
+    """ + base + 'AND id>%s ORDER BY id LIMIT %s', (scope, now, after, size + 1))).fetchall()
+    earlier = prev[size][0] if len(prev) > size else 0
+    return rows[:size], earlier, bool(prev), len(rows) > size

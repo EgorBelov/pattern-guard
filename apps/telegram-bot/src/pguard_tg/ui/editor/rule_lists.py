@@ -156,22 +156,27 @@ def edit(draft, op, text=None):
     """Apply one allowed transition. Return True only for changes that require API validation."""
     view, local = draft['list_view'], draft['local']
     kind = view.get('kind')
-    if op == 'local':
-        draft['list_view'] = {}
-    elif op == 'home':
-        del draft['list_view']
-    elif not kind and op in NAMES:
-        draft['list_view'] = {'kind': op}
-    elif not kind and op == 'stop':
-        local['stop_enabled'] = not local['stop_enabled']
-        return True
-    elif not kind and op == 'early':
-        rules = local['level_zero'] = zero(local)
-        rules['enabled'] = not rules['enabled']
-        return True
-    elif not kind:
-        raise ApiError('invalid_screen')
-    elif op == 'input' and text is not None:
+    match op:
+        case 'local':
+            draft['list_view'] = {}
+            return False
+        case 'home':
+            del draft['list_view']
+            return False
+        case _ if not kind and op in NAMES:
+            draft['list_view'] = {'kind': op}
+            return False
+        case 'stop' if not kind:
+            local['stop_enabled'] = not local['stop_enabled']
+            return True
+        case 'early' if not kind:
+            rules = local['level_zero'] = zero(local)
+            rules['enabled'] = not rules['enabled']
+            return True
+        case _ if not kind:
+            raise ApiError('invalid_screen')
+
+    if op == 'input' and text is not None:
         task = draft.pop('input')
         if text == '/cancel':
             return False

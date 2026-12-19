@@ -76,33 +76,28 @@ async def page(conn, channels, after, now, channel=None):
     if channel is not None and channel not in channels:
         return Screen(DENIED, keyboard([button('В меню', 'home')]))
     scope = [channel] if channel else channels
-    base = """ FROM case_details WHERE primary_id=ANY(%s) AND state='active'
-               AND current_version AND expires_at>%s """
-    prev = await (await conn.execute('SELECT id' + base + 'AND id<=%s ORDER BY id DESC LIMIT 6',
-                                     (scope, now, after))).fetchall()
-    rows = await (await conn.execute("""
-        SELECT id,kind,CASE WHEN kind='post' THEN channel_title ELSE group_title END,
-            chat_id,message_thread_id,body,expires_at,tg_date
-    """ + base + 'AND id>%s ORDER BY id LIMIT 6', (scope, now, after))).fetchall()
-    earlier = prev[5][0] if len(prev) > 5 else 0
+    rows, earlier, has_previous, has_next = await cases.queue_page(conn, scope, now, after, size=5)
     if not rows and after:
         return await page(conn, channels, earlier, now, channel)
     lines = [f'<b>На проверке</b> · на {now:%H:%M} UTC' if rows else 'Нет открытых сообщений.']
     numbers, nav = [], []
-    for i, (cid, kind, title, chat, thread, body, expires, date) in enumerate(rows[:5], 1):
+    ids, deadlines = [], []
+    for i, (cid, kind, title, chat, thread, body, expires, date) in enumerate(rows, 1):
+        ids.append(cid)
+        deadlines.append(expires)
         header = f'{i}. {render.KINDS[kind]} · {render.short(title or chat, 36)}{render.topic(thread)}'
         preview = render.short(' '.join((body or '—').split()), 85)
         lines.append(f'{escape(header)} · {render.age(date, now)}\n{escape(preview)}')
         numbers.append(button(str(i), f'open:{cid}'))
-    if prev:
+    if has_previous:
         nav.append(button('‹ Ранее', f'page:{earlier}'))
-    if len(rows) > 5:
-        nav.append(button('Далее ›', f'page:{rows[4][0]}'))
+    if has_next:
+        nav.append(button('Далее ›', f'page:{ids[-1]}'))
     if not rows:
         nav.append(button('Обновить', 'page:0'))
     back = [button('‹ Назад', f'source:{channel}')] if channel else []
     return Screen('\n\n'.join(lines), keyboard(numbers, nav, back + [button('В меню', 'home')]), after,
-                  channel, [r[0] for r in rows[:5]], min((r[6] for r in rows[:5]), default=None))
+                  channel, ids, min(deadlines, default=None))
 
 
 async def prepare(conn, dialog, telegram, settings, now):
