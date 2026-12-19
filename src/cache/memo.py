@@ -4,12 +4,13 @@ from collections.abc import Awaitable, Callable
 
 from psycopg import OperationalError
 
-from contracts.models import MessageWithContext, Signals, SignalsBase
+from contracts.models import MessageWithContext, ScoresOnly, Signals, SignalsBase
 
 from .store import SignalCache
 
 
 logger = logging.getLogger(__name__)
+Prediction = SignalsBase | ScoresOnly
 
 
 def bind_sources(signals: SignalsBase, message: MessageWithContext) -> SignalsBase:
@@ -23,7 +24,7 @@ def bind_sources(signals: SignalsBase, message: MessageWithContext) -> SignalsBa
 class SignalMemo:
     def __init__(self, store: SignalCache | None) -> None:
         self.store = store
-        self.pending: dict[str, asyncio.Task[tuple[SignalsBase, bool]]] = {}
+        self.pending: dict[str, asyncio.Task[tuple[Prediction, bool]]] = {}
 
     async def __aenter__(self) -> "SignalMemo":
         return self
@@ -35,9 +36,9 @@ class SignalMemo:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def get_or_compute(
-        self, key: str, message: MessageWithContext, compute: Callable[[], Awaitable[SignalsBase]],
+        self, key: str, message: MessageWithContext, compute: Callable[[], Awaitable[Prediction]],
         *, signal_model: type[SignalsBase] = Signals,
-    ) -> tuple[SignalsBase, bool]:
+    ) -> tuple[Prediction, bool]:
         if self.store is None:
             return await compute(), False
         task = self.pending.get(key)
@@ -54,12 +55,14 @@ class SignalMemo:
 
             task.add_done_callback(done)
         signals, cached = await asyncio.shield(task)
+        if isinstance(signals, ScoresOnly):
+            return signals.model_copy() if shared else signals, shared
         return (bind_sources(signals, message), True) if shared else (signals, cached)
 
     async def _load(
-        self, key: str, message: MessageWithContext, compute: Callable[[], Awaitable[SignalsBase]],
+        self, key: str, message: MessageWithContext, compute: Callable[[], Awaitable[Prediction]],
         signal_model: type[SignalsBase],
-    ) -> tuple[SignalsBase, bool]:
+    ) -> tuple[Prediction, bool]:
         try:
             document = await self.store.get(key)
         except OperationalError:
@@ -72,6 +75,9 @@ class SignalMemo:
                     logger.warning("invalid_cached_signals")
 
         signals = await compute()
+        if isinstance(signals, ScoresOnly):
+            # A filtered result must never replace a future full pass.
+            return signals, False
         document = signals.model_dump(mode="json")
         for evidence in document["evidence"]:
             evidence["source_id"] = "message"

@@ -76,7 +76,7 @@ async def run(
                 signals = verdict.signals
                 scores = {code: getattr(signals, code) for code in MAXIMUM} if signals else {}
                 outcomes.append(Outcome(scores, verdict.recommendation,
-                                        needs_context=signals.needs_context if signals else None))
+                                        needs_context=getattr(signals, "needs_context", None)))
     result = report(rows, outcomes, excluded, {
         "source": "run", "provider": settings.provider, "model": settings.model,
         "profile": profile, "profile_digest": loaded.digest, "prompt_version": gateway.prompts.version,

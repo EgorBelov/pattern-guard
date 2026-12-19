@@ -61,7 +61,7 @@ async def execute_once(pool, telegram, guard, settings, clock=utcnow):
         job = await guard.get_job(row['job_id'])
         if (not job.is_current or job.message_id != f"{row['chat_id']}:{row['message_id']}"
                 or job.version != row['version'] or job.status != 'completed'
-                or job.verdict.schema_version not in ('5', '7', '8') or job.verdict.recommendation != 'review'):
+                or job.verdict.schema_version not in ('5', '7', '8', '9') or job.verdict.recommendation != 'review'):
             raise ApiError('stale_job')
     except ApiError as exc:
         async with pool.connection() as conn:

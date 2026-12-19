@@ -12,7 +12,7 @@ import httpx
 from pydantic import ValidationError
 
 from contracts.models import (
-    ContextMessage, MessageWithContext, RoutingSignals, Signals, SignalsBase, Usage, build_signals_model,
+    ContextMessage, MessageWithContext, RoutingSignals, ScoresOnly, Signals, SignalsBase, Usage, build_signals_model,
 )
 from observability import timing
 from observability.stats import Stats
@@ -21,7 +21,7 @@ from utils.masking import mask_texts
 
 from .config import LLMSettings
 from .limiter import RequestLimiter
-from .prompts import Prompts, load_prompts, with_routing
+from .prompts import Prompts, load_prompts, scores_prompt, with_routing
 from .usage import CallMetrics, estimate_cost, read_usage
 
 
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ModelResult:
-    signals: SignalsBase
+    signals: SignalsBase | ScoresOnly
     usage: Usage | None = None
     latency_ms: int | None = None
 
@@ -69,9 +69,13 @@ def retry_after_seconds(header: str | None) -> float:
         return 0
 
 
-def completion_content(payload: object) -> str:
+def completion_content(payload: object, *, gigachat: bool = False) -> str:
     try:
         choice = payload["choices"][0]
+        if gigachat and isinstance(choice, dict):
+            reason = choice.get("finish_reason")
+            if reason in ("content_filter", "response_filter"):
+                raise InvalidModelOutput(reason)
         content = choice["message"]["content"]
     except (KeyError, IndexError, TypeError):
         raise InvalidModelOutput("bad_response_shape") from None
@@ -81,9 +85,10 @@ def completion_content(payload: object) -> str:
 
 
 def parse_signals(
-    payload: object, message: ContextMessage, signal_model: type[SignalsBase] = Signals,
-) -> SignalsBase:
-    content = completion_content(payload)
+    payload: object, message: ContextMessage, signal_model: type[SignalsBase] | type[ScoresOnly] = Signals,
+    *, gigachat: bool = False,
+) -> SignalsBase | ScoresOnly:
+    content = completion_content(payload, gigachat=gigachat)
     try:
         return signal_model.model_validate_json(content, context={"message": message})
     except ValidationError as exc:
@@ -155,6 +160,11 @@ class Gateway:
                                     signal_model=self.signal_model, format_spec=self.response_format,
                                     retry_format=retry_format)
 
+    async def classify_scores(self, message: MessageWithContext) -> ModelResult:
+        system = scores_prompt(self.registry, self.settings.prompt_injection_guard)
+        return await self._classify(message, system=system, model=self.settings.model,
+                                    signal_model=ScoresOnly, format_spec={})
+
     async def refine(self, message: MessageWithContext, classes: tuple[str, ...]) -> ModelResult:
         settings = self.settings
         prompts, signal_model = refinement_contract(self.registry, classes, settings.prompt_injection_guard)
@@ -167,7 +177,7 @@ class Gateway:
         return self.settings.refinement_model or self.settings.model
 
     async def _classify(
-        self, message: MessageWithContext, *, system: str, model: str, signal_model: type[SignalsBase],
+        self, message: MessageWithContext, *, system: str, model: str, signal_model: type[SignalsBase] | type[ScoresOnly],
         format_spec: dict, retry_format: bool = False, refinement: bool = False,
     ) -> ModelResult:
         settings = self.settings
@@ -209,10 +219,13 @@ class Gateway:
         if settings.max_tokens is not None:
             body["max_tokens"] = settings.max_tokens
 
-        payload, metrics = await self._complete(body, retry_format=retry_format, refinement=refinement)
+        payload, metrics = await self._complete(body, retry_format=retry_format, refinement=refinement,
+                                                scores_only=signal_model is ScoresOnly)
         validating = time.monotonic()
         try:
-            signals = parse_signals(payload, local_message, signal_model)
+            signals = parse_signals(payload, local_message, signal_model, gigachat=settings.provider == "gigachat")
+            if isinstance(signals, ScoresOnly):
+                return ModelResult(signals, metrics.usage, metrics.latency_ms)
             for entry in signals.evidence:
                 quote = masked.original_quote(entry.quote, message.text, max_length=300)
                 if quote is None:
@@ -222,14 +235,14 @@ class Gateway:
         except InvalidModelOutput as exc:
             self.stats.invalid_output[exc.reason] += 1
             logger.warning("invalid_model_output reason=%s provider=%s model=%s attempt=%d",
-                           exc.reason, settings.provider, model, 2 if retry_format else 1)
+                           exc.reason, settings.provider, model, 2 if retry_format or signal_model is ScoresOnly else 1)
             exc.metrics = metrics
             raise
         finally:
             timing.elapsed("validation_ms", validating)
         return ModelResult(signals, metrics.usage, metrics.latency_ms)
 
-    async def _complete(self, body: dict, *, retry_format: bool, refinement: bool) -> tuple[object, CallMetrics]:
+    async def _complete(self, body: dict, *, retry_format: bool, refinement: bool, scores_only: bool = False) -> tuple[object, CallMetrics]:
         settings = self.settings
         latency_ms = None
         failure = None
@@ -280,7 +293,8 @@ class Gateway:
             else:
                 timing.record("provider_ms", latency_ms)
                 self.stats.record_call(latency_ms, usage)
-                stage = "refinement" if refinement else "format_retry" if retry_format else "first"
+                stage = ("scores_only" if scores_only else "refinement" if refinement
+                         else "format_retry" if retry_format else "first")
                 self.stats.economics.record(settings.provider, body["model"], stage, usage,
                                             estimate_cost(settings, usage, body["model"]))
         if latency_ms is not None:

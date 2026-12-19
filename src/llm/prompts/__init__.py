@@ -98,3 +98,21 @@ def with_routing(prompts: Prompts, *, guarded: bool, refinement: bool = False) -
         with_context=f"{prompts.with_context}\n\n{addendum}",
         without_context=f"{prompts.without_context}\n\n{addendum}",
     )
+
+
+SCORES_PROMPT_VERSION = "24"
+GUARDED_SCORES_PROMPT_VERSION = "25"
+
+
+def scores_prompt(registry: Registry, guarded: bool) -> str:
+    """Reuse the active scales, removing the two inline quote requirements."""
+    system = render_system(read_fragment("scores-only.md"), registry)
+    system = system.replace("Для 1 или 2 нужна цитата из проверяемой реплики. ", "")
+    system = system.replace(
+        "При ненулевой оценке процитируй из message.text фрагмент, доказывающий сам\n"
+        "выпад по признаку. Одного названия группы в цитате недостаточно. ", "",
+    )
+    if guarded:
+        guard = read_fragment("injection-guard.md").replace(" и подтверждающими их цитатами", "")
+        system += f"\n\n{guard}"
+    return system

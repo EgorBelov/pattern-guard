@@ -10,7 +10,7 @@ from psycopg import OperationalError
 
 from cache.memo import SignalMemo
 from cache.store import CacheSettings
-from contracts.models import MessageVersion
+from contracts.models import FilteredVerdict, MessageVersion
 from llm.config import LLMSettings
 from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure, warn_provider_data
 from moderation.classifier import classify_message
@@ -56,6 +56,9 @@ async def process_job(
             await storage.finish(job_id, attempt, "failed", error=exc.code)
         return
 
+    if isinstance(verdict, FilteredVerdict):
+        await storage.finish(job_id, attempt, "needs_review", error=verdict.reason)
+        return
     await storage.finish(job_id, attempt, "completed", verdict=verdict)
 
 

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from contracts.models import Signals, VerdictReason
+from contracts.models import ScoresOnly, Signals, VerdictReason
 from registry import Registry, get_registry
 
 from .profile import LoadedProfile, find_stop_words
@@ -18,7 +18,7 @@ class Decision:
 
 
 def decide(
-    signals: Signals, text: str, profile: LoadedProfile, *, context_expected: bool = True,
+    signals: Signals | ScoresOnly, text: str, profile: LoadedProfile, *, context_expected: bool = True,
     registry: Registry | None = None, possible_prompt_injection: bool = False,
     unresolved_refinement: bool = False,
 ) -> Decision:
@@ -39,12 +39,13 @@ def decide(
         return Decision("review", "possible_prompt_injection", matched, stop_words)
     if unresolved_refinement:
         return Decision("review", "unresolved_refinement", matched, stop_words)
-    if signals.needs_context and context_expected:
+    needs_context = not isinstance(signals, ScoresOnly) and signals.needs_context
+    if needs_context and context_expected:
         return Decision("review", "missing_context", matched, stop_words)
     if stop_words:
         return Decision("review", "stop_word", matched, stop_words)
     if matched:
         return Decision("review", "moderation_signal", matched, stop_words)
-    if signals.needs_context:
+    if needs_context:
         return Decision("allow", "context_unavailable", matched, stop_words)
     return Decision("allow", "no_violation_signal", matched, stop_words)

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import sys
 import unittest
@@ -10,6 +11,7 @@ from uuid import UUID, uuid4
 import httpx
 from psycopg.types.json import Jsonb
 
+from llm.gateway import Gateway
 from llm.prompts import PROMPT_VERSION
 from moderation.profile import Profile, ProfileStore
 from main import app, lifespan
@@ -54,6 +56,43 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                         break
                     await asyncio.sleep(0.1)
             self.assertEqual(job["verdict"]["provider"], "mock")
+
+    async def test_gigachat_filters_persist_and_do_not_repeat(self):
+        calls = []
+        scores = dict(profanity=1, negative_intensity=0, spam=0, harassment=0, politics=0, identity_attack=0)
+
+        def handle(request):
+            calls.append(1)
+            reason = ['content_filter', 'response_filter', 'stop'][len(calls)-1]
+            return httpx.Response(200, json={'choices': [{'finish_reason': reason,
+                                                        'message': {'content': json.dumps(scores)}}]})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as provider:
+            with patch.dict(os.environ, {'LLM_PROVIDER': 'gigachat', 'GIGACHAT_API_KEY': 'synthetic',
+                                         'PGUARD_CACHE': 'off'}), patch('main.Gateway', lambda cfg, _: Gateway(cfg, provider)):
+                async with queue_client() as client:
+                    for mid in ('blocked', 'scores'):
+                        event = dict(message_id=mid, event_id=mid, version=1, text='Пример')
+                        accepted = await client.post('/v1/messages', headers=AUTHORIZATION, json=event)
+                        async with asyncio.timeout(8):
+                            while True:
+                                result = await client.get(accepted.headers['Location'], headers=AUTHORIZATION)
+                                job = result.json()
+                                if job['status'] not in ('running', 'queued'):
+                                    break
+                                await asyncio.sleep(.05)
+                        if mid == 'blocked':
+                            self.assertEqual((job['status'], job['error'], job['verdict']),
+                                             ('needs_review', 'content_filter', None))
+                            self.assertEqual(len(calls), 1)
+                        else:
+                            self.assertEqual(job['status'], 'completed')
+                            self.assertEqual(job['verdict']['schema_version'], '9')
+                            self.assertEqual(job['verdict']['signals'], scores)
+                            self.assertEqual(job['verdict']['recommendation'], 'review')
+                        repeated = await client.post('/v1/messages', headers=AUTHORIZATION, json=event)
+                        self.assertEqual(repeated.json(), accepted.json())
+                    self.assertEqual(len(calls), 3)
 
     async def test_level_zero_verdict_round_trip_with_deduplication(self):
         profile = Profile.model_validate({"stop_words": ["промокод*"], "level_zero": {"enabled": True}})

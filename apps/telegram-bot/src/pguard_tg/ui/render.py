@@ -50,9 +50,12 @@ def _label(code):
 def _explain(case, details):
     verdict = _mapping(_mapping(case['result']).get('verdict'))
     if not verdict:
+        error = _mapping(case['result']).get('error')
+        if error in ('content_filter', 'response_filter'):
+            return ['GigaChat не выдал оценку из-за фильтрации. Проверьте сообщение вручную.']
         return ['Нет достоверной оценки. Проверьте оригинал вручную.']
     schema = verdict.get('schema_version')
-    if schema not in ('5', '7', '8'):
+    if schema not in ('5', '7', '8', '9'):
         return ['Неизвестная схема ответа. Проверьте оригинал вручную и сообщите оператору.']
     lines = []
     if schema == '5':
@@ -61,6 +64,8 @@ def _explain(case, details):
             rule = _mapping(rule)
             lines.append(f"{RULES.get(short(rule.get('kind')), 'Правило')}: {short(rule.get('value'), 120)}")
     else:
+        if schema == '9':
+            lines.append('GigaChat вернул только оценки, без цитат.')
         signals = _mapping(verdict.get('signals'))
         lines.append(REASONS.get(short(verdict.get('reason')), 'Нужна ручная проверка'))
         matched = _items(verdict.get('matched_signals'))

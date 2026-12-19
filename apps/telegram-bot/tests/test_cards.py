@@ -41,6 +41,14 @@ class Rendering(unittest.TestCase):
         self.assertIn('Уточнение (Спам): остались сомнения', text)
         self.assertIn('неопределённость', text)
 
+    def test_gigachat_scores_and_filter(self):
+        text = self.render(dict(schema_version='9', signals={'spam': 1}, reason='moderation_signal'))
+        self.assertIn('Спам: 1', text)
+        self.assertIn('без цитат', text)
+        self.assertNotIn('Неизвестная схема', text)
+        for error in ('content_filter', 'response_filter'):
+            self.assertIn('фильтрации', render._explain({'result': {'error': error}}, False)[0])
+
     def test_missing_and_unknown_verdict(self):
         self.assertIn('Нет достоверной оценки', self.render(None))
         text = self.render({'schema_version': '999', 'model': 'hidden'})

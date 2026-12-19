@@ -2,7 +2,7 @@
 from pydantic import StrictBool, ValidationError
 
 from contracts.models import (
-    CASCADE_VERDICT_SCHEMA_VERSION, REGISTRY, VERDICT_SCHEMA_VERSION, Contract, MessageText, Verdict,
+    CASCADE_VERDICT_SCHEMA_VERSION, REGISTRY, VERDICT_SCHEMA_VERSION, Contract, MessageText, ScoresVerdict, Verdict,
 )
 from .attention import decide
 from .level_zero import match_local_rules
@@ -12,7 +12,7 @@ from .profile import LoadedProfile
 class Sample(Contract):
     text: MessageText
     context_expected: StrictBool
-    verdict: Verdict
+    verdict: Verdict | ScoresVerdict
 
 
 def review(sample: Sample, profile: LoadedProfile) -> bool:
@@ -36,7 +36,7 @@ def estimate(rows, before, after):
             continue
         v = sample.verdict
         if ('schema_version' not in v.model_fields_set or v.registry_digest != REGISTRY.digest
-                or v.schema_version not in (VERDICT_SCHEMA_VERSION, CASCADE_VERDICT_SCHEMA_VERSION)):
+                or v.schema_version not in (VERDICT_SCHEMA_VERSION, CASCADE_VERDICT_SCHEMA_VERSION, "9")):
             continue
         a, b = review(sample, before), review(sample, after)
         eligible += 1

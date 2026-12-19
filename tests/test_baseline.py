@@ -135,10 +135,20 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(local_verdict["properties"]["reason"]["const"], "local_rule")
         self.assertIn("matched_rules", local_verdict["required"])
         self.assertIn("kind", schemas.pop("LocalRuleMatch")["required"])
+        scores_ref = {"$ref": "#/components/schemas/ScoresVerdict"}
+        filtered_ref = {"$ref": "#/components/schemas/FilteredVerdict"}
+        scores = schemas.pop("ScoresOnly")
+        self.assertEqual(set(scores["required"]), {"profanity", "negative_intensity", "spam", "harassment",
+                                                  "politics", "identity_attack"})
+        self.assertFalse(scores["additionalProperties"])
+        self.assertEqual(schemas.pop("ScoresVerdict")["properties"]["schema_version"]["const"], "9")
+        filtered = schemas.pop("FilteredVerdict")["properties"]
+        self.assertEqual(filtered["recommendation"]["const"], "review")
+        self.assertEqual(filtered["signals"]["type"], "null")
         local_ref = {"$ref": "#/components/schemas/LocalVerdict"}
         classify_schema = actual["paths"]["/v1/classify"]["post"]["responses"]["200"]["content"]["application/json"]
         self.assertCountEqual(classify_schema["schema"]["anyOf"], [
-            {"$ref": "#/components/schemas/Verdict"}, local_ref,
+            {"$ref": "#/components/schemas/Verdict"}, local_ref, scores_ref, filtered_ref,
         ])
         classify_schema["schema"] = {"$ref": "#/components/schemas/Verdict"}
         for name in ("created_at", "started_at", "finished_at", "updated_at"):
@@ -147,6 +157,7 @@ class BaselineTests(unittest.TestCase):
             self.assertIn({"type": "null"}, field["anyOf"])
         job_verdict = schemas["JobResult"]["properties"]["verdict"]
         job_verdict["anyOf"].remove(local_ref)
+        job_verdict["anyOf"].remove(scores_ref)
         self.assertEqual(job_verdict.pop("title"), "Verdict")
         self.assertIn({"$ref": "#/components/schemas/StoredVerdict"}, job_verdict["anyOf"])
         job_verdict["anyOf"][0]["$ref"] = "#/components/schemas/Verdict"

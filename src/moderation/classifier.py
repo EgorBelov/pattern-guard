@@ -5,9 +5,10 @@ from cache.keys import signals_cache_key
 from cache.memo import SignalMemo
 from contracts.models import (
     CASCADE_VERDICT_SCHEMA_VERSION, VERDICT_SCHEMA_VERSION, LocalVerdict, MessageWithContext,
-    Signals, SignalsBase, Verdict,
+    FilteredVerdict, ScoresOnly, ScoresVerdict, Signals, SignalsBase, Verdict,
 )
 from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure
+from llm.prompts import GUARDED_SCORES_PROMPT_VERSION, SCORES_PROMPT_VERSION
 from llm.usage import CallMetrics, combine_metrics, estimate_cost
 from moderation.attention import decide
 from moderation.level_zero import match_local_rules
@@ -23,20 +24,36 @@ logger = logging.getLogger("uvicorn.error.pattern_guard.classifier")
 async def classify_message(
     gateway: Gateway, message: MessageWithContext, profiles: ProfileStore, *,
     job_id: UUID | None = None, memo: SignalMemo | None = None, pinned: LoadedProfile | None = None,
-) -> Verdict | LocalVerdict:
+) -> Verdict | LocalVerdict | ScoresVerdict | FilteredVerdict:
     calls: list[CallMetrics] = []
     settings = gateway.settings
     cache_hit = None
 
-    async def fetch() -> SignalsBase:
+    async def fetch() -> SignalsBase | ScoresOnly:
+        for retry_format in (False, True):
+            try:
+                return await call_model(retry_format=retry_format)
+            except InvalidModelOutput as exc:
+                if exc.reason == "response_filter":
+                    break
+                if exc.reason == "content_filter" or retry_format:
+                    raise
+        # Only one scores-only attempt, even if it is filtered or malformed.
         try:
-            return await call_model(retry_format=False)
-        except InvalidModelOutput:
-            return await call_model(retry_format=True)
+            return await call_model(scores_only=True)
+        except (InvalidModelOutput, ProviderFailure) as exc:
+            if isinstance(exc, InvalidModelOutput) and exc.reason == "content_filter":
+                raise
+            raise InvalidModelOutput("response_filter") from exc
 
-    async def call_model(*, retry_format: bool) -> SignalsBase:
+    async def call_model(*, retry_format=False, scores_only=False) -> SignalsBase | ScoresOnly:
         try:
-            result = await (gateway.classify(message, retry_format=True) if retry_format else gateway.classify(message))
+            if scores_only:
+                result = await gateway.classify_scores(message)
+            elif retry_format:
+                result = await gateway.classify(message, retry_format=True)
+            else:
+                result = await gateway.classify(message)
         except (InvalidModelOutput, ProviderFailure) as exc:
             calls.append(exc.metrics)
             raise
@@ -70,10 +87,13 @@ async def classify_message(
         possible_prompt_injection = settings.prompt_injection_guard and any(
             looks_like_prompt_injection(entry.text) for entry in (message, *message.context)
         )
-        classes = refinement_classes(gateway, message, first, possible_prompt_injection=possible_prompt_injection)
+        short = isinstance(first, ScoresOnly)
+        classes = () if short else refinement_classes(
+            gateway, message, first, possible_prompt_injection=possible_prompt_injection,
+        )
         signals = (
             Signals.model_validate(first.model_dump(exclude={"uncertain_signals"}))
-            if gateway.refinement_enabled else first
+            if gateway.refinement_enabled and not short else first
         )
         refinement = None
         if classes:
@@ -93,7 +113,10 @@ async def classify_message(
             possible_prompt_injection=possible_prompt_injection,
             unresolved_refinement=bool(refinement and refinement.status != "resolved"),
         )
-        return Verdict(
+        verdict_type = ScoresVerdict if short else Verdict
+        version = GUARDED_SCORES_PROMPT_VERSION if settings.prompt_injection_guard else SCORES_PROMPT_VERSION
+        schema = CASCADE_VERDICT_SCHEMA_VERSION if gateway.refinement_enabled else VERDICT_SCHEMA_VERSION
+        return verdict_type(
             signals=signals,
             recommendation=decision.recommendation,
             reason=decision.reason,
@@ -101,8 +124,8 @@ async def classify_message(
             matched_stop_words=decision.matched_stop_words,
             provider=settings.provider,
             model=settings.model,
-            schema_version=CASCADE_VERDICT_SCHEMA_VERSION if gateway.refinement_enabled else VERDICT_SCHEMA_VERSION,
-            prompt_version=gateway.prompts.version,
+            schema_version="9" if short else schema,
+            prompt_version=version if short else gateway.prompts.version,
             usage=metrics.usage,
             latency_ms=metrics.latency_ms,
             model_calls=len(calls),
@@ -110,6 +133,17 @@ async def classify_message(
             cache_hit=cache_hit,
             refinement=refinement,
             **metadata,
+        )
+    except InvalidModelOutput as exc:
+        if exc.reason not in ("content_filter", "response_filter"):
+            raise
+        metrics = combine_metrics(calls)
+        prices = [estimate_cost(settings, call.usage, settings.model) for call in calls]
+        return FilteredVerdict(
+            reason=exc.reason, model=settings.model, prompt_version=gateway.prompts.version,
+            usage=metrics.usage, latency_ms=metrics.latency_ms, model_calls=len(calls),
+            estimated_cost_usd=sum(prices) if prices and None not in prices else None,
+            cache_hit=cache_hit, **metadata,
         )
     finally:
         metrics = combine_metrics(calls)

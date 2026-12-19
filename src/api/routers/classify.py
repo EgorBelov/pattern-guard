@@ -2,7 +2,7 @@ from math import ceil
 
 from fastapi import APIRouter, HTTPException, Request
 
-from contracts.models import ClassifyRequest, LocalVerdict, Verdict
+from contracts.models import ClassifyRequest, FilteredVerdict, LocalVerdict, ScoresVerdict, Verdict
 from llm.gateway import InvalidModelOutput, ProviderFailure
 from moderation.classifier import classify_message
 from moderation.profile import UnknownProfile
@@ -14,7 +14,7 @@ router = APIRouter()
 
 
 @router.post("/classify")
-async def classify(message: ClassifyRequest, request: Request) -> Verdict | LocalVerdict:
+async def classify(message: ClassifyRequest, request: Request) -> Verdict | LocalVerdict | ScoresVerdict | FilteredVerdict:
     state = request.app.state
     try:
         pinned = None

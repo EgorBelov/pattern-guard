@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 
 from contracts.models import (
     LEGACY_SIGNAL_SCHEMA_VERSIONS, LEGACY_VERDICT_SCHEMA_VERSIONS,
-    Feedback, JobResult, LocalVerdict, MessageEvent, MessageVersion, QueueCounts, QueueStats, WorkerCounts, StoredSignals, Verdict,
+    Feedback, JobResult, LocalVerdict, MessageEvent, MessageVersion, QueueCounts, QueueStats, WorkerCounts, StoredSignals, ScoresVerdict, Verdict,
 )
 from moderation.profile import ProfileStore
 from settings import database_url, env_int
@@ -324,7 +324,7 @@ class Storage:
 
     async def finish(
         self, job_id: UUID, attempt: int, status: str, *,
-        verdict: Verdict | LocalVerdict | None = None, error: str | None = None, retry_delay: float = 0,
+        verdict: Verdict | ScoresVerdict | LocalVerdict | None = None, error: str | None = None, retry_delay: float = 0,
     ) -> bool:
         data = Jsonb(verdict.model_dump(mode="json")) if verdict is not None else None
         async with self.pool.connection() as conn:

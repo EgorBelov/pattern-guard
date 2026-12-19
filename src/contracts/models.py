@@ -167,6 +167,10 @@ def build_signals_model(
     return signal_model
 
 
+ScoresOnly = create_model(
+    "ScoresOnly", __base__=Contract,
+    **{item.code: (Annotated[int, Field(strict=True, ge=0, le=item.max_score)], ...) for item in REGISTRY.classes},
+)
 Signals = build_signals_model(REGISTRY)
 StoredSignals = build_signals_model(REGISTRY, for_storage=True)
 RoutingSignals = build_signals_model(REGISTRY, track_uncertainty=True)
@@ -222,6 +226,21 @@ class Verdict(VerdictBase):
     signals: Signals
 
 
+class ScoresVerdict(VerdictBase):
+    schema_version: Literal["9"]
+    provider: Literal["gigachat"] = "gigachat"
+    signals: ScoresOnly
+    fallback: Literal["response_filter"] = "response_filter"
+
+
+class FilteredVerdict(VerdictBase):
+    schema_version: Literal["10"] = "10"
+    provider: Literal["gigachat"] = "gigachat"
+    recommendation: Literal["review"] = "review"
+    reason: Literal["content_filter", "response_filter"]
+    signals: None = None
+
+
 class StoredVerdict(VerdictBase):
     signals: StoredSignals
 
@@ -258,7 +277,7 @@ class JobResult(Contract):
     is_current: bool
     status: JobStatus
     attempts: int
-    verdict: StoredVerdict | LocalVerdict | None
+    verdict: StoredVerdict | ScoresVerdict | LocalVerdict | None
     error: str | None
     created_at: datetime | None = None
     started_at: datetime | None = None
