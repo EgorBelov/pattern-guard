@@ -1,0 +1,94 @@
+from pguard_tg.db import actions, automatic
+from pguard_tg.queue import feedback
+from test_delete import DeleteFlow
+from ui_support import CHANNEL, SCORES_ONLY
+
+CERTAIN = dict(schema_version='7', prompt_version='26', model='GigaChat/GigaChat-4-708B-A41', provider='gigachat', model_calls=1,
+               reason='moderation_signal', recommendation='review', confidence='certain',
+               matched_signals=['spam'], signals=dict(SCORES_ONLY['signals'], needs_context=False,
+               evidence=[dict(signal='spam', quote='тест')]))
+
+
+class AutomaticTests(DeleteFlow):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        await self.click(f'c:{CHANNEL}:1:delete_comments')
+        await self.click(self.rule_button('Да, разрешить'))
+        await self.click(self.rule_button('Автоудаление комментариев'))
+        self.assertIsNone(await self.scalar('SELECT auto_comments FROM sources'))
+        await self.click(self.rule_button('Да, включить автоудаление'))
+        self.assertTrue(await self.scalar('SELECT auto_comments FROM sources'))
+
+    async def schedule(self):
+        await self.conn.execute("UPDATE sources SET auto_comments=auto_comments-interval '1 hour'")
+        self.cid = await self.review(verdict=CERTAIN)
+        self.job = await self.scalar('SELECT result FROM submissions')
+        self.assertTrue(await self.scalar("SELECT automatic FROM moderation_actions WHERE status='pending'"))
+        self.assertFalse(await self.rows('SELECT 1 FROM notifications'))
+
+    async def test_auto(self):
+        await self.schedule()
+        await self.execute()
+        self.assertEqual(len(self.deletes), 1)
+        self.assertFalse(await self.execute())
+        await self.say('/last')
+        self.assertIn('Удалено автоматически', self.sent[-1]['text'])
+        self.assertFalse(await feedback.finalize_once(self.pool, self.clock))
+        self.assertEqual(await self.scalar('SELECT status FROM moderation_actions'), 'success')
+
+    async def test_before_consent_and_uncertain(self):
+        await self.review(verdict=CERTAIN)
+        await self.conn.execute("UPDATE sources SET auto_comments=auto_comments-interval '1 hour'")
+        await self.review(mid=988, verdict=dict(CERTAIN, confidence='uncertain'))
+        self.assertFalse(await self.execute())
+        self.assertEqual(await self.scalar("SELECT count(*) FROM review_cases WHERE status='open'"), 2)
+        for override in [dict(confidence=None), dict(provider='mock'), dict(schema_version='9'),
+                         dict(reason='stop_word'), dict(matched_signals=['profanity']),
+                         dict(signals=dict(CERTAIN['signals'], needs_context=True))]:
+            self.assertFalse(automatic.eligible(dict(CERTAIN, **override)))
+
+    async def test_disabled(self):
+        await self.schedule()
+        await self.click(self.rule_button('Автоудаление комментариев'))
+        await self.execute()
+        self.assertFalse(self.deletes)
+        self.assertEqual(await self.scalar("SELECT status FROM review_cases"), 'open')
+        self.assertTrue(await self.rows('SELECT 1 FROM notifications'))
+
+    async def test_lost_rights(self):
+        await self.schedule()
+        self.allowed = False
+        await self.execute()
+        self.assertFalse(self.deletes)
+        self.assertEqual(await self.scalar("SELECT status FROM review_cases"), 'open')
+
+    async def test_timeout_not_repeated(self):
+        await self.schedule()
+        self.result = 'timeout'
+        await self.execute()
+        await actions.recover(self.conn, self.now)
+        self.assertFalse(await self.execute())
+        self.assertEqual(len(self.deletes), 1)
+        self.assertEqual(await self.scalar('SELECT status FROM moderation_actions'), 'unknown')
+
+    async def test_stale_job(self):
+        await self.schedule()
+        self.job['verdict']['confidence'] = 'uncertain'
+        await self.execute()
+        self.assertFalse(self.deletes)
+        self.assertEqual(await self.scalar("SELECT status FROM review_cases"), 'open')
+
+    async def test_edit_cancels_pending(self):
+        from support import SCENARIO
+        await self.schedule()
+        msg = dict(SCENARIO['updates'][3]['message'], text='Исправленный текст')
+        await self.receive({'edited_message': msg})
+        self.assertFalse(await self.execute())
+        self.assertFalse(self.deletes)
+
+    async def test_restart_before_send(self):
+        await self.schedule()
+        await actions.recover(self.conn, self.now)
+        self.assertFalse(await self.execute())
+        self.assertEqual(await self.scalar("SELECT status FROM review_cases"), 'open')
+        self.assertTrue(await self.rows('SELECT 1 FROM notifications'))

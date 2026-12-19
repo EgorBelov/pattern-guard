@@ -3,7 +3,7 @@ import secrets
 
 from psycopg.rows import dict_row
 
-from . import actions
+from . import actions, automatic
 
 OPTIONS = {
     'keep': {'mistake': 'Ошибка модели', 'acceptable': 'Допустимо здесь', 'context': 'Мало контекста',
@@ -49,6 +49,8 @@ async def open_case(conn, submission_id, now):
         ON CONFLICT DO NOTHING RETURNING id
     """, (submission_id,))
     if row := await cur.fetchone():
+        if await automatic.schedule(conn, row[0], now):
+            return
         await backfill(conn, now, case_id=row[0])
         await conn.execute('''
             UPDATE recipients r SET notice_mode='digest',digest_due=%s

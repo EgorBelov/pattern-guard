@@ -160,6 +160,9 @@ def switches(source):
         yield 'delete_chat', 'Удаление сообщений чата'
 
 
+AUTO = {'auto_comments': 'Автоудаление комментариев', 'auto_chat': 'Автоудаление переписки'}
+
+
 def panel(pair, settings, notice=None, section="show"):
     cid = db.primary_id(pair)
     prefix = f"c:{cid}:{pair['revision']}:"
@@ -191,6 +194,13 @@ def panel(pair, settings, notice=None, section="show"):
         for code, title in switches(pair):
             if code.startswith('delete_') == (section == 'deletion'):
                 rows.append([key(f"{title}: {'✅ вкл' if pair[code] else '◻ выкл'}", code)])
+    if section == 'deletion':
+        for code, title in AUTO.items():
+            if pair.get(code.replace('auto_', 'delete_')):
+                rows.append([key(f"{title}: {'✅ вкл' if pair.get(code) else '◻ выкл'}", code)])
+        lines.append('Ручное удаление требует подтверждения.')
+        if pair.get('discussion_chat_id') or pair.get('chat_id'):
+            lines.append('Чтобы настроить автоудаление новых сообщений, сначала разрешите ручное удаление нужного типа.')
     if section != 'show':
         rows.append([key('‹ Настройки', 'show')])
     return '\n'.join(lines), keyboard(*rows)
@@ -212,7 +222,7 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
     pair = pairs[0]
     if db.primary_id(pair) != cid:
         return reply(DENIED)
-    grant = op.startswith('grant_delete_')
+    grant = op.startswith(('grant_delete_', 'grant_auto_'))
     if grant:
         op = op[6:]
     if op.startswith(('moderate_', 'delete_')) and op not in dict(switches(pair)):
@@ -227,6 +237,8 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
     back = button('‹ Настройки', f"c:{cid}:{pair['revision']}:show")
     if op in ('show', 'scope', 'deletion', 'manage'):
         return reply(*panel(pair, settings, section=op))
+    if grant and op not in AUTO and op not in dict(switches(pair)):
+        return reply(DENIED)
     if grant and pair[op]:
         return reply(*panel(pair, settings, section='deletion'))
     if op.startswith('delete_') and not grant and not pair[op]:
@@ -272,6 +284,18 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
         if len(names) != 1:
             return reply(ERRORS['profile_not_found'])
         return await rules.template(pair, guard, names[0])
+    elif op in AUTO:
+        if not pair[op]:
+            if (not pair[op.replace('auto_', 'delete_')] or pair['state'] != 'active'
+                    or not settings.behavior.deletion_enabled):
+                return reply(*panel(pair, settings, 'Сначала разрешите удаление для этого типа.'))
+            if not grant:
+                return reply(f'{AUTO[op]} без подтверждения? Бот необратимо удалит спам, травлю от уровня 2 '
+                             'и групповые нападки от уровня 2, если сработали ваши правила и модель не сомневается. '
+                             'Остальные нарушения получит модератор. Модель может ошибиться.',
+                             keyboard([button('Да, включить автоудаление', rules.link(pair, 'grant_' + op)), back]))
+            await inspect_saved(telegram, settings, pair, user, comments=True)
+        fields = {op: None if pair[op] else now}
     elif op in ('pause', 'resume', 'off'):
         fields = {'state': {'pause': 'paused', 'resume': 'active', 'off': 'disconnected'}[op],
                   'pause_reason': 'manual' if op == 'pause' else None}
@@ -342,7 +366,7 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
             return 'Источник отключён.', keyboard([button('Источники', 'connections')])
         fresh, = await db.sources(conn, user=user, chat=cid)
         notice = 'Сохранено. Снова откройте сообщение из очереди, чтобы обновить кнопки.' if op.startswith('delete_') else 'Сохранено.'
-        section = 'deletion' if op.startswith('delete_') else 'scope' if op in dict(switches(pair)) else 'show'
+        section = 'deletion' if op in AUTO or op.startswith('delete_') else 'scope' if op in dict(switches(pair)) else 'show'
         return panel(fresh, settings, notice, section)
     return save
 

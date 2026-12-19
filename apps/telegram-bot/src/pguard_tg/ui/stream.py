@@ -35,6 +35,15 @@ def _line(row, now):
         icon, notes = '—', 'Пропущено'
     elif status in ('pending_submit', 'submitted', 'stalled', None):
         icon = '⏳'
+    elif row.get('auto_status'):
+        icon, notes = {
+            'success': ('🗑', 'Удалено автоматически'),
+            'unknown': ('❓', 'Проверьте оригинал — исход удаления неизвестен'),
+            'gone': ('—', 'Сообщение уже недоступно'),
+            'cancelled': ('—', 'Автоудаление отменено'),
+        }.get(row['auto_status'], ('⏳', 'Автоудаление'))
+    elif row.get('auto_error'):
+        icon, notes = '⚠', 'Автоудаление не выполнено'
     elif status == 'completed' and row['recommendation'] in ('allow', 'review'):
         icon = '✅' if row['recommendation'] == 'allow' else '⚠'
         matched = row['matched'] if isinstance(row['matched'], list) else []

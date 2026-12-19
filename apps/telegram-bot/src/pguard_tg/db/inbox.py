@@ -101,7 +101,7 @@ async def context(conn, message, now):
 
 
 async def insert_message(conn, message, version, event_id, parent, root, skip, now, retention_days, *,
-                         pending_chat=False, profile_id=None, profile_version_id=None):
+                         pending_chat=False, profile_id=None, profile_version_id=None, auto_revision=None):
     if message.kind == 'comment':
         status = 'linked' if root else 'unlinked' if skip else 'pending_link'
     else:
@@ -112,11 +112,11 @@ async def insert_message(conn, message, version, event_id, parent, root, skip, n
         await cur.execute('''
             INSERT INTO messages(chat_id,message_id,version,event_id,kind,reply_to_message_id,
                 root_message_id,link_status,skip_reason,body,tg_date,received_at,expires_at,message_thread_id,pending_chat_allowed,
-                intake_profile_id,intake_version_id)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *
+                intake_profile_id,intake_version_id,auto_revision)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *
         ''', (message.chat_id, message.message_id, version, event_id, message.kind, parent, root,
               status, skip, None if skip else message.body, message.date, now, now + timedelta(days=retention_days),
-              message.message_thread_id, pending_chat, profile_id, profile_version_id))
+              message.message_thread_id, pending_chat, profile_id, profile_version_id, auto_revision))
         return await cur.fetchone()
 
 

@@ -2,17 +2,29 @@ from datetime import timedelta
 
 from psycopg.rows import dict_row
 
+from . import automatic
+
 
 async def recover(conn, now):
     await conn.execute('''UPDATE moderation_actions SET status=CASE WHEN status='pending' THEN 'cancelled'
                          ELSE 'unknown' END,error_code='restart',finished_at=%s
                          WHERE status IN ('pending','sending')''', (now,))
+    for cid, in await (await conn.execute("""
+        SELECT case_id FROM moderation_actions WHERE automatic AND status='cancelled' AND error_code='restart'
+    """)).fetchall():
+        await automatic.reopen(conn, cid, now)
     await conn.execute("""UPDATE notifications SET delete_offered=false,needs_edit=true,confirm_token=NULL,confirm_until=NULL
                           WHERE delete_offered AND delivery_status='sent'""")
 
 
 async def target(conn, cid, now, settings, *, user=None, pending=False):
     if not settings or not settings.behavior.deletion_enabled:
+        return None
+    if pending and await (await conn.execute(
+            "SELECT 1 FROM moderation_actions WHERE case_id=%s AND automatic", (cid,))).fetchone():
+        row = await automatic.target(conn, cid, now, pending=True)
+        if row and (row['kind'] == 'chat_message' or settings.behavior.moderate_comments):
+            return row
         return None
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute('''
@@ -36,8 +48,10 @@ async def target(conn, cid, now, settings, *, user=None, pending=False):
 
 async def finish(conn, cid, status, now, error=None):
     expected = 'pending' if status == 'cancelled' else 'sending'
-    await conn.execute('''UPDATE moderation_actions SET status=%s,error_code=%s,finished_at=%s
+    cur = await conn.execute('''UPDATE moderation_actions SET status=%s,error_code=%s,finished_at=%s
                           WHERE case_id=%s AND status=%s''', (status, error, now, cid, expected))
+    if cur.rowcount and status in ('cancelled', 'failed'):
+        await automatic.reopen(conn, cid, now)
 
 
 async def claim(conn, row, settings, clock):

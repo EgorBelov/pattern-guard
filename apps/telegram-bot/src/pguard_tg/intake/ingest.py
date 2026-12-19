@@ -28,6 +28,8 @@ async def _enqueue(conn, row, scope, now):
     context = [] if post_parent and not scope.posts else await inbox.context(conn, row, now)
     expiry = context[0].pop("expires_at") if context else None
     payload = build_event(row, context, scope.profile_source_key)
+    if row.get('auto_revision') is not None:
+        payload['single_pass'] = True
     return await inbox.enqueue(conn, row, payload, now, expiry)
 
 
@@ -91,9 +93,12 @@ async def _ingest(conn, scope, message, update_id, now, stamp):
             skip = 'disabled'
     elif (root and not scope.comments) or (message.kind == 'chat_message' and not scope.chat):
         skip = skip or 'disabled'
+    since = {'chat_message': scope.auto_chat, 'comment': scope.auto_comments}.get(message.kind)
+    auto = scope.auto_revision if since and message.date > since else None
     row = await inbox.insert_message(conn, message, version + 1, f'{chat}:{update_id}', message.parent,
                                      root, skip, now, scope.retention_days, pending_chat=pending and scope.chat,
-                                     profile_id=scope.profile_id, profile_version_id=scope.profile_version_id)
+                                     profile_id=scope.profile_id, profile_version_id=scope.profile_version_id,
+                                     auto_revision=auto)
     if skip:
         return skip
     if row['link_status'] == 'pending_link':

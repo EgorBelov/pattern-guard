@@ -23,6 +23,7 @@ async def recent(conn, chats, now, limit):
             SELECT m.kind,m.tg_date,m.expires_at,m.received_at,m.skip_reason,m.message_thread_id,m.chat_id,
                    CASE WHEN m.kind='post' THEN p.channel_title ELSE p.group_title END AS title,
                    CASE WHEN m.expires_at>%s THEN left(m.body, 256) END AS body,
+                   a.status AS auto_status, c.auto_error,
                    h.version<>m.version AS stale,s.status,s.finished_at,
                    s.result->'verdict'->>'recommendation' AS recommendation,
                    s.result->'verdict'->'matched_signals' AS matched,
@@ -30,6 +31,8 @@ async def recent(conn, chats, now, limit):
                    coalesce(s.last_error,s.result->>'error') AS error
             FROM messages m JOIN message_heads h USING(chat_id,message_id)
             LEFT JOIN submissions s ON (s.chat_id,s.message_id,s.version)=(m.chat_id,m.message_id,m.version)
+            LEFT JOIN review_cases c ON c.submission_id=s.id
+            LEFT JOIN moderation_actions a ON a.case_id=c.id AND a.automatic
             JOIN source_chats b ON b.chat_id=m.chat_id JOIN sources p ON p.source_id=b.source_id
             WHERE m.chat_id=ANY(%s) AND m.link_status IN ('post','linked','chat')
             ORDER BY m.received_at DESC,m.chat_id,m.message_id,m.version DESC LIMIT %s

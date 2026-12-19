@@ -40,6 +40,7 @@ class TestSourceModeration(DeleteFlow):
             raw.update(is_topic_message=True, message_thread_id=7)
         await self.receive({'message': raw})
         submission, = await jobs.claim(self.conn, self.now, submit=True)
+        self.assertEqual(submission['payload'].get('single_pass', False), bool(verdict and verdict.get('confidence')))
         key = uuid4()
         self.job = job(submission['payload'], key, status=status, verdict=verdict if status == 'completed' else None)
         await jobs.finish(self.conn, submission, self.now, status='submitted', job_id=key)
@@ -81,6 +82,20 @@ class TestSourceModeration(DeleteFlow):
         await stream.refresh_once(self.pool, self.telegram, self.settings, self.clock)
         self.assertIn('Форум &lt;А&gt;', self.sent[-1]['text'])
         self.assertFalse(self.deletes)
+
+    async def test_auto_chat(self):
+        from datetime import timedelta
+        from test_automatic import CERTAIN
+        await self.attach(CHAT)
+        await self.click(f'c:{CHAT}:1:delete_chat')
+        await self.click(self.rule_button('Да, разрешить'))
+        await self.click(self.rule_button('Автоудаление переписки'))
+        await self.click(self.rule_button('Да, включить автоудаление'))
+        self.now += timedelta(seconds=2)
+        await self.message(CHAT, verdict=CERTAIN)
+        await self.execute()
+        self.assertEqual(self.deletes, [{'chat_id': CHAT, 'message_id': 42}])
+        self.assertFalse(await self.rows('SELECT 1 FROM notifications'))
 
     async def test_scores_only_chat_respects_source_switch(self):
         await self.attach(CHAT)

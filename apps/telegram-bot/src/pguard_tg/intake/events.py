@@ -20,6 +20,9 @@ class IntakeScope:
     chat: bool
     profile_source_key: UUID
     profile_version_id: UUID | None
+    auto_revision: int | None = None
+    auto_comments: datetime | None = None
+    auto_chat: datetime | None = None
 
 
 @dataclass(frozen=True)

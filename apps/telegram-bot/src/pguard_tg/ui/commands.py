@@ -63,7 +63,7 @@ async def status(conn, sources, guard, now, settings, details=False):
                      keyboard([button('Технические детали', '/status_full')]))
     return reply(escape(f'{state}\n{api}\nПоследний опрос Telegram: {poll or "—"}\nЛокально не завершено: {jobs}'
                         f'\nСтарейшая отправка: {max(0, delay)} с\nДоставка неизвестна: {unknown}'
-                        f'\nОтключено получателей: {blocked}\nПрофили: {short(profiles, 500)}\nУдаление: {"вручную" if settings.behavior.deletion_enabled else "выключено"}'))
+                        f'\nОтключено получателей: {blocked}\nПрофили: {short(profiles, 500)}\nУдаление: {"по настройкам источника" if settings.behavior.deletion_enabled else "выключено"}'))
 
 
 async def _prepare(conn, dialog, telegram, settings, guard, now):

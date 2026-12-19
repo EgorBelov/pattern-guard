@@ -3,7 +3,7 @@ import re
 from ..app.diagnostics import check_delete, require_access
 from ..clients.common import ApiError
 from ..clients.contracts import REVIEW_SCHEMAS
-from ..db import actions, cases
+from ..db import actions, automatic, cases
 from . import render
 from .cards import utcnow
 from .dialog import DENIED, PrivatePages, reply
@@ -71,6 +71,10 @@ async def execute_once(pool, telegram, guard, settings, clock=utcnow):
                 or job.version != row['version'] or job.status != 'completed'
                 or job.verdict.schema_version not in REVIEW_SCHEMAS or job.verdict.recommendation != 'review'):
             raise ApiError('stale_job')
+        if 'owner_id' in row:
+            verdict = job.verdict.model_dump(mode='json')
+            if not automatic.eligible(verdict) or verdict != row['verdict']:
+                raise ApiError('stale_job')
     except ApiError as exc:
         async with pool.connection() as conn:
             await actions.finish(conn, cid, 'cancelled', clock(), exc.code)

@@ -15,7 +15,8 @@ def topic(thread):
 
 LABELS = {'profanity': 'Мат', 'negative_intensity': 'Негатив', 'spam': 'Спам', 'harassment': 'Травля',
           'politics': 'Политика', 'identity_attack': 'Групповая нападка'}
-REASONS = {'moderation_signal': 'Сработал профиль модерации', 'stop_word': 'Стоп-слово',
+REASONS = {'uncertain_signals': 'Модель сомневается — нужна проверка',
+           'moderation_signal': 'Сработал профиль модерации', 'stop_word': 'Стоп-слово',
            'missing_context': 'Не хватает контекста', 'context_unavailable': 'Контекст недоступен',
            'possible_prompt_injection': 'Возможная попытка повлиять на инструкции модели',
            'unresolved_refinement': 'После уточнения осталась неопределённость'}
