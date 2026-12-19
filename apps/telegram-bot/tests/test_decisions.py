@@ -30,7 +30,7 @@ class TestDecisions(UIFlow):
         cid = await self.review(post=True)
         await self.notify()
         mid = len(self.sent)
-        self.assertIn('Закрыть', str(self.sent[-1]))
+        self.assertIn('Завершить проверку', str(self.sent[-1]))
         for action in ('d', 'k', 'a'):
             await self.click(f'r:{cid}:{action}', mid=mid)
         self.assertEqual(await self.rows('SELECT decision,decided_by FROM review_cases'), [('acknowledge', OWNER)])

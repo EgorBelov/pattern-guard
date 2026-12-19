@@ -185,7 +185,7 @@ async def refresh_once(pool, telegram, clock=utcnow, *, settings=None):
             await check_delete(telegram, settings, target, user)
             confirming = until > clock()
             if confirming:
-                text, markup = render.confirm_post(case, token)
+                text, markup = render.confirm_delete(case, token)
             else:
                 text, markup = render.card(case, delete=True)
             status = 'sent'

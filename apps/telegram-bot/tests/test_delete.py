@@ -58,10 +58,20 @@ class DeleteFlow(UIFlow):
     async def execute(self):
         return await decisions.execute_once(self.pool, self.telegram, self.guard, self.settings, self.clock)
 
+    async def confirm_delete(self, mid, submit=True):
+        await self.click(f'r:{self.cid}:d', mid=mid)
+        self.assertFalse(await self.rows('SELECT 1 FROM moderation_actions'))
+        await self.refresh()
+        self.assertIn('необратимо', self.edits[-1]['text'])
+        yes = self.edits[-1]['reply_markup']['inline_keyboard'][0][0]['callback_data']
+        if submit:
+            await self.click(yes, mid=mid)
+        return yes
+
     async def decide(self):
         await self.card()
         self.assertIn(self.button, str(self.sent[-1]))
-        await self.click(self.button, mid=self.mid)
+        await self.confirm_delete(self.mid)
         self.assertEqual(await self.scalar('SELECT status FROM moderation_actions'), 'pending')
         self.assertFalse(await feedback.finalize_once(self.pool, self.clock))
 
@@ -89,7 +99,7 @@ class TestDelete(DeleteFlow):
         await self.card()
         await cards.notify_once(self.pool, self.telegram, self.clock, settings=self.settings)
         mid = await self.scalar(f'SELECT chat_message_id FROM notifications WHERE moderator_id={OWNER}')
-        await self.click(self.button, mid=mid)
+        await self.confirm_delete(mid)
         await self.execute()
         await self.refresh()
         await self.refresh()
@@ -110,7 +120,8 @@ class TestDelete(DeleteFlow):
         await self.card()
         await self.click(self.button, mid=self.mid + 10)
         self.assertFalse(await self.rows('SELECT 1 FROM moderation_actions'))
-        dialog = Dialog(OWNER, self.button, self.mid, callback=True)
+        yes = await self.confirm_delete(self.mid, submit=False)
+        dialog = Dialog(OWNER, yes, self.mid, callback=True)
         save = await decisions.prepare(self.conn, dialog, self.telegram, self.now, self.settings)
 
         async def click():
@@ -127,14 +138,14 @@ class TestDelete(DeleteFlow):
         self.assertIn('без цитат', self.sent[-1]['text'])
         self.assertIn(self.button, str(self.sent[-1]))
         self.assertFalse(await self.execute())
-        await self.click(self.button, mid=self.mid)
+        await self.confirm_delete(self.mid)
         await self.execute()
         await self.execute()
         self.assertEqual(self.deletes, [{'chat_id': GROUP, 'message_id': 83}])
 
     async def test_scores_only_review_withdrawn_before_execution(self):
         await self.card(verdict=SCORES_ONLY)
-        await self.click(self.button, mid=self.mid)
+        await self.confirm_delete(self.mid)
         self.job['verdict'] = dict(SCORES_ONLY, recommendation='allow')
         await self.execute()
         self.assertEqual(await self.scalar('SELECT status FROM moderation_actions'), 'cancelled')

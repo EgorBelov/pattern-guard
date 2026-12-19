@@ -113,18 +113,20 @@ def card(case, *, details=False, username=None, delete=False):
     lines += [kind + ': ' + short(case['body'], 700), '', *_explain(case, details)]
     # Telegram counts UTF-16 units after entity decoding. Never slice an escaped entity.
     raw = '\n'.join(lines)
-    if len(raw.encode('utf-16-le')) > 8100:
-        raw = raw.encode('utf-16-le')[:8096].decode('utf-16-le', 'ignore') + '…'
-    action = button('Закрыть', f'r:{cid}:a') if post else button('Оставить', f'r:{cid}:k')
+    if len(raw.encode('utf-16-le')) > 7900:
+        raw = raw.encode('utf-16-le')[:7896].decode('utf-16-le', 'ignore') + '…'
+    action = button('Завершить проверку', f'r:{cid}:a') if post else button('Оставить', f'r:{cid}:k')
     link = None
     if isinstance(username, str) and re.fullmatch('[a-zA-Z0-9_]{5,32}', username):
         link = username
     elif str(case['chat_id']).startswith('-100'):
         link = 'c/' + str(case['chat_id'])[4:]
-    remove = button('Удалить пост', f'r:{cid}:p') if post else button('Удалить', f'r:{cid}:d')
-    markup = keyboard([remove] if delete else [],
+    remove = button('Удалить пост', f'r:{cid}:p') if post else button('Удалить…', f'r:{cid}:d')
+    if not details:
+        raw += '\nПост останется в канале при завершении проверки.' if post else '\n«Оставить» завершит проверку без удаления.'
+    markup = keyboard(
                       [action, button('Подробнее', f'r:{cid}:i')],
-                      [{'text': 'Перейти к сообщению', 'url': f"https://t.me/{link}/{case['message_id']}"}] if link else [])
+                      [{'text': 'Перейти к сообщению', 'url': f"https://t.me/{link}/{case['message_id']}"}] if link else [], [remove] if delete else [])
     return escape(raw), None if details else markup
 
 
@@ -154,9 +156,11 @@ def question(case):
     return keyboard(*(buttons[i:i + 2] for i in range(0, len(buttons), 2)))
 
 
-def confirm_post(case, token):
+def confirm_delete(case, token):
     cid = case['id']
-    title = short(case['channel_title'] or case['channel_id'])
-    text = (f"Удалить пост №{case['message_id']} из канала «{title}»?\n{short(case['body'], 400)}"
+    post = case['kind'] == 'post'
+    title = short(case['channel_title' if post else 'group_title'] or case['chat_id'])
+    kind = KINDS[case['kind']].lower()
+    text = (f"Удалить {kind} №{case['message_id']} из «{title}»?\n{short(case['body'], 400)}"
             "\n\nДействие необратимо. На подтверждение есть 2 минуты.")
     return escape(text), keyboard([button('Да, удалить', f'r:{cid}:y:{token}'), button('Отмена', f'r:{cid}:x:{token}')])

@@ -132,16 +132,13 @@ async def decide(conn, case, user, message, action, now, *, settings=None, token
         if not target or not card[0] or card[1] != target['revision']:
             return False
         if action == 'confirm':
-            if row['kind'] != 'post' or card[2]:
+            if card[2]:
                 return False
             await conn.execute('''UPDATE notifications SET confirm_token=%s,confirm_until=%s,needs_edit=true,next_at=%s
                                   WHERE case_id=%s AND moderator_id=%s''',
                                (secrets.token_hex(12), now + timedelta(minutes=2), now, cid, user))
             return True
-        if row['kind'] == 'post':
-            if not token or card[2] != token or card[3] <= now:
-                return False
-        elif token:
+        if not token or card[2] != token or card[3] <= now:
             return False
         await conn.execute("INSERT INTO moderation_actions(case_id,status,card_id) VALUES (%s,'pending',%s)",
                            (cid, message))

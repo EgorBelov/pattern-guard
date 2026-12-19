@@ -20,7 +20,7 @@ async def prepare(conn, dialog, telegram, now, settings):
         return reply(DENIED)
     if match and match[2][0] in ('d', 'p', 'y'):
         target = await actions.target(conn, cid, now, settings, user=user)
-        if not target or (target['kind'] != 'post') != (match[2] == 'd'):
+        if not target or (match[2] in ('p', 'd') and (target['kind'] == 'post') != (match[2] == 'p')):
             return reply(DENIED)
         await check_delete(telegram, settings, target, user)
     else:
@@ -32,7 +32,7 @@ async def prepare(conn, dialog, telegram, now, settings):
                 return None
             return DENIED, None
         if match and match[2] != 'i':
-            action = {'k': 'keep', 'a': 'acknowledge', 'd': 'delete',
+            action = {'k': 'keep', 'a': 'acknowledge', 'd': 'confirm',
                       'p': 'confirm', 'y': 'delete', 'x': 'cancel'}[match[2][0]]
             if await cases.decide(conn, case, user, mid, action, now, settings=settings, token=match[4]):
                 return None

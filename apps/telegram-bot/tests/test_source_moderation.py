@@ -89,7 +89,7 @@ class TestSourceModeration(DeleteFlow):
         await self.click(f'c:{CHAT}:1:delete_chat')
         await self.message(CHAT, mid=43, verdict=SCORES_ONLY)
         self.assertIn(self.button, str(await self.send_card()))
-        await self.click(self.button, mid=self.mid)
+        await self.confirm_delete(self.mid)
         await self.execute()
         self.assertEqual(self.deletes, [{'chat_id': CHAT, 'message_id': 43}])
 
@@ -100,7 +100,7 @@ class TestSourceModeration(DeleteFlow):
         card = await self.send_card()
         self.assertIn(self.button, str(card))
         await self.click(self.button, mid=self.mid)
-        await self.click(self.button, mid=self.mid)
+        await self.confirm_delete(self.mid)
         await self.execute()
         await self.outcome('success', 'succeeded')
         self.assertEqual(self.deletes, [{'chat_id': CHAT, 'message_id': 42}])
@@ -114,7 +114,7 @@ class TestSourceModeration(DeleteFlow):
         await self.click(self.button, mid=self.mid)
         self.assertFalse(await self.rows('SELECT 1 FROM moderation_actions'), 'missing actor deletion permission')
         self.denied.clear()
-        await self.click(self.button, mid=self.mid)
+        await self.confirm_delete(self.mid)
         self.assertEqual(await self.scalar('SELECT status FROM moderation_actions'), 'pending')
         await self.click(f'c:{FORUM}:2:moderate_chat')
         self.assertEqual(await self.rows("SELECT moderate_chat,delete_chat FROM sources WHERE chat_type='forum'"),
@@ -149,7 +149,7 @@ class TestSourceModeration(DeleteFlow):
         await self.click(f'c:{CHANNEL}:2:delete_chat')
         await self.message(GROUP)
         self.assertIn(self.button, str(await self.send_card()))
-        await self.click(self.button, mid=self.mid)
+        await self.confirm_delete(self.mid)
         self.job['version'] += 1
         await self.execute()
         self.assertFalse(self.deletes)

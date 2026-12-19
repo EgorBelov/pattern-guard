@@ -128,7 +128,8 @@ class TestHTTP(DeleteFlow):
         mid = len(self.sent)
         self.assertIn(f'r:{cid}:d', str(self.sent[-1]))
         self.assertFalse(self.deletes)
-        await self.click(f'r:{cid}:d', mid=mid)
+        self.cid = cid
+        await self.confirm_delete(mid)
         self.assertEqual(await self.execute(), 1)
         self.assertFalse(await self.execute())
         self.assertEqual(self.deletes, [{'chat_id': GROUP, 'message_id': 183}])
