@@ -10,7 +10,7 @@ from pguard_tg.queue import feedback
 from pguard_tg.ui import cards, decisions
 from pguard_tg.ui.dialog import Dialog
 from support import SCENARIO
-from ui_support import CHANNEL, GROUP, LOCAL, OTHER, OWNER, SECOND, UIFlow
+from ui_support import CHANNEL, GROUP, LOCAL, OTHER, OWNER, SCORES_ONLY, SECOND, UIFlow
 
 
 class DeleteFlow(UIFlow):
@@ -122,8 +122,27 @@ class TestDelete(DeleteFlow):
         await self.outcome('success', 'succeeded')
         self.assertEqual(self.deletes, [{'chat_id': GROUP, 'message_id': 83}])
 
+    async def test_scores_only_comment_needs_manual_action(self):
+        await self.card(verdict=SCORES_ONLY)
+        self.assertIn('без цитат', self.sent[-1]['text'])
+        self.assertIn(self.button, str(self.sent[-1]))
+        self.assertFalse(await self.execute())
+        await self.click(self.button, mid=self.mid)
+        await self.execute()
+        await self.execute()
+        self.assertEqual(self.deletes, [{'chat_id': GROUP, 'message_id': 83}])
+
+    async def test_scores_only_review_withdrawn_before_execution(self):
+        await self.card(verdict=SCORES_ONLY)
+        await self.click(self.button, mid=self.mid)
+        self.job['verdict'] = dict(SCORES_ONLY, recommendation='allow')
+        await self.execute()
+        self.assertEqual(await self.scalar('SELECT status FROM moderation_actions'), 'cancelled')
+        self.assertFalse(self.deletes)
+
     async def test_denied_cards(self):
-        for args in ({'post': True}, {'verdict': dict(LOCAL, schema_version='99')}, {'mid': 85, 'verdict': None}):
+        for args in ({'post': True}, {'verdict': dict(LOCAL, schema_version='99')},
+                     {'mid': 85, 'verdict': None}, {'mid': 86, 'verdict': dict(LOCAL, schema_version='10')}):
             await self.card(**args)
             self.assertNotIn(self.button, str(self.sent[-1]))
             await self.click(self.button, mid=self.mid)
@@ -272,9 +291,9 @@ class TestPostDelete(DeleteFlow):
         await self.click(f'c:{CHANNEL}:1:delete_posts')
         self.assertEqual(await self.rows('SELECT delete_posts,delete_comments FROM connections'), [(True, False)])
 
-    async def prompt(self):
+    async def prompt(self, verdict=LOCAL):
         await self.enable()
-        await self.card(post=True)
+        await self.card(post=True, verdict=verdict)
         self.assertIn('Удалить пост', str(self.sent[-1]))
         await self.click(f'r:{self.cid}:p', mid=self.mid)
         self.assertFalse(await self.execute())
@@ -284,6 +303,13 @@ class TestPostDelete(DeleteFlow):
         yes, no = self.edits[-1]['reply_markup']['inline_keyboard'][0]
         self.yes, self.no = yes['callback_data'], no['callback_data']
         self.assertEqual(await self.scalar('SELECT status FROM review_cases'), 'open')
+
+    async def test_scores_only_post_requires_confirmation(self):
+        await self.prompt(SCORES_ONLY)
+        self.assertFalse(self.deletes)
+        await self.click(self.yes, mid=self.mid)
+        await self.execute()
+        self.assertEqual(self.deletes, [{'chat_id': CHANNEL, 'message_id': 42}])
 
     async def test_post_confirmation_and_feedback(self):
         await self.prompt()

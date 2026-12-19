@@ -1,6 +1,7 @@
 from html import escape
 import re
 
+from ..clients.contracts import REVIEW_SCHEMAS
 from ..db.cases import OPTIONS
 
 KINDS = {'post': 'Пост', 'comment': 'Комментарий', 'chat_message': 'Сообщение'}
@@ -55,7 +56,7 @@ def _explain(case, details):
             return ['GigaChat не выдал оценку из-за фильтрации. Проверьте сообщение вручную.']
         return ['Нет достоверной оценки. Проверьте оригинал вручную.']
     schema = verdict.get('schema_version')
-    if schema not in ('5', '7', '8', '9'):
+    if schema not in REVIEW_SCHEMAS:
         return ['Неизвестная схема ответа. Проверьте оригинал вручную и сообщите оператору.']
     lines = []
     if schema == '5':

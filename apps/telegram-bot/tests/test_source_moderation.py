@@ -8,7 +8,7 @@ from pguard_tg.queue import feedback
 from pguard_tg.ui import cards, stream
 from support import job
 from test_delete import DeleteFlow
-from ui_support import CHANNEL, GROUP, OWNER, LOCAL, OTHER, SECOND
+from ui_support import CHANNEL, GROUP, OWNER, LOCAL, OTHER, SCORES_ONLY, SECOND
 
 CHAT, FORUM, REVIEWER = -321, -10098765, 444444444
 
@@ -33,7 +33,7 @@ class TestSourceModeration(DeleteFlow):
         await self.click(f'confirm:{token}')
         self.assertIn('Чат подключён', self.sent[-1]['text'])
 
-    async def message(self, chat, mid=42, *, status='completed'):
+    async def message(self, chat, mid=42, *, status='completed', verdict=LOCAL):
         raw = dict(chat={'id': chat, 'type': 'group' if chat == CHAT else 'supergroup'},
                    date=int(self.now.timestamp()), message_id=mid, text='Синтетическая реплика')
         if chat == FORUM:
@@ -41,7 +41,7 @@ class TestSourceModeration(DeleteFlow):
         await self.receive({'message': raw})
         submission, = await jobs.claim(self.conn, self.now, submit=True)
         key = uuid4()
-        self.job = job(submission['payload'], key, status=status, verdict=LOCAL if status == 'completed' else None)
+        self.job = job(submission['payload'], key, status=status, verdict=verdict if status == 'completed' else None)
         await jobs.finish(self.conn, submission, self.now, status='submitted', job_id=key)
         claimed, = await jobs.claim(self.conn, self.now)
         await jobs.finish(self.conn, claimed, self.now, status=status, result=self.job, behavior=self.settings.behavior)
@@ -81,6 +81,17 @@ class TestSourceModeration(DeleteFlow):
         await stream.refresh_once(self.pool, self.telegram, self.settings, self.clock)
         self.assertIn('Форум &lt;А&gt;', self.sent[-1]['text'])
         self.assertFalse(self.deletes)
+
+    async def test_scores_only_chat_respects_source_switch(self):
+        await self.attach(CHAT)
+        await self.message(CHAT, verdict=SCORES_ONLY)
+        self.assertNotIn(self.button, str(await self.send_card()))
+        await self.click(f'c:{CHAT}:1:delete_chat')
+        await self.message(CHAT, mid=43, verdict=SCORES_ONLY)
+        self.assertIn(self.button, str(await self.send_card()))
+        await self.click(self.button, mid=self.mid)
+        await self.execute()
+        self.assertEqual(self.deletes, [{'chat_id': CHAT, 'message_id': 43}])
 
     async def test_group_delete_once_and_feedback(self):
         await self.attach(CHAT)

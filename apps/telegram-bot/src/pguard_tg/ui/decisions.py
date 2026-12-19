@@ -2,6 +2,7 @@ import re
 
 from ..app.diagnostics import check_delete, require_access
 from ..clients.common import ApiError
+from ..clients.contracts import REVIEW_SCHEMAS
 from ..db import actions, cases
 from . import render
 from .cards import utcnow
@@ -65,7 +66,7 @@ async def execute_once(pool, telegram, guard, settings, clock=utcnow):
         job = await guard.get_job(row['job_id'])
         if (not job.is_current or job.message_id != f"{row['chat_id']}:{row['message_id']}"
                 or job.version != row['version'] or job.status != 'completed'
-                or job.verdict.schema_version not in ('5', '7', '8', '9') or job.verdict.recommendation != 'review'):
+                or job.verdict.schema_version not in REVIEW_SCHEMAS or job.verdict.recommendation != 'review'):
             raise ApiError('stale_job')
     except ApiError as exc:
         async with pool.connection() as conn:

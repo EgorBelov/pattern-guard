@@ -11,6 +11,7 @@ from uuid import uuid4
 from psycopg import errors
 
 from database import DatabaseCase, get_test_database_url
+from pguard_tg.clients.contracts import REVIEW_SCHEMAS
 from pguard_tg.config import APP_DIR
 from pguard_tg.db.migrate import MIGRATIONS, MIGRATION_LOCK, MigrationError, migrate, read_migrations
 from pguard_tg.db.pool import BotAlreadyRunning, bot_lock, open_pool
@@ -66,6 +67,24 @@ class TestMigrations(DatabaseCase):
         await run(1, b"", b"ERROR migration_failed\n")
         del env["TG_DATABASE_URL"]
         await run(1, b"", b"ERROR missing_tg_database_url\n")
+
+    async def test_scores_only_upgrade_matches_card_and_executor(self):
+        previous = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for path in MIGRATIONS.glob('*.sql'):
+            if int(path.name[:3]) <= 16:
+                shutil.copy(path, previous)
+        await migrate(self.url, previous)
+        await self.conn.execute("INSERT INTO recipients(user_id,private_chat_id) VALUES(123,123)")
+        await migrate(self.url)
+        await migrate(self.url)
+        self.assertEqual(await self.rows('SELECT user_id FROM recipients'), [(123,)])
+        allowed = await self.rows("""
+            SELECT code::text, decision FROM generate_series(1, 99) AS code
+            CROSS JOIN (VALUES ('review'), ('allow')) AS choices(decision)
+            WHERE is_actionable_review(jsonb_build_object('verdict',
+                jsonb_build_object('schema_version', code::text, 'recommendation', decision)))
+        """)
+        self.assertCountEqual(allowed, [(schema, 'review') for schema in REVIEW_SCHEMAS])
 
     async def test_rollback_and_checksum(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

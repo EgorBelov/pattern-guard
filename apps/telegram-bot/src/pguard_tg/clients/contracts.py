@@ -4,6 +4,10 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 
+# Keep in sync with is_actionable_review() in the bot database.
+REVIEW_SCHEMAS = frozenset({'5', '7', '8', '9'})
+
+
 class Response(BaseModel):
     model_config = ConfigDict(extra='allow', hide_input_in_errors=True)
 

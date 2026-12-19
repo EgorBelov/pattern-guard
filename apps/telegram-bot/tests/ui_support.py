@@ -21,6 +21,13 @@ LOCAL = {'schema_version': '5', 'reason': 'local_rule', 'recommendation': 'revie
          'matched_rules': [{'kind': 'stop_word', 'value': 'тестмаркер'}]}
 
 
+SCORES_ONLY = {
+    'schema_version': '9', 'provider': 'gigachat', 'fallback': 'response_filter',
+    'reason': 'moderation_signal', 'recommendation': 'review', 'matched_signals': ['spam'],
+    'signals': dict(profanity=0, negative_intensity=0, spam=1, harassment=0, politics=0, identity_attack=0),
+}
+
+
 class UIFlow(DatabaseCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
