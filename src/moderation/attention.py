@@ -19,33 +19,29 @@ class Decision:
     action: VerdictAction | None = None
 
 
-def _action_decision(
-    signals: Signals | ScoresOnly, text: str, profile: LoadedProfile, *, context_expected: bool,
-    registry: Registry | None, possible_prompt_injection: bool, uncertain: bool,
-    unresolved_refinement: bool, confidence_known: bool,
-) -> Decision:
-    stop_words = (
-        find_stop_words(text, profile.profile.stop_words) if profile.profile.attention.stop_words else []
-    )
-    raw = [
-        item.code for item in (registry or get_registry()).classes
-        if getattr(signals, item.code) > 0
-    ]
-    # Doubt, missing context, injection and local rules never become Delete.
+def _review_reason(
+    *, possible_prompt_injection: bool, unresolved_refinement: bool,
+    missing_context: bool, uncertain: bool, stop_words: list[str],
+) -> VerdictReason | None:
+    # Preserve the priority of reasons when several safeguards apply.
     if possible_prompt_injection:
-        return Decision("review", "possible_prompt_injection", raw, stop_words, "review")
+        return "possible_prompt_injection"
     if unresolved_refinement:
-        return Decision("review", "unresolved_refinement", raw, stop_words, "review")
-    needs_context = not isinstance(signals, ScoresOnly) and signals.needs_context
-    if needs_context:
-        return Decision("review", "missing_context", raw, stop_words, "review")
+        return "unresolved_refinement"
+    if missing_context:
+        return "missing_context"
     if uncertain:
-        return Decision("review", "uncertain_signals", raw, stop_words, "review")
+        return "uncertain_signals"
     if stop_words:
-        return Decision("review", "stop_word", raw, stop_words, "review")
+        return "stop_word"
+    return None
 
-    actions = profile.profile.actions or {}
-    chosen = "skip"
+
+def _action_decision(
+    signals: Signals | ScoresOnly, actions: dict[str, list[VerdictAction]],
+    raw: list[str], confidence_known: bool,
+) -> Decision:
+    chosen: VerdictAction = "skip"
     reasons = []
     for code in raw:
         action = actions[code][getattr(signals, code) - 1]
@@ -56,8 +52,8 @@ def _action_decision(
     if chosen == "delete" and not confidence_known:
         chosen = "review"
     if not reasons:
-        return Decision("allow", "no_violation_signal", [], stop_words, "skip")
-    return Decision("allow" if chosen == "skip" else "review", "moderation_signal", reasons, stop_words, chosen)
+        return Decision("allow", "no_violation_signal", [], [], "skip")
+    return Decision("review", "moderation_signal", reasons, [], chosen)
 
 
 def decide(
@@ -65,36 +61,33 @@ def decide(
     registry: Registry | None = None, possible_prompt_injection: bool = False,
     uncertain: bool = False, unresolved_refinement: bool = False, confidence_known: bool = True,
 ) -> Decision:
-    if profile.profile.actions is not None:
-        return _action_decision(
-            signals, text, profile, context_expected=context_expected, registry=registry,
-            possible_prompt_injection=possible_prompt_injection, uncertain=uncertain,
-            unresolved_refinement=unresolved_refinement, confidence_known=confidence_known,
-        )
-    attention = profile.profile.attention
+    policy = profile.profile
+    actions = policy.actions
     matched = []
     for item in (registry or get_registry()).classes:
-        rule = getattr(attention, item.code)
         score = getattr(signals, item.code)
-        enabled = rule and score if item.scale == "binary" else rule.enabled and score >= rule.from_level
+        if actions is not None:
+            enabled = score > 0
+        else:
+            rule = getattr(policy.attention, item.code)
+            enabled = rule and score if item.scale == "binary" else rule.enabled and score >= rule.from_level
         if enabled:
             matched.append(item.code)
 
-    stop_words = (
-        find_stop_words(text, profile.profile.stop_words) if attention.stop_words else []
-    )
-
-    if possible_prompt_injection:
-        return Decision("review", "possible_prompt_injection", matched, stop_words)
-    if unresolved_refinement:
-        return Decision("review", "unresolved_refinement", matched, stop_words)
+    stop_words = find_stop_words(text, policy.stop_words) if policy.attention.stop_words else []
     needs_context = not isinstance(signals, ScoresOnly) and signals.needs_context
-    if needs_context and context_expected:
-        return Decision("review", "missing_context", matched, stop_words)
-    if uncertain:
-        return Decision("review", "uncertain_signals", matched, stop_words)
-    if stop_words:
-        return Decision("review", "stop_word", matched, stop_words)
+    # Action profiles always require review when the model asks for context.
+    reason = _review_reason(
+        possible_prompt_injection=possible_prompt_injection,
+        unresolved_refinement=unresolved_refinement,
+        missing_context=needs_context and (actions is not None or context_expected),
+        uncertain=uncertain,
+        stop_words=stop_words,
+    )
+    if reason:
+        return Decision("review", reason, matched, stop_words, "review" if actions is not None else None)
+    if actions is not None:
+        return _action_decision(signals, actions, matched, confidence_known)
     if matched:
         return Decision("review", "moderation_signal", matched, stop_words)
     if needs_context:

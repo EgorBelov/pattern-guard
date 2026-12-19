@@ -75,6 +75,22 @@ class ActionPolicyTests(unittest.TestCase):
         decision = decide(needs_context, '', profile)
         self.assertEqual((decision.action, decision.reason), ('review', 'missing_context'))
 
+    def test_context_and_review_priority_across_profiles(self):
+        signals = Signals.model_construct(profanity=0, negative_intensity=0, spam=0, harassment=0,
+                                          politics=0, identity_attack=0, needs_context=True)
+        edited = action_profile(effective_actions(DEFAULT.profile))
+        legacy = decide(signals, '', DEFAULT, context_expected=False)
+        self.assertEqual((legacy.recommendation, legacy.reason), ('allow', 'context_unavailable'))
+        expected = decide(signals, '', edited, context_expected=False, uncertain=True)
+        self.assertEqual((expected.action, expected.reason), ('review', 'missing_context'))
+        for profile in (DEFAULT, edited):
+            with self.subTest(profile=profile.id):
+                flags = dict(unresolved_refinement=True, uncertain=True)
+                decision = decide(signals, '', profile, **flags)
+                self.assertEqual(decision.reason, 'unresolved_refinement')
+                decision = decide(signals, '', profile, possible_prompt_injection=True, **flags)
+                self.assertEqual(decision.reason, 'possible_prompt_injection')
+
     def test_all_skipped_levels_allow_and_legacy_profile_keeps_no_action(self):
         skip_all = {code: ['skip'] * len(levels) for code, levels in effective_actions(DEFAULT.profile).items()}
         profile = action_profile(skip_all)
