@@ -76,6 +76,8 @@ class TestFeedback(UIFlow):
         self.assertEqual(await self.scalar('SELECT answer FROM case_answers'), 'skip')
         self.assertTrue(await self.finalize())
         self.assertNotIn('reason', await self.scalar('SELECT payload FROM feedback_outbox'))
+        await self.say(f'/stats {CHANNEL}')
+        self.assertIn('пропущено 1, без ответа 0', self.sent[-1]['text'])
 
     async def test_deadline(self):
         await self.decide()
@@ -86,6 +88,8 @@ class TestFeedback(UIFlow):
         self.assertFalse(self.edits[-1]['reply_markup']['inline_keyboard'])
         self.assertFalse(await self.rows('SELECT 1 FROM case_answers'))
         self.assertNotIn('reason', await self.scalar('SELECT payload FROM feedback_outbox'))
+        await self.say(f'/stats {CHANNEL}')
+        self.assertIn('пропущено 0, без ответа 1', self.sent[-1]['text'])
 
     async def test_post_terminal_responses(self):
         await self.decide(post=True)

@@ -48,6 +48,7 @@ async def submit_once(pool, guard, clock=utcnow, *, profiles=None):
         return 0
     job, = claimed
     if job['expires_at'] <= clock():
+        logger.warning('retention_unsent count=1')
         await _finish(pool, job, clock(), status='expired')
         return 1
     try:

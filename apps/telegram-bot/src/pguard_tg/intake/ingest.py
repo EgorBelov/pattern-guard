@@ -25,8 +25,9 @@ class Enqueued:
 async def _enqueue(conn, row, scope, now):
     post_parent = row['kind'] == 'comment' and row['reply_to_message_id'] == row['root_message_id']
     context = [] if post_parent and not scope.posts else await inbox.context(conn, row, now)
+    expiry = context[0].pop("expires_at") if context else None
     payload = build_event(row, context, scope.profile_source_key)
-    return await inbox.enqueue(conn, row, payload, now)
+    return await inbox.enqueue(conn, row, payload, now, expiry)
 
 
 async def _discussion(conn, scope, message, previous):
@@ -176,7 +177,7 @@ async def respond(conn, telegram, user, update, response):
     if isinstance(response, Prompt):
         return await response.deliver(conn, telegram, user)
     if not isinstance(response, tuple):
-        await response.send(telegram, user)
+        await response.send(conn, telegram, user)
         return
     dialog = parse(update)
     if dialog and dialog.callback and (dialog.command == 'connections' or dialog.command.startswith(('c:', 'e:'))):

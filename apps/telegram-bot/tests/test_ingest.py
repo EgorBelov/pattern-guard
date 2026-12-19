@@ -47,8 +47,8 @@ class TestIngest(FlowCase):
         self.addAsyncCleanup(tg.close)
         original = inbox.enqueue
 
-        async def fail(conn, row, payload, now):
-            await original(conn, row, payload, now)
+        async def fail(conn, row, payload, now, expiry):
+            await original(conn, row, payload, now, expiry)
             if row['message_id'] == 84:
                 raise psycopg.OperationalError('synthetic')
 
@@ -117,6 +117,11 @@ class TestIngest(FlowCase):
             update = deepcopy(self.updates[3])
             update['message'].update(changes)
             self.assertEqual(parse_update(update, scope), skip)
+        for media in ({'sticker': {'file_id': 'synthetic'}}, {'photo': [{'file_id': 'synthetic'}]}):
+            update = deepcopy(self.updates[3])
+            del update['message']['text']
+            update['message'].update(media)
+            self.assertEqual(parse_update(update, scope), 'no_text')
         manual = deepcopy(self.updates[1])
         del manual['message']['is_automatic_forward']
         self.assertEqual(await self.apply(manual), 'unrelated')

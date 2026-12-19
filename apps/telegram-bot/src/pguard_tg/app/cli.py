@@ -5,6 +5,7 @@ from uuid import UUID
 
 import psycopg
 
+from ..cleanup import cleanup
 from ..clients.common import ApiError
 from ..config import ConfigError, load_config, load_database_url
 from ..db.migrate import MigrationError, migrate
@@ -27,6 +28,9 @@ async def export_audit(database_url):
 def main() -> int:
     try:
         match sys.argv[1:]:
+            case ["cleanup"] | ["cleanup", "--apply"]:
+                print(json.dumps(asyncio.run(cleanup(load_database_url(), apply="--apply" in sys.argv))))
+                return 0
             case ["export-audit"]:
                 asyncio.run(export_audit(load_database_url()))
                 return 0

@@ -12,7 +12,8 @@ async def claim(conn, now, *, submit=False, limit=50, profiles=None):
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute('''
             WITH picked AS (
-                SELECT s.id, m.expires_at FROM submissions s JOIN messages m USING(chat_id,message_id,version)
+                SELECT s.id, least(m.expires_at, CASE WHEN s.status='pending_submit'
+                    THEN s.context_expires_at END) AS expires_at FROM submissions s JOIN messages m USING(chat_id,message_id,version)
                 JOIN intake_routes r ON r.chat_id=m.chat_id AND r.kind=m.kind
                 WHERE (r.enabled OR s.status<>'pending_submit') AND m.link_status IN ('post','linked','chat')
                 AND m.skip_reason IS NULL AND s.status=ANY(%s) AND s.next_at<=%s
@@ -40,16 +41,21 @@ async def finish(conn, job, now, *, status, next_at=None, job_id=None, result=No
         return False
     if head[0] != job['version']:
         status = 'superseded'
+    if job['expires_at'] <= now:
+        status, result, error = 'expired', None, 'retention'
+    stored = Jsonb(result) if result is not None else None
     terminal = status not in ('pending_submit', 'submitted', 'stalled')
     cur = await conn.execute('''
         UPDATE submissions SET status=%s, next_at=%s, lease_until=NULL,lease_token=NULL,
             payload=CASE WHEN %s THEN payload END, job_id=coalesce(%s,job_id),
             submitted_at=CASE WHEN %s THEN %s ELSE submitted_at END,
             attempts=CASE WHEN %s THEN 0 ELSE attempts END,
-            result=%s, last_error=%s,finished_at=%s
+            result=CASE WHEN context_expires_at<=%s OR (context_expires_at IS NOT NULL AND context_snapshot IS NULL)
+                        THEN without_context(incoming.data) ELSE incoming.data END, last_error=%s,finished_at=%s
+        FROM (SELECT %s::jsonb AS data) incoming
         WHERE id=%s AND status=%s AND lease_token=%s AND lease_until>clock_timestamp()
     ''', (status, next_at or now, status == 'pending_submit', job_id, job_id is not None, now,
-          job_id is not None, Jsonb(result) if result is not None else None, error, now if terminal else None,
+          job_id is not None, now, error, now if terminal else None, stored,
           job['id'], job['status'], job['lease_token']))
     if not cur.rowcount:
         return False

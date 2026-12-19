@@ -39,7 +39,9 @@ async def current(conn, user, now, sources, *, token=None, mid=None):
     # callback tied to the delivered card can read an already answered sample.
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute('''
-            SELECT a.submission_id,a.sample_class,a.answer,s.job_id,s.version,s.context_snapshot,m.body,m.kind,m.message_thread_id
+            SELECT a.submission_id,a.sample_class,a.answer,s.job_id,s.version,
+                   CASE WHEN s.context_expires_at IS NULL OR s.context_expires_at>%(now)s
+                        THEN s.context_snapshot END AS context_snapshot,m.body,m.kind,m.message_thread_id
             FROM audit_samples a JOIN submissions s ON s.id=a.submission_id
             JOIN messages m USING(chat_id,message_id,version)
             JOIN message_heads h USING(chat_id,message_id,version)

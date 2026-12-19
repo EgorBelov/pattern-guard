@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import psycopg
 from psycopg_pool import PoolTimeout
 
+from ..cleanup import redact_once
 from ..clients.common import ApiError
 from ..clients.guard import GuardClient
 from ..clients.telegram import TelegramClient
@@ -175,6 +176,7 @@ async def serve(pool, owner, telegram, guard, settings, stop):
                 _repeat(lambda: decisions.execute_once(pool, telegram, guard, settings)),
                 _repeat(lambda: feedback.finalize_once(pool)), _repeat(lambda: feedback.send_once(pool, guard)),
                 _repeat(lambda: menu.sync(pool, telegram, settings, installed), 5),
+                _repeat(lambda: redact_once(pool, telegram), 5),
                 _repeat(lambda: stream.refresh_once(pool, telegram, settings)),
                 _repeat(resolve, 5), *(_repeat(lambda: deliver(True), wake=outgoing) for _ in range(4)),
                 _repeat(lambda: deliver(False), wake=results),

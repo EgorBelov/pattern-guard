@@ -21,17 +21,22 @@ STOP = keyboard([button('Остановить ленту', '/stream stop')])
 class StopMessage:
     mid: int
 
-    async def send(self, telegram, user):
+    async def send(self, conn, telegram, user):
         await telegram.edit(user, self.mid, 'Лента остановлена.')
+        await conn.execute('DELETE FROM private_redactions WHERE user_id=%s AND message_id=%s', (user, self.mid))
 
 
 @dataclass
 class Pages:
     messages: list[str]
+    expires_at: datetime | None = None
 
-    async def send(self, telegram, user):
+    async def send(self, conn, telegram, user):
         for text in self.messages:
-            await telegram.send(user, text)
+            mid = await telegram.send(user, text)
+            if self.expires_at:
+                await conn.execute('''INSERT INTO private_redactions(user_id,message_id,next_at)
+                                      VALUES (%s,%s,%s) ON CONFLICT DO NOTHING''', (user, mid, self.expires_at))
 
 
 def _line(row):
@@ -163,7 +168,10 @@ async def prepare(conn, dialog, telegram, settings, guard, now, sources):
             await reports.start(conn, user, now)
             return None
         if last:
-            return _pages(await reports.recent(conn, chats, now, int(last[1] or 20)))
+            rows = await reports.recent(conn, chats, now, int(last[1] or 20))
+            pages = _pages(rows)
+            pages.expires_at = min((row['expires_at'] for row in rows if row['body']), default=None)
+            return pages
         sections = [_local(h, await reports.stats(conn, chats, now, h), title) for h in (1, 24)]
         if core and all_sources:
             sections.extend(core)

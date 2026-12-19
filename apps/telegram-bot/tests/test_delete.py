@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import httpx
 
-from pguard_tg.db import actions
+from pguard_tg.db import actions, cases
 from pguard_tg.queue import feedback
 from pguard_tg.ui import cards, decisions
 from pguard_tg.ui.dialog import Dialog
@@ -82,6 +82,29 @@ class TestDelete(DeleteFlow):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         await self.click(f'c:{CHANNEL}:1:delete_comments')
+
+    async def test_two_reasons_after_delete(self):
+        await self.say(f'/add {CHANNEL} {OTHER}')
+        await self.say('/start', OTHER)
+        await self.card()
+        await cards.notify_once(self.pool, self.telegram, self.clock, settings=self.settings)
+        mid = await self.scalar(f'SELECT chat_message_id FROM notifications WHERE moderator_id={OWNER}')
+        await self.click(self.button, mid=mid)
+        await self.execute()
+        await self.refresh()
+        await self.refresh()
+
+        async def answer(user, card):
+            async with self.pool.connection() as conn, conn.transaction():
+                reason = 'spam' if user == OWNER else 'profanity'
+                return await cases.answer(conn, self.cid, user, card, reason, self.now)
+
+        addresses = await self.rows('SELECT moderator_id,chat_message_id FROM notifications')
+        self.assertCountEqual(await asyncio.gather(*(answer(*row) for row in addresses)), [True, False])
+        self.assertTrue(await feedback.finalize_once(self.pool, self.clock))
+        self.assertEqual(await self.rows("SELECT payload->>'reason' FROM feedback_outbox"),
+                         await self.rows('SELECT answer FROM case_answers'))
+        self.assertEqual(len(self.deletes), 1)
 
     async def test_concurrent_clicks_and_executors(self):
         await self.card()

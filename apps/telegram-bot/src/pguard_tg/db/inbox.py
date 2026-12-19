@@ -94,7 +94,7 @@ async def context(conn, message, now):
     if row['message_thread_id'] != message['message_thread_id']:
         return []
     if row['body'] and row['expires_at'] > now:
-        return [{'message_id': f'{chat}:{parent}', 'text': row['body']}]
+        return [{'message_id': f'{chat}:{parent}', 'text': row['body'], 'expires_at': row['expires_at']}]
     return []
 
 
@@ -118,12 +118,12 @@ async def insert_message(conn, message, version, event_id, parent, root, skip, n
         return await cur.fetchone()
 
 
-async def enqueue(conn, message, payload, now):
+async def enqueue(conn, message, payload, now, context_expiry):
     cur = await conn.execute('''
-        INSERT INTO submissions(chat_id,message_id,version,status,payload,context_snapshot,next_at)
-        VALUES (%s,%s,%s,'pending_submit',%s,%s,%s) RETURNING id
+        INSERT INTO submissions(chat_id,message_id,version,status,payload,context_snapshot,next_at,context_expires_at)
+        VALUES (%s,%s,%s,'pending_submit',%s,%s,%s,%s) RETURNING id
     ''', (message['chat_id'], message['message_id'], message['version'],
-          Jsonb(payload), Jsonb(payload['context']), now))
+          Jsonb(payload), Jsonb(payload['context']), now, context_expiry))
     return (await cur.fetchone())[0]
 
 

@@ -66,8 +66,9 @@ async def backfill(conn, now, *, case_id=None, user=None, channels=None):
 async def get(conn, cid, user, now, *, message=None):
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute("""
-            SELECT d.*,c.decided_by,c.feedback_due,a.status AS outcome, (d.current_version AND d.expires_at>%s) AS actionable
-            FROM case_details d JOIN review_cases c ON c.id=d.id LEFT JOIN moderation_actions a ON a.case_id=d.id
+            SELECT d.*,s.context_expires_at,c.decided_by,c.feedback_due,a.status AS outcome, (d.current_version AND d.expires_at>%s) AS actionable
+            FROM case_details d JOIN submissions s ON s.id=d.submission_id
+            JOIN review_cases c ON c.id=d.id LEFT JOIN moderation_actions a ON a.case_id=d.id
             JOIN recipients r ON r.user_id=%s AND r.active AND r.private_chat_id=r.user_id
             WHERE d.id=%s AND d.state='active' AND r.user_id=ANY(d.moderators)
             AND (%s::bigint IS NULL OR EXISTS (
@@ -75,7 +76,10 @@ async def get(conn, cid, user, now, *, message=None):
                 AND n.notification_chat_id=r.private_chat_id AND n.chat_message_id=%s
                 AND n.delivery_status='sent' AND NOT n.needs_edit))
         """, (now, user, cid, message, message))
-        return await cur.fetchone()
+        row = await cur.fetchone()
+        if row and row['context_expires_at'] and row['context_expires_at'] <= now:
+            row['context_snapshot'] = None
+        return row
 
 
 async def request_card(conn, cid, user, now):
