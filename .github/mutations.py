@@ -13,7 +13,7 @@ CASES = {
          'test_rule_editor.Management.test_preview_on_same_valid_rows', 'invalid preview sample included'),
         ('moderation/attention.py', 'score >= rule.from_level', 'score > rule.from_level',
          'test_rule_editor.Boundaries.test_all_thresholds', 'wrong threshold boundary'),
-        ('api/routers/rules.py', 'not hmac.compare_digest(expected.encode(), x_rules_signature.encode())', 'False',
+        ('api/signatures.py', 'not hmac.compare_digest(expected.encode(), x_rules_signature.encode())', 'False',
          'test_rule_editor.Management.test_access', 'wrong rules access or response'),
         ('storage/rules.py', 'source_key IS NOT DISTINCT FROM %s', '%s::uuid IS NOT NULL',
          'test_rule_versions.RuleVersionTests.test_scope_and_immutability', 'accepted foreign rule version'),

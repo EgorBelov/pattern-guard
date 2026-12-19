@@ -1,3 +1,4 @@
+from math import ceil
 from uuid import uuid4
 
 from fastapi import Request
@@ -7,7 +8,10 @@ from psycopg import OperationalError
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
-from storage.postgres import Expired, QueueFull
+from llm.gateway import InvalidModelOutput, ProviderFailure
+from moderation.profile import UnknownProfile
+from services.errors import ServiceError
+from storage.queue.intake import EventConflict, Expired, QueueFull
 
 
 class ErrorInfo(BaseModel):
@@ -37,10 +41,14 @@ CODES = {
 def failure(status: int, code: str, message: str, headers=None) -> JSONResponse:
     request_id = uuid4().hex
     retryable = status in (429, 503, 504) and code != "queue_disabled"
-    return JSONResponse({
-        "detail": message,
-        "error": {"code": code, "message": message, "retryable": retryable, "request_id": request_id},
-    }, status_code=status, headers={**(headers or {}), "X-Request-ID": request_id})
+    return JSONResponse(
+        {
+            "detail": message,
+            "error": {"code": code, "message": message, "retryable": retryable, "request_id": request_id},
+        },
+        status_code=status,
+        headers={**(headers or {}), "X-Request-ID": request_id},
+    )
 
 
 async def api_error(request: Request, exc: Exception) -> JSONResponse:
@@ -52,13 +60,42 @@ async def api_error(request: Request, exc: Exception) -> JSONResponse:
         return failure(429, "queue_overloaded", "Queue limit reached", {"Retry-After": "10"})
     if isinstance(exc, OperationalError):
         return failure(503, "database_unavailable", "Database unavailable")
+    match exc:
+        case ServiceError():
+            exc = HTTPException(exc.status, exc.detail)
+        case EventConflict():
+            exc = HTTPException(409, str(exc))
+        case UnknownProfile():
+            return failure(422, "unknown_profile", "Unknown profile")
+        case InvalidModelOutput():
+            return failure(502, "invalid_model_output", "invalid_model_output")
+        case ProviderFailure(code="provider_timeout"):
+            return failure(504, exc.code, exc.code)
+        case ProviderFailure(temporary=True):
+            headers = {"Retry-After": str(ceil(exc.retry_after))} if exc.retry_after else None
+            return failure(503, exc.code, exc.code, headers)
+        case ProviderFailure():
+            return failure(502, exc.code, exc.code)
     if isinstance(exc, HTTPException):
         message = str(exc.detail)
-        if message.startswith("unknown profile:"):
-            return failure(422, "unknown_profile", "Unknown profile")
         code = CODES.get(message, message if message.isidentifier() else f"http_{exc.status_code}")
         return failure(exc.status_code, code, message, exc.headers)
     return failure(500, "internal_error", "Internal error")
 
 
-HANDLERS = {kind: api_error for kind in (RequestValidationError, OperationalError, HTTPException, Expired, QueueFull, Exception)}
+HANDLERS = {
+    kind: api_error
+    for kind in (
+        ServiceError,
+        EventConflict,
+        UnknownProfile,
+        InvalidModelOutput,
+        ProviderFailure,
+        RequestValidationError,
+        OperationalError,
+        HTTPException,
+        Expired,
+        QueueFull,
+        Exception,
+    )
+}

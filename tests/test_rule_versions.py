@@ -12,7 +12,8 @@ from contracts.models import MessageEvent, Signals
 from llm.gateway import ModelResult
 from main import app
 from moderation.profile import Profile, ProfileStore, digest
-from storage.postgres import Storage, payload_hash
+from storage.postgres import Storage
+from storage.queue.codec import payload_hash
 from storage.rules import create_version
 from test_classify import AUTHORIZATION as DIRECT_AUTH, api_client
 from test_politics import PASSING, annotated

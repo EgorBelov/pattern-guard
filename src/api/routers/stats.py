@@ -1,16 +1,16 @@
 from fastapi import APIRouter, Request
 
 from contracts.models import QueueStats
-from ..dependencies import QueueStorage
+from services.status import gateway_stats
 
+from ..dependencies import QueueStorage
 
 router = APIRouter()
 
 
 @router.get("/stats")
 async def get_stats(request: Request) -> dict[str, object]:
-    gateway = request.app.state.gateway
-    return {**gateway.stats.snapshot(), "concurrency": gateway.limiter.snapshot()}
+    return gateway_stats(request.app.state.gateway)
 
 
 @router.get("/queue/stats")

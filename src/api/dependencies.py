@@ -6,7 +6,6 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from storage.postgres import Storage
 
-
 bearer = HTTPBearer(auto_error=False)
 
 

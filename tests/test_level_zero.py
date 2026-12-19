@@ -8,7 +8,8 @@ from pydantic import ValidationError
 from main import app
 from moderation.level_zero import match_local_rules
 from moderation.profile import Profile, ProfileStore
-from storage.postgres import Storage, decode_job_result
+from storage.postgres import Storage
+from storage.queue.codec import decode_job_result
 from test_stats import AUTH, SIGNALS, response, with_provider
 from worker.runner import process_job
 

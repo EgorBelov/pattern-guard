@@ -1,70 +1,27 @@
 import asyncio
-import hashlib
-import json
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
 
 from contracts.models import (
-    LEGACY_SIGNAL_SCHEMA_VERSIONS, LEGACY_VERDICT_SCHEMA_VERSIONS,
-    Feedback, JobResult, LocalVerdict, MessageEvent, MessageVersion, QueueCounts, QueueStats, WorkerCounts, StoredSignals, ScoresVerdict, Verdict,
+    Feedback,
+    JobResult,
+    LocalVerdict,
+    MessageEvent,
+    QueueCounts,
+    QueueStats,
+    ScoresVerdict,
+    Verdict,
+    WorkerCounts,
 )
 from moderation.profile import ProfileStore
 from settings import database_url, env_int
 
-from .rules import load_version, template_snapshot
-
-MAX_ATTEMPTS = 3
-LEGACY_DEFAULT_PROFILE_DIGEST = "b7fb6518b83f"
-
-
-class Expired(Exception):
-    pass
-
-
-def payload_hash(payload: dict) -> str:
-    normalized = MessageVersion.model_validate(payload).model_dump(mode="json")
-    if normalized["profile_ref"] is None:
-        del normalized["profile_ref"]  # Preserve hashes written before migration 008.
-    return hashlib.sha256(json.dumps(normalized, sort_keys=True).encode()).hexdigest()
-
-
-class QueueFull(Exception):
-    pass
-
-
-class EventConflict(Exception):
-    pass
-
-
-def same_message_payload(stored: dict, incoming: dict) -> bool:
-    # Compare through the current defaults so v1 payloads can be redelivered.
-    return MessageVersion.model_validate(stored).model_dump(mode="json") == incoming
-
-
-def decode_job_result(row: dict) -> JobResult:
-    verdict = row.get("verdict")
-    if verdict is not None:
-        version = verdict.get("schema_version")
-        signals = verdict.get("signals")
-        missing = {code: None for code, old_versions in LEGACY_SIGNAL_SCHEMA_VERSIONS.items()
-                   if isinstance(signals, dict) and code in StoredSignals.model_fields
-                   and version in old_versions and code not in signals}
-        if version in LEGACY_VERDICT_SCHEMA_VERSIONS or missing:
-            verdict = dict(verdict)
-            if version in LEGACY_VERDICT_SCHEMA_VERSIONS:
-                verdict.setdefault("prompt_version", "2")
-            if version == "1":
-                # v1 always used the policy now represented by the built-in default.
-                verdict.pop("policy_version", None)
-                verdict.setdefault("profile_id", "default")
-                verdict.setdefault("profile_digest", LEGACY_DEFAULT_PROFILE_DIGEST)
-            if missing:
-                verdict["signals"] = {**signals, **missing}
-            row = {**row, "verdict": verdict}
-    return JobResult.model_validate(row)
+from . import signals as signal_store
+from .queue import intake, leases
+from .queue.codec import decode_job_result
+from .queue.intake import EventConflict
 
 
 class Storage:
@@ -113,99 +70,9 @@ class Storage:
         async with self.pool.connection() as conn:
             await conn.execute("SELECT 1 FROM pg_jobs LIMIT 1")
 
-    async def check_capacity(self, conn, queue: str) -> None:
-        limit = self.limits[queue]
-        if not limit:
-            return
-        # Serialize admission, including manual retries. Automatic retries already own a slot.
-        await conn.execute("SELECT pg_advisory_xact_lock(409921317, %s)", (2 if queue == "live" else 3,))
-        cur = await conn.execute("""
-            SELECT count(*) AS pending FROM pg_jobs
-            WHERE queue = %s AND status IN ('queued','running')
-        """, (queue,))
-        if (await cur.fetchone())["pending"] >= limit:
-            raise QueueFull
-
     async def accept(self, tenant_id: str, integration_id: str, event: MessageEvent,
                      profiles: ProfileStore | None = None) -> UUID:
-        version_key = (tenant_id, integration_id, event.message_id, event.version)
-        event_key = (tenant_id, integration_id, event.event_id)
-        payload = event.model_dump(mode="json", exclude={"event_id"})
-
-        async with self.pool.connection() as conn:
-            cur = await conn.execute(
-                """
-                INSERT INTO pg_message_versions (tenant_id, integration_id, message_id, version, id, payload)
-                VALUES (%s, %s, %s, %s, %s, %s)
-                ON CONFLICT (tenant_id, integration_id, message_id, version) DO NOTHING
-                RETURNING id
-                """,
-                (*version_key, uuid4(), Jsonb(payload)),
-            )
-            message = await cur.fetchone()
-            if message is not None:
-                cur = await conn.execute("""
-                    SELECT 1 FROM pg_expired_versions WHERE tenant_id=%s AND integration_id=%s
-                        AND message_hash=sha256(convert_to(%s, 'UTF8')) AND version >= %s
-                """, version_key)
-                if await cur.fetchone():
-                    raise Expired
-                if event.profile_ref:
-                    rule_id = event.profile_ref.version_id
-                    await load_version(conn, tenant_id, integration_id, event, rule_id)
-                else:
-                    template = (profiles or ProfileStore()).resolve(event.profile_id)
-                    rule_id = await template_snapshot(conn, tenant_id, integration_id, template)
-                await conn.execute("UPDATE pg_message_versions SET rule_id=%s WHERE id=%s", (rule_id, message["id"]))
-                await self.check_capacity(conn, event.queue)
-            else:
-                cur = await conn.execute(
-                    """
-                    SELECT id, payload FROM pg_message_versions
-                    WHERE (tenant_id, integration_id, message_id, version) = (%s, %s, %s, %s) FOR SHARE
-                    """,
-                    version_key,
-                )
-                message = await cur.fetchone()
-                if message is None:
-                    raise Expired
-                digest = message["payload"].get("expired_digest")
-                if not (digest == payload_hash(payload) if digest else same_message_payload(message["payload"], payload)):
-                    raise EventConflict("message version already has a different payload")
-
-            cur = await conn.execute(
-                """
-                INSERT INTO pg_jobs (id, message_version_id, queue) VALUES (%s, %s, %s)
-                ON CONFLICT (message_version_id) DO NOTHING RETURNING id
-                """,
-                (uuid4(), message["id"], event.queue),
-            )
-            job = await cur.fetchone()
-            if job is None:
-                cur = await conn.execute(
-                    "SELECT id FROM pg_jobs WHERE message_version_id = %s", (message["id"],)
-                )
-                job = await cur.fetchone()
-
-            cur = await conn.execute(
-                """
-                INSERT INTO pg_event_receipts (tenant_id, integration_id, event_id, job_id)
-                VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING
-                """,
-                (*event_key, job["id"]),
-            )
-            if not cur.rowcount:
-                cur = await conn.execute(
-                    """
-                    SELECT job_id FROM pg_event_receipts
-                    WHERE (tenant_id, integration_id, event_id) = (%s, %s, %s)
-                    """,
-                    event_key,
-                )
-                receipt = await cur.fetchone()
-                if receipt["job_id"] != job["id"]:
-                    raise EventConflict("event_id already refers to another message version")
-            return job["id"]
+        return await intake.accept(self.pool,self.limits,tenant_id,integration_id,event,profiles)
 
     async def result(self, tenant_id: str, integration_id: str, job_id: UUID) -> JobResult | None:
         return (await self.results(tenant_id, integration_id, [job_id])).get(job_id)
@@ -262,120 +129,26 @@ class Storage:
                     del self._waiters[key]
 
     async def retry(self, tenant_id: str, integration_id: str, job_id: UUID, expected: int) -> bool:
-        async with self.pool.connection() as conn:
-            cur = await conn.execute("""
-                SELECT j.status, j.attempts, j.queue, m.payload ? 'expired_digest' AS expired FROM pg_jobs j
-                JOIN pg_message_versions m ON m.id = j.message_version_id
-                WHERE j.id = %s AND (m.tenant_id, m.integration_id) = (%s, %s)
-                FOR UPDATE OF j, m
-            """, (job_id, tenant_id, integration_id))
-            row = await cur.fetchone()
-            if row is None:
-                return False
-            if row["status"] != "failed" or row["attempts"] != expected:
-                raise EventConflict("Expected the current failed attempt")
-            if row["expired"]:
-                raise Expired
-            await self.check_capacity(conn, row["queue"])
-            await conn.execute("""
-                UPDATE pg_jobs SET status = 'queued', retry_base = attempts, error = NULL,
-                    finished_at = NULL, available_at = statement_timestamp(), updated_at = statement_timestamp()
-                WHERE id = %s
-            """, (job_id,))
-            return True
+        return await intake.retry(self.pool,self.limits,tenant_id,integration_id,job_id,expected)
 
     async def claim(self, lease_seconds: int):
-        async with self.pool.connection() as conn:
-            await conn.execute(
-                """
-                UPDATE pg_jobs SET status = 'failed', lease_until = NULL, error = 'lease_expired',
-                    updated_at = statement_timestamp(), finished_at = statement_timestamp()
-                WHERE id IN (
-                    SELECT id FROM pg_jobs
-                    WHERE status = 'running' AND lease_until <= now() AND attempts - retry_base >= %s
-                    FOR UPDATE SKIP LOCKED
-                )
-                """,
-                (MAX_ATTEMPTS,),
-            )
-            cur = await conn.execute(
-                """
-                WITH ready AS (
-                    SELECT id FROM pg_jobs
-                    WHERE attempts - retry_base < %s AND (
-                        (status = 'queued' AND available_at <= now())
-                        OR (status = 'running' AND lease_until <= now())
-                    )
-                    ORDER BY CASE queue WHEN 'live' THEN 0 ELSE 1 END, available_at, id
-                    LIMIT 1 FOR UPDATE SKIP LOCKED
-                )
-                UPDATE pg_jobs AS job
-                SET status = 'running', attempts = job.attempts + 1,
-                    started_at = CASE WHEN job.attempts = 0 THEN statement_timestamp() ELSE job.started_at END,
-                    updated_at = statement_timestamp(),
-                    lease_until = now() + make_interval(secs => %s), error = NULL
-                FROM ready, pg_message_versions AS msg
-                WHERE job.id = ready.id AND msg.id = job.message_version_id
-                RETURNING job.id, job.attempts, job.retry_base, msg.payload, msg.rule_id, msg.tenant_id, msg.integration_id, job.queue
-                """,
-                (MAX_ATTEMPTS, lease_seconds),
-            )
-            return await cur.fetchone()
+        return await leases.claim(self.pool,lease_seconds)
 
     async def finish(
         self, job_id: UUID, attempt: int, status: str, *,
         verdict: Verdict | ScoresVerdict | LocalVerdict | None = None, error: str | None = None, retry_delay: float = 0,
     ) -> bool:
-        data = Jsonb(verdict.model_dump(mode="json")) if verdict is not None else None
-        async with self.pool.connection() as conn:
-            cur = await conn.execute(
-                """
-                UPDATE pg_jobs SET status = %s, verdict = %s, error = %s,
-                    updated_at = statement_timestamp(),
-                    finished_at = CASE WHEN %s THEN statement_timestamp() END,
-                    lease_until = NULL, available_at = now() + make_interval(secs => %s)
-                WHERE id = %s AND status = 'running' AND attempts = %s AND lease_until > now()
-                """,
-                (status, data, error, status != "queued", retry_delay, job_id, attempt),
-            )
-            saved = cur.rowcount == 1
+        saved = await leases.finish(self.pool,job_id,attempt,status,verdict=verdict,error=error,retry_delay=retry_delay)
         if saved and status != 'queued':
             for changed in self._waiters.get(job_id, ()):
                 changed.set()
         return saved
 
     async def get_cached_signals(self, key: str, ttl: int) -> dict | None:
-        async with self.pool.connection() as conn:
-            cur = await conn.execute(
-                """
-                SELECT signals, (%s > 0 AND created_at <= now() - make_interval(secs => %s)) AS expired
-                FROM pg_signal_cache WHERE key = %s
-                """,
-                (ttl, ttl, key),
-            )
-            row = await cur.fetchone()
-            if row is None:
-                return None
-            if not row["expired"]:
-                return row["signals"]
-            await conn.execute(
-                """
-                DELETE FROM pg_signal_cache
-                WHERE key = %s AND created_at <= now() - make_interval(secs => %s)
-                """,
-                (key, ttl),
-            )
-            return None
+        return await signal_store.get_cached_signals(self.pool,key,ttl)
 
     async def put_cached_signals(self, key: str, signals: dict) -> None:
-        async with self.pool.connection() as conn:
-            await conn.execute(
-                """
-                INSERT INTO pg_signal_cache (key, signals) VALUES (%s, %s)
-                ON CONFLICT (key) DO UPDATE SET signals = EXCLUDED.signals, created_at = now()
-                """,
-                (key, Jsonb(signals)),
-            )
+        await signal_store.put_cached_signals(self.pool,key,signals)
 
     async def heartbeat(self, worker_id: UUID, cooldown: float) -> None:
         async with self.pool.connection() as conn:

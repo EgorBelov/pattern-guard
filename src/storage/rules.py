@@ -66,3 +66,38 @@ async def read_private(conn, tenant, integration, source_key, profile_id, versio
     if digest(profile) != row['profile_digest']:
         raise UnknownProfile(profile_id)
     return LoadedProfile(profile_id, row['profile_digest'], profile)
+
+async def version_request_id(conn, scope, version_id):
+    row = await (
+        await conn.execute(
+            """
+        SELECT request_id FROM pg_rule_versions
+        WHERE tenant_id=%s AND integration_id=%s AND source_key=%s AND id=%s
+    """,
+            (*scope, version_id),
+        )
+    ).fetchone()
+    return row["request_id"]
+
+async def lock_request(conn, scope, request_id):
+    await conn.execute("SELECT pg_advisory_xact_lock(409921318, hashtext(%s))", (str(scope[2]),))
+    return await (
+        await conn.execute(
+            """
+        SELECT id,request_hash,profile_digest FROM pg_rule_versions
+        WHERE tenant_id=%s AND integration_id=%s AND source_key=%s AND request_id=%s
+    """,
+            (*scope, request_id),
+        )
+    ).fetchone()
+
+async def list_versions(conn, scope, before_number):
+    rows = await conn.execute(
+        """
+        SELECT id AS version_id,profile_id,version_no,previous_id,profile_digest,registry_digest,author_ref,created_at
+        FROM pg_rule_versions WHERE tenant_id=%s AND integration_id=%s AND source_key=%s
+          AND (%s::integer IS NULL OR version_no < %s) ORDER BY version_no DESC LIMIT 50
+    """,
+        (*scope, before_number, before_number),
+    )
+    return await rows.fetchall()

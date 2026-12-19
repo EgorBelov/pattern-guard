@@ -8,7 +8,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from settings import database_url
-from .postgres import payload_hash
+from .queue.codec import payload_hash
 
 
 async def cleanup(conn, *, apply=False, payload_days=7, result_days=30, cache_days=7,

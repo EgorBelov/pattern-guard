@@ -8,7 +8,8 @@ import httpx
 
 from llm.config import LLMSettings
 from main import app
-from storage.postgres import Storage, decode_job_result
+from storage.postgres import Storage
+from storage.queue.codec import decode_job_result
 from test_stats import AUTH, SIGNALS, response, with_provider
 from worker.runner import process_job
 
@@ -61,7 +62,7 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
             calls += 1
             return httpx.Response(503)
 
-        async with with_provider(provider, LLM_MAX_RETRIES='1', LLM_RETRY_DELAY_SECONDS='0') as client:
+        async with with_provider(provider, LLM_MAX_RETRIES='1', LLM_RETRY_DELAY_SECONDS='0'):
             storage = AsyncMock(spec=Storage)
             job_id = uuid4()
             await process_job(storage, app.state.gateway, app.state.profiles, {

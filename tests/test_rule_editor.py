@@ -12,7 +12,8 @@ from contracts.models import REGISTRY, Signals
 from main import app
 from moderation.attention import decide
 from moderation.profile import Profile, ProfileStore
-from api.routers.rules import apply_levels, RuleDraft
+from contracts.rules import RuleDraft
+from services.rules.draft import apply_draft
 from test_queue import AUTHORIZATION, TEST_DSN, queue_client
 
 KEY = 'synthetic-only-' * 3
@@ -25,7 +26,7 @@ class Boundaries(unittest.TestCase):
             for threshold in range(item.max_score + 1):
                 draft = RuleDraft(profile_id='default', base_digest=base.digest, registry_digest=REGISTRY.digest,
                                   levels={item.code: threshold})
-                profile = ProfileStore({'edited': apply_levels(base, draft)}).resolve('edited')
+                profile = ProfileStore({'edited': apply_draft(base, draft)}).resolve('edited')
                 for score in range(item.max_score + 1):
                     # Decision layer only: evidence validation is tested separately.
                     signals = Signals.model_construct(**{c: (score if c == item.code else 0) for c in REGISTRY.codes},

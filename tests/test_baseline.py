@@ -11,7 +11,7 @@ from llm.prompts import load_prompts, render_system
 from main import app
 from moderation.profile import Profile, ProfileStore
 from registry import get_registry
-from storage.postgres import decode_job_result, same_message_payload
+from storage.queue.codec import decode_job_result, same_message_payload
 
 
 FIXTURES = Path(__file__).with_name("fixtures")
