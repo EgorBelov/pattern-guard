@@ -48,15 +48,16 @@ class Tools(UIFlow):
         if op == 'read':
             version = data['version_id']
             out.update(version_id=version, profile_id='tg-test', registry_digest='r', digest='past' if version else 'now',
-                       levels=dict(profanity=1, spam=1, negative_intensity=0, harassment=1,
-                                   politics=1 if version else 0, identity_attack=0),
+                       actions=dict(profanity=['review'], negative_intensity=['skip', 'skip', 'skip'],
+                                    spam=['delete'], harassment=['review', 'delete', 'delete'],
+                                    politics=['skip', 'skip'], identity_attack=['skip', 'skip', 'skip']),
                        document=dict(attention=dict(stop_words=True),stop_words=['А','Б','В','Г','Д','Е'],level_zero=None))
         elif op == 'history':
             out.update(versions=[dict(version_id=str(self.old), profile_id='tg-test', version_no=1,
                                       author_ref='owner', created_at=self.now.isoformat(), profile_digest='past')])
         elif op == 'validate':
             self.validated.append(data)
-            out.update(local=data.get('local'), levels=data['levels'], digest='past')
+            out.update(local=data.get('local'), actions=data['actions'], digest='past')
         else:
             self.fail('unexpected write')
         return httpx.Response(200, json=out)

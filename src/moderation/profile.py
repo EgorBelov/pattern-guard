@@ -6,9 +6,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Mapping
 
-from pydantic import AfterValidator, ConfigDict, Field, create_model, model_validator
+from pydantic import AfterValidator, ConfigDict, Field, create_model, field_validator, model_validator
 
-from contracts.models import Contract, ExternalId, MessageText, nonblank
+from contracts.models import Contract, ExternalId, MessageText, SignalName, VerdictAction, nonblank
 from registry import Registry, get_registry
 from settings import env_text
 from utils.domains import canonical_domain
@@ -88,8 +88,22 @@ class LevelZeroRules(Contract):
 class Profile(Contract):
     model_config = ConfigDict(hide_input_in_errors=True)
     attention: Attention = Field(default_factory=Attention)
+    actions: dict[SignalName, list[VerdictAction]] | None = None
     stop_words: list[StopWord] = Field(default_factory=list, max_length=500)
     level_zero: LevelZeroRules | None = None
+
+    @field_validator("actions")
+    @classmethod
+    def complete_actions(cls, value):
+        if value is None:
+            return None
+        classes = {item.code: item for item in get_registry().classes}
+        if set(value) != set(classes):
+            raise ValueError("actions must cover every registry class")
+        for code, actions in value.items():
+            if len(actions) != classes[code].max_score:
+                raise ValueError(f"actions for {code} must match its scale")
+        return value
 
     @model_validator(mode="after")
     def unique_stop_words(self):
@@ -100,6 +114,41 @@ class Profile(Contract):
                 raise ValueError("duplicate stop word")
             seen.add(key)
         return self
+
+
+# These levels were auto-deleted before actions became editable. They are also
+# the defaults shown on the first edit of an older profile.
+LEGACY_AUTO_DELETE_LEVELS = {
+    "spam": frozenset({1}),
+    "harassment": frozenset({2, 3}),
+    "identity_attack": frozenset({2, 3}),
+}
+
+
+def legacy_actions(profile: Profile) -> dict[str, list[str]]:
+    result = {}
+    for item in get_registry().classes:
+        rule = getattr(profile.attention, item.code)
+        actions = []
+        for level in range(1, item.max_score + 1):
+            if item.scale == "binary":
+                matched = bool(rule)
+            else:
+                matched = bool(rule.enabled and level >= rule.from_level)
+            if not matched:
+                actions.append("skip")
+            elif level in LEGACY_AUTO_DELETE_LEVELS.get(item.code, ()):
+                actions.append("delete")
+            else:
+                actions.append("review")
+        result[item.code] = actions
+    return result
+
+
+def effective_actions(profile: Profile) -> dict[str, list[str]]:
+    if profile.actions is not None:
+        return {code: list(levels) for code, levels in profile.actions.items()}
+    return legacy_actions(profile)
 
 
 def normalize(text: str) -> str:

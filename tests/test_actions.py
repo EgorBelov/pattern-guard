@@ -1,0 +1,152 @@
+import unittest
+from unittest.mock import AsyncMock, patch
+
+import httpx
+from pydantic import ValidationError
+
+from contracts.models import MessageWithContext, Signals, Verdict, LocalVerdict
+from llm.config import LLMSettings
+from llm.gateway import Gateway, ModelResult
+from moderation.attention import decide
+from moderation.classifier import classify_message
+from moderation.profile import LoadedProfile, Profile, ProfileStore, digest, effective_actions, legacy_actions
+from test_stats import SIGNALS
+
+
+DEFAULT = ProfileStore().resolve('default')
+
+
+def action_profile(actions):
+    profile = Profile.model_validate({'actions': actions})
+    return LoadedProfile('edited', digest(profile), profile)
+
+
+class ActionPolicyTests(unittest.TestCase):
+    def test_default_actions_mirror_old_thresholds_and_auto_delete_levels(self):
+        self.assertIsNone(DEFAULT.profile.actions)
+        self.assertEqual(legacy_actions(DEFAULT.profile), {
+            'profanity': ['review'],
+            'negative_intensity': ['skip', 'skip', 'skip'],
+            'spam': ['delete'],
+            'harassment': ['review', 'delete', 'delete'],
+            'politics': ['skip', 'skip'],
+            'identity_attack': ['skip', 'skip', 'skip'],
+        })
+
+    def test_actions_cover_every_registry_class_and_scale(self):
+        actions = effective_actions(DEFAULT.profile)
+        for invalid in (
+            {},
+            {'profanity': ['review']},
+            {**actions, 'profanity': []},
+            {**actions, 'profanity': ['allow']},
+            {**actions, 'unknown': ['review']},
+            {**actions, 'negative_intensity': ['skip', 'skip']},
+        ):
+            with self.subTest(actions=invalid), self.assertRaises(ValidationError):
+                Profile.model_validate({'actions': invalid})
+
+    def test_strictest_action_wins_and_doubt_requires_review(self):
+        profile = action_profile(effective_actions(DEFAULT.profile))
+        signals = Signals.model_construct(profanity=1, negative_intensity=0, spam=1, harassment=0,
+                                          politics=0, identity_attack=0, needs_context=False)
+        decision = decide(signals, '', profile)
+        self.assertEqual((decision.action, decision.recommendation, decision.reason),
+                         ('delete', 'review', 'moderation_signal'))
+        self.assertCountEqual(decision.matched_signals, ['profanity', 'spam'])
+
+        only_profanity = signals.model_copy(update={'spam': 0})
+        self.assertEqual((decide(only_profanity, '', profile).action), 'review')
+
+        for flags in (
+            dict(uncertain=True),
+            dict(possible_prompt_injection=True),
+            dict(unresolved_refinement=True),
+            dict(confidence_known=False),
+        ):
+            with self.subTest(flags=flags):
+                decision = decide(signals, '', profile, **flags)
+                self.assertEqual((decision.action, decision.recommendation), ('review', 'review'))
+
+        needs_context = signals.model_copy(update={'needs_context': True})
+        decision = decide(needs_context, '', profile)
+        self.assertEqual((decision.action, decision.reason), ('review', 'missing_context'))
+
+    def test_all_skipped_levels_allow_and_legacy_profile_keeps_no_action(self):
+        skip_all = {code: ['skip'] * len(levels) for code, levels in effective_actions(DEFAULT.profile).items()}
+        profile = action_profile(skip_all)
+        signals = Signals.model_construct(profanity=1, negative_intensity=0, spam=0, harassment=0,
+                                          politics=0, identity_attack=0, needs_context=False)
+        decision = decide(signals, '', profile)
+        self.assertEqual((decision.action, decision.recommendation, decision.reason),
+                         ('skip', 'allow', 'no_violation_signal'))
+        self.assertEqual(decision.matched_signals, [])
+
+        legacy = decide(signals, '', DEFAULT)
+        self.assertEqual(legacy.recommendation, 'review')
+        self.assertIsNone(legacy.action)
+
+        stop_profile = Profile.model_validate({
+            'actions': effective_actions(DEFAULT.profile), 'stop_words': ['запрет'],
+        })
+        zero = Signals.model_construct(profanity=0, negative_intensity=0, spam=0, harassment=0,
+                                       politics=0, identity_attack=0, needs_context=False)
+        decision = decide(zero, 'запрет', LoadedProfile('stop', digest(stop_profile), stop_profile))
+        self.assertEqual((decision.action, decision.recommendation, decision.reason),
+                         ('review', 'review', 'stop_word'))
+
+
+class ActionClassifierTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.gateway = Gateway(
+            LLMSettings('gigachat', 'https://example.test', 'GigaChat/GigaChat-4-708B-A41',
+                        'synthetic', 5), httpx.AsyncClient(),
+        )
+        actions = effective_actions(DEFAULT.profile)
+        actions['profanity'] = ['delete']
+        self.profile = Profile.model_validate({'actions': actions})
+        self.store = ProfileStore({'edited': self.profile})
+
+    async def asyncTearDown(self):
+        await self.gateway.client.aclose()
+
+    def signals(self, quote='мат'):
+        return Signals.model_validate({
+            **SIGNALS, 'profanity': 1,
+            'evidence': [{'signal': 'profanity', 'source_id': 'm1', 'quote': quote}],
+        })
+
+    async def test_action_profile_uses_one_guarded_call_and_reports_delete(self):
+        classify = AsyncMock(return_value=ModelResult(self.signals()))
+        with patch.object(self.gateway, 'classify', new=classify):
+            verdict = await classify_message(
+                self.gateway, MessageWithContext(message_id='m1', text='мат', profile_id='edited'), self.store,
+            )
+        self.assertIsInstance(verdict, Verdict)
+        self.assertEqual((verdict.action, verdict.recommendation, verdict.reason),
+                         ('delete', 'review', 'moderation_signal'))
+        self.assertEqual((verdict.prompt_version, verdict.confidence, verdict.model_calls),
+                         ('26', 'certain', 1))
+        self.assertEqual(classify.await_count, 1)
+        self.assertTrue(classify.await_args.args[0].single_pass)
+        self.assertIsNone(verdict.refinement)
+
+    async def test_local_rule_without_scores_cannot_delete(self):
+        actions = effective_actions(DEFAULT.profile)
+        profile = Profile.model_validate({
+            'actions': actions,
+            'level_zero': {'enabled': True, 'blocked_domains': [
+                {'domain': 'example.org', 'include_subdomains': False},
+            ]},
+        })
+        classify = AsyncMock(side_effect=AssertionError('local rule must avoid the model'))
+        with patch.object(self.gateway, 'classify', new=classify):
+            verdict = await classify_message(
+                self.gateway,
+                MessageWithContext(message_id='m1', text='https://example.org/offer', profile_id='local'),
+                ProfileStore({'local': profile}),
+            )
+        self.assertIsInstance(verdict, LocalVerdict)
+        self.assertEqual((verdict.action, verdict.recommendation, verdict.model_calls),
+                         ('review', 'review', 0))
+        self.assertFalse(classify.await_count)

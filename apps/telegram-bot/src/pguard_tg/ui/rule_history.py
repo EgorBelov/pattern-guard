@@ -58,14 +58,34 @@ async def load_estimate(conn, source, draft, guard, body, hours, now, settings):
     samples = await db.samples(conn, source, now, hours, settings.behavior)
     result = await guard.rules(source['profile_source_key'], 'preview', dict(draft=body, samples=samples[:100]))
     keys = ('total', 'eligible', 'excluded', 'before', 'after', 'added', 'removed')
+    actions_keys = ('skip', 'review', 'delete')
     if (result.get('digest') != draft['preview'] or any(type(result.get(k)) is not int or not 0 <= result[k] <= 100
                                                         for k in keys)
             or result['total'] != min(len(samples), 100) or result['eligible'] + result['excluded'] != result['total']
             or result['before'] + result['added'] - result['removed'] != result['after']):
         raise ApiError('api_protocol')
-    return (f'<b>Оценка за {hours} ч</b> · ' + ('последние 100' if len(samples) > 100 else f"выборка: {result['total']}")
-            + f"\nПригодно: {result['eligible']}, исключено: {result['excluded']}."
-            + (f"\nНа проверку: {result['before']} → {result['after']}. "
-               f"Добавится: {result['added']}, исчезнет: {result['removed']}." if result['eligible'] else
-               '\nНет совместимых оценок для сравнения.')
-            + '\nЭто нагрузка на сохранённых данных, не точность и не прогноз доставки. Без оценок не учитываем.')
+    counts = {}
+    for side in ('before_actions', 'after_actions'):
+        values = result.get(side)
+        if (not isinstance(values, dict) or set(values) != set(actions_keys)
+                or any(type(values[k]) is not int or not 0 <= values[k] <= 100 for k in actions_keys)
+                or sum(values.values()) != result['eligible']):
+            raise ApiError('api_protocol')
+        counts[side] = values
+    missing = result.get('confidence_missing')
+    if type(missing) is not int or not 0 <= missing <= result['eligible']:
+        raise ApiError('api_protocol')
+    lines = [f'<b>Оценка за {hours} ч</b> · ' + ('последние 100' if len(samples) > 100 else f"выборка: {result['total']}"),
+             f"Пригодно: {result['eligible']}, исключено: {result['excluded']}."]
+    if result['eligible']:
+        names = {'skip': 'Пропуск', 'review': 'Проверка', 'delete': 'Удаление'}
+        lines.append('; '.join(f"{names[k]}: {counts['before_actions'][k]} → {counts['after_actions'][k]}"
+                               for k in actions_keys) + '.')
+        if missing:
+            lines.append(f'Записей без уверенности модели: {missing}. «Удалить» для них в оценке '
+                         'не учитывается.')
+    else:
+        lines.append('Нет совместимых оценок для сравнения.')
+    lines.append('Это действия профиля на сохранённых данных, не точность и не прогноз доставки. '
+                 'Без разрешения на автоудаление «Удалить» станет ручной проверкой.')
+    return '\n'.join(lines)

@@ -7,6 +7,7 @@ CERTAIN = dict(schema_version='7', prompt_version='26', model='GigaChat/GigaChat
                reason='moderation_signal', recommendation='review', confidence='certain',
                matched_signals=['spam'], signals=dict(SCORES_ONLY['signals'], needs_context=False,
                evidence=[dict(signal='spam', quote='тест')]))
+ACTION_DELETE = dict(CERTAIN, action='delete')
 
 
 class AutomaticTests(DeleteFlow):
@@ -35,6 +36,26 @@ class AutomaticTests(DeleteFlow):
         self.assertIn('Удалено автоматически', self.sent[-1]['text'])
         self.assertFalse(await feedback.finalize_once(self.pool, self.clock))
         self.assertEqual(await self.scalar('SELECT status FROM moderation_actions'), 'success')
+
+    async def test_action_delete_policy(self):
+        self.assertTrue(automatic.eligible(ACTION_DELETE))
+        for override in [dict(confidence=None), dict(confidence='uncertain'), dict(action='review'),
+                         dict(provider='mock'), dict(model_calls=2), dict(reason='stop_word'),
+                         dict(schema_version='8')]:
+            self.assertFalse(automatic.eligible(dict(ACTION_DELETE, **override)))
+        await self.conn.execute("UPDATE sources SET auto_comments=auto_comments-interval '1 hour'")
+        await self.review(verdict=ACTION_DELETE)
+        self.job = await self.scalar('SELECT result FROM submissions')
+        self.assertTrue(await self.scalar("SELECT automatic FROM moderation_actions WHERE status='pending'"))
+        await self.execute()
+        self.assertEqual(len(self.deletes), 1)
+
+    async def test_action_without_auto_consent_is_manual(self):
+        await self.click(self.rule_button('Автоудаление комментариев'))
+        self.assertIsNone(await self.scalar('SELECT auto_comments FROM sources'))
+        await self.review(verdict=ACTION_DELETE)
+        self.assertFalse(await self.rows('SELECT 1 FROM moderation_actions'))
+        self.assertEqual(await self.scalar("SELECT status FROM review_cases WHERE status='open'"), 'open')
 
     async def test_before_consent_and_uncertain(self):
         await self.review(verdict=CERTAIN)

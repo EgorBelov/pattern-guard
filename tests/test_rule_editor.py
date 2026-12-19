@@ -1,4 +1,5 @@
 import asyncio
+from copy import deepcopy
 import hmac
 import json
 import os
@@ -79,6 +80,69 @@ class Management(unittest.IsolatedAsyncioTestCase):
             with patch.object(app.state, key, 'another'):
                 await self.call('read', ref, 404)
                 self.assertFalse((await self.call('history', {}))['versions'])
+
+    async def test_action_version_preview_and_restore(self):
+        from test_politics import annotated
+        from test_stats import SIGNALS
+        base = await self.call('read', self.base)
+        for bad in ({'profanity': []}, {'profanity': ['allow']},
+                    {'profanity': ['review'], 'negative_intensity': ['skip', 'skip']},
+                    {'unknown': ['review']}):
+            await self.call('validate', dict(
+                self.base, base_digest=base['digest'], registry_digest=base['registry_digest'],
+                actions=bad), 422)
+        partial = await self.call('validate', dict(
+            self.base, base_digest=base['digest'], registry_digest=base['registry_digest'],
+            actions={'profanity': ['delete']}))
+        self.assertEqual(partial['actions']['profanity'], ['delete'])
+        self.assertEqual(partial['actions']['spam'], base['actions']['spam'])
+
+        first_actions = deepcopy(base['actions'])
+        first_actions['politics'] = ['delete', 'skip']
+        first = await self.call('versions', dict(
+            self.base, base_digest=base['digest'], registry_digest=base['registry_digest'],
+            actions=first_actions, author_ref='owner', request_id=str(uuid4())))
+        first_ref = dict(self.base, version_id=first['version_id'])
+        self.assertEqual((await self.call('read', first_ref))['document']['actions'], first_actions)
+
+        response = await self.client.post('/v1/classify', headers=AUTHORIZATION, json=dict(
+            text='привет', profile_ref=dict(source_key=str(self.source), version_id=first['version_id'])))
+        self.assertEqual(response.status_code, 200, response.text)
+        verdict = response.json()
+        self.assertEqual((verdict.get('action'), verdict.get('confidence'), verdict.get('prompt_version')),
+                         ('skip', None, '18'))
+
+        def sample(signals, confidence=None):
+            payload = dict(schema_version='7', registry_digest=REGISTRY.digest, signals=signals,
+                           provider='mock', model='mock', reason='no_violation_signal', profile_id='default',
+                           profile_digest='0123456789', recommendation='allow')
+            if confidence is not None:
+                payload['confidence'] = confidence
+            return dict(text='выборы', context_expected=True, verdict=payload)
+
+        preview = await self.call('preview', dict(
+            draft=dict(self.base, base_digest=base['digest'], registry_digest=base['registry_digest'],
+                       actions=first_actions),
+            samples=[sample(annotated(1, 'выборы')), sample(annotated(1, 'выборы'), 'certain'),
+                     sample(SIGNALS)],
+        ))
+        self.assertEqual(preview['before_actions'], {'skip': 3, 'review': 0, 'delete': 0})
+        self.assertEqual(preview['after_actions'], {'skip': 1, 'review': 1, 'delete': 1})
+        self.assertEqual(preview['confidence_missing'], 2)
+
+        second_actions = deepcopy(first_actions)
+        second_actions['spam'] = ['review']
+        second = await self.call('versions', dict(
+            self.base, version_id=first['version_id'], base_digest=first['digest'],
+            registry_digest=base['registry_digest'], actions=second_actions,
+            author_ref='owner', request_id=str(uuid4())))
+        restored = await self.call('versions', dict(
+            self.base, version_id=second['version_id'], base_digest=second['digest'],
+            registry_digest=base['registry_digest'], restore=first_ref, actions=first_actions,
+            author_ref='owner', request_id=str(uuid4())))
+        self.assertNotEqual(restored['version_id'], first['version_id'])
+        self.assertEqual((await self.call('read', dict(self.base, version_id=restored['version_id']))
+                          )['document']['actions'], first_actions)
 
     async def test_lifecycle(self):
         for bad in ({'politics': 3}, {'spam': 2}, {'spam': True}, {'prompt': 1}, {}, {'harassment': -1}):

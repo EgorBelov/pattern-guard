@@ -36,6 +36,7 @@ LEGACY_SIGNAL_SCHEMA_VERSIONS = {
     "identity_attack": LEGACY_VERDICT_SCHEMA_VERSIONS | {"4", "6"},
 }
 SignalName = Literal[*REGISTRY.codes]
+VerdictAction = Literal["skip", "review", "delete"]
 JobStatus = Literal["queued", "running", "completed", "needs_review", "failed"]
 Target = Literal["product_or_situation", "idea_or_decision", "person", "group", "other", "unclear"]
 VerdictReason = Literal[
@@ -206,6 +207,7 @@ class Refinement(Contract):
 
 class VerdictBase(VerdictMetadata):
     recommendation: Literal["allow", "review"]
+    action: VerdictAction | None = Field(default=None, exclude_if=lambda value: value is None)
     reason: VerdictReason
     matched_signals: list[SignalName] = Field(default_factory=list, max_length=len(REGISTRY.classes))
     matched_stop_words: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(
@@ -262,6 +264,7 @@ class LocalRuleMatch(Contract):
 class LocalVerdict(VerdictMetadata):
     signals: None = None
     recommendation: Literal["review"] = "review"
+    action: VerdictAction | None = Field(default=None, exclude_if=lambda value: value is None)
     reason: Literal["local_rule"] = "local_rule"
     schema_version: Literal[LOCAL_VERDICT_SCHEMA_VERSION] = LOCAL_VERDICT_SCHEMA_VERSION
     model_calls: Literal[0] = 0

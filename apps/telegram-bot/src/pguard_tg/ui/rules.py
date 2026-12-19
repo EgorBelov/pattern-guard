@@ -11,22 +11,22 @@ from . import rule_history, rule_lists
 from .dialog import DENIED, reply
 from .render import LABELS, button, keyboard, short
 
-BINARY = ('Выключено', 'При обнаружении')
-ORDINAL = ('Выключено', 'От 1', 'От 2', 'Только 3')
+ACTIONS = ('skip', 'review', 'delete')
+ACTION_TITLES = {'skip': 'Пропустить', 'review': 'Проверить', 'delete': 'Удалить'}
 OPTIONS = {
-    'profanity': (BINARY, 'Нецензурная лексика. Пример: реплика с матерным ругательством.'),
-    'spam': (BINARY, 'Навязчивая реклама и массовые призывы. Пример: «Заработай за час, пиши в личку!»'),
-    'negative_intensity': (ORDINAL, 'Сила недовольства. 1 — «Не очень удобно». 2 — «Как же это раздражает!» '
-                           '3 — «Ненавижу этот сервис, всё ужасно!»'),
-    'harassment': (ORDINAL, 'Выпад против человека. 1 — «Ну ты и умник». 2 — «Ты идиот». '
-                   '3 — «Затравим тебя, пока не уйдёшь». '),
-    'politics': (('Выключено', 'Любое упоминание', 'Только основная тема'),
-                 'Политическая тематика, не оценка позиции. 1 — «После выборов пошли в кафе». '
-                 '2 — «Обсудим программу кандидата». '),
-    'identity_attack': (ORDINAL, 'Нападка по признаку принадлежности к группе. Вымышленная группа: '
-                        '1 — «Опять эти северяне…». 2 — «Все северяне ничтожны». 3 — «Изгоним всех северян!»'),
+    'profanity': ('Нецензурная лексика.', ('1 — реплика с матерным ругательством',)),
+    'spam': ('Навязчивая реклама и массовые призывы.', ('1 — «Заработай за час, пиши в личку!»',)),
+    'negative_intensity': ('Сила недовольства.', ('1 — «Не очень удобно»', '2 — «Как же это раздражает!»',
+                                                  '3 — «Ненавижу этот сервис, всё ужасно!»')),
+    'harassment': ('Выпад против человека.', ('1 — «Ну ты и умник»', '2 — «Ты идиот»',
+                                              '3 — «Затравим тебя, пока не уйдёшь»')),
+    'politics': ('Политическая тематика, не оценка позиции.', ('1 — «После выборов пошли в кафе»',
+                                                               '2 — «Обсудим программу кандидата»')),
+    'identity_attack': ('Нападка по признаку принадлежности к группе. Вымышленная группа.',
+                        ('1 — «Опять эти северяне…»', '2 — «Все северяне ничтожны»', '3 — «Изгоним всех северян!»')),
 }
 CODES = tuple(OPTIONS)
+LIMITS = {code: len(notes) for code, (_, notes) in OPTIONS.items()}
 STALE = 'Черновик устарел или закрыт. Выберите источник в /connections → Настройки → Правила.'
 
 
@@ -44,16 +44,30 @@ def action(token, op):
     return f'e:{token.hex}:{op}'
 
 
-def value(code, number):
-    return OPTIONS[code][0][number]
+def valid_actions(actions):
+    return (isinstance(actions, dict) and set(actions) == set(CODES)
+            and all(isinstance(levels, list) and len(levels) == LIMITS[code]
+                    and all(action in ACTIONS for action in levels)
+                    for code, levels in actions.items()))
 
 
 def differences(old, new):
-    return [f'{LABELS[k]}: {value(k, old[k])} → {value(k, new[k])}' for k in CODES if old[k] != new[k]]
+    lines = []
+    for code in CODES:
+        for level, (before, after) in enumerate(zip(old[code], new[code]), start=1):
+            if before != after:
+                lines.append(f'{LABELS[code]}, ур. {level}: {ACTION_TITLES[before]} → {ACTION_TITLES[after]}')
+    return lines
+
+
+def new_deletions(old, new):
+    return [f'{LABELS[code]}, ур. {level}' for code in CODES
+            for level, (before, after) in enumerate(zip(old[code], new[code]), start=1)
+            if after == 'delete' and before != 'delete']
 
 
 def changed(draft):
-    return draft['levels'] != draft['original'] or draft.get('local') != draft.get('original_local')
+    return draft['actions'] != draft['original'] or draft.get('local') != draft.get('original_local')
 
 
 def screen(source, draft, previous=None, notice=None):
@@ -72,44 +86,63 @@ def screen(source, draft, previous=None, notice=None):
         rule_history.render(draft['history'], key, lines, rows)
     elif 'template' in draft:
         lines += [f"Перейти на шаблон <b>{escape(draft['template'])}</b> вместо «{escape(source['profile_id'])}»?",
-                  'Собственные пороги и локальные правила будут заменены настройками шаблона для новых сообщений.']
+                  'Собственные действия по уровням и локальные правила будут заменены настройками шаблона '
+                  'для новых сообщений.']
         rows.append([key('Применить шаблон', 'apply')])
-    else:
-        levels = draft['levels']
-        if 'preview' in draft:
-            lines += ['<b>Изменения для новых сообщений</b>', *differences(draft['original'], levels),
-                      'Старые решения и права удаления не изменятся.']
-            if 'local' in draft:
-                lines += rule_lists.summary(draft['original_local'], draft['local'])
-            if 'restore' in draft:
-                lines.append(f"Сравнение с версией №{draft['restore_number']}.")
-                if 'blocked' not in draft:
-                    lines.append('Откат создаст новую версию.')
-            if 'estimate' in draft:
-                lines.append(draft['estimate'])
-            if 'blocked' in draft:
-                lines.append(draft['blocked'])
-            else:
-                rows.append([key('Оценить за час', 'hour'), key('Оценить за сутки', 'day')])
-                rows.append([key('Подтвердить откат' if 'restore' in draft else 'Применить', 'apply')])
-            rows.append([key('‹ К истории' if 'restore' in draft else '‹ Изменить', 'back')])
-        elif 'selected' in draft:
-            code = draft['selected']
-            choices, help_text = OPTIONS[code]
-            lines += [f'<b>{LABELS[code]}</b> · когда отправлять на проверку?', help_text]
-            for i, title in enumerate(choices):
-                rows.append([key(('✓ ' if levels[code] == i else '') + title, f'set{i}')])
-            rows.append([key('‹ Категории', 'back')])
+    elif 'preview' in draft:
+        lines += ['<b>Изменения для новых сообщений</b>',
+                  *(differences(draft['original'], draft['actions']) or ['Действия совпадают.'])]
+        additions = new_deletions(draft['original'], draft['actions'])
+        if additions:
+            lines.append('<b>Новые основания удаления:</b> ' + escape(', '.join(additions)) + '.')
+        lines.append('Старые решения и права удаления не изменятся.')
+        if 'local' in draft:
+            lines += rule_lists.summary(draft['original_local'], draft['local'])
+        if 'restore' in draft:
+            lines.append(f"Сравнение с версией №{draft['restore_number']}.")
+            if 'blocked' not in draft:
+                lines.append('Откат создаст новую версию.')
+        if 'estimate' in draft:
+            lines.append(draft['estimate'])
+        if 'blocked' in draft:
+            lines.append(draft['blocked'])
         else:
-            lines += ['<b>Правила · черновик на 5 минут</b>', 'Выберите повод для ручной проверки. '
-                      'Выключение не отменяет оценку модели и другие основания для проверки.']
-            for i, code in enumerate(CODES):
-                mark = ' •' if levels[code] != draft['original'][code] else ''
-                rows.append([key(f'{LABELS[code]}: {value(code, levels[code])}{mark}', f'pick{i}')])
-            rows.append([key('Локальные правила' + (' •' if draft.get('local') != draft.get('original_local') else ''),
-                             'local')])
-            if changed(draft):
-                rows.append([key('Проверить изменения', 'check')])
+            rows.append([key('Оценить за час', 'hour'), key('Оценить за сутки', 'day')])
+            rows.append([key('Подтвердить откат' if 'restore' in draft else 'Применить', 'apply')])
+        rows.append([key('‹ К истории' if 'restore' in draft else '‹ Изменить', 'back')])
+    elif 'selected' in draft:
+        code = draft['selected']
+        description, notes = OPTIONS[code]
+        lines += [f'<b>{LABELS[code]}</b> · {escape(description)}', 'Действие для каждого уровня:']
+        for level, note in enumerate(notes, start=1):
+            current = draft['actions'][code][level - 1]
+            lines.append(f'{escape(note)} — <b>{ACTION_TITLES[current]}</b>')
+        lines.append('«Пропустить» не создаёт проверку. «Удалить» сработает только при разрешённом автоудалении.')
+        for level in range(1, LIMITS[code] + 1):
+            current = draft['actions'][code][level - 1]
+            row = []
+            for i, verb in enumerate(ACTIONS):
+                label = f'{level}: {ACTION_TITLES[verb]}' + (' ✓' if current == verb else '')
+                row.append(key(label, f's{CODES.index(code)}{level}{i}'))
+            rows.append(row)
+        if changed(draft):
+            rows.append([key('Проверить изменения', 'check')])
+        rows.append([key('‹ Категории', 'back')])
+    else:
+        lines += ['<b>Правила · черновик на 5 минут</b>',
+                  'Выберите категорию. Для каждого уровня можно пропустить, проверить или удалить сообщение.',
+                  '«Удалить» исполняется только при разрешённом автоудалении.']
+        for code in CODES:
+            actions = draft['actions'][code]
+            lines.append(f'{LABELS[code]}: ' + ', '.join(
+                f'{level} — {ACTION_TITLES[action]}' for level, action in enumerate(actions, start=1)))
+        for i, code in enumerate(CODES):
+            mark = ' •' if draft['actions'][code] != draft['original'][code] else ''
+            rows.append([key(f'{LABELS[code]}{mark}', f'pick{i}')])
+        rows.append([key('Локальные правила' + (' •' if draft.get('local') != draft.get('original_local') else ''),
+                         'local')])
+        if changed(draft):
+            rows.append([key('Проверить изменения', 'check')])
 
     rows.append([key('Отмена', 'cancel')])
 
@@ -130,14 +163,13 @@ def base(source):
 
 async def current(source, guard, *, expected_request=None):
     result = await guard.rules(source['profile_source_key'], 'read', base(source))
-    levels = result.get('levels')
+    actions = result.get('actions')
     if ((expected_request and result.get('request_id') != str(expected_request))
-            or any(result.get(k) != v for k, v in base(source).items()) or not isinstance(levels, dict)
-            or set(levels) != set(CODES) or any(type(n) is not int or not 0 <= n < len(OPTIONS[k][0])
-                                                for k, n in levels.items())
+            or any(result.get(k) != v for k, v in base(source).items()) or not valid_actions(actions)
             or not all(isinstance(result.get(k), str) and result[k] for k in ('digest', 'registry_digest'))):
         raise ApiError('api_protocol')
-    draft = dict(original=levels, levels=levels.copy(), base_digest=result['digest'], registry_digest=result['registry_digest'])
+    draft = dict(original=deepcopy(actions), actions=deepcopy(actions),
+                 base_digest=result['digest'], registry_digest=result['registry_digest'])
     if 'document' in result:
         try:
             local = rule_lists.unpack(result['document'])
@@ -170,7 +202,7 @@ async def template(source, guard, name, previous=None):
 
 
 def payload(source, draft):
-    data = dict(base(source), levels=draft['levels'], base_digest=draft['base_digest'],
+    data = dict(base(source), actions=draft['actions'], base_digest=draft['base_digest'],
                 registry_digest=draft['registry_digest'])
     if 'restore' in draft:
         data['restore'] = draft['restore']
@@ -191,7 +223,7 @@ async def publish(source, guard, token, draft):
     except (KeyError, AttributeError, ValueError, TypeError):
         raise ApiError('api_protocol') from None
     verified = await current(dict(source, profile_version_id=version), guard, expected_request=token)
-    if (verified['base_digest'] != draft['preview'] or verified['levels'] != draft['levels']
+    if (verified['base_digest'] != draft['preview'] or verified['actions'] != draft['actions']
             or verified['registry_digest'] != draft['registry_digest'] or verified.get('local') != draft.get('local')):
         raise ApiError('api_protocol')
     return version
@@ -200,10 +232,10 @@ async def publish(source, guard, token, draft):
 async def conflict(source, guard, draft):
     lines = [heading(source), 'Настройки изменились. Черновик не применён.',
              f"Сейчас: {escape(source['profile_id'])}" + (' · свои правила' if source['profile_version_id'] else '')]
-    if 'levels' in draft:
+    if 'actions' in draft:
         fresh = await current(source, guard)
         lines += ['Сравнение: сейчас → прежний черновик',
-                  *(differences(fresh['levels'], draft['levels']) or ['Пороги совпадают.'])]
+                  *(differences(fresh['actions'], draft['actions']) or ['Действия совпадают.'])]
         if 'local' in draft and 'local' in fresh:
             lines += rule_lists.summary(fresh['local'], draft['local'])
     return reply('\n'.join(lines), keyboard([button('Открыть текущие правила', link(source, 'rules'))],
@@ -235,8 +267,8 @@ async def browse(conn, source, guard, draft, token, op):
         if target['base_digest'] != item['digest'] or 'local' not in target or 'local' not in draft:
             raise ApiError('api_protocol')
         draft.pop('history')
-        draft.update(restore=ref, restore_number=item['number'], levels=target['levels'], local=target['local'],
-                     preview=item['digest'], cursors=cursors)
+        draft.update(restore=ref, restore_number=item['number'], actions=deepcopy(target['actions']),
+                     local=target['local'], preview=item['digest'], cursors=cursors)
         if item['current'] or draft['base_digest'] == item['digest']:
             draft['blocked'] = 'Совпадает с действующими правилами.'
         elif not item['used']:
@@ -260,6 +292,8 @@ async def lists(source, guard, draft, token, op, text):
         return rule_lists.prompt(source, draft, token, op)
     if rule_lists.edit(draft, op, text):
         result = await guard.rules(source['profile_source_key'], 'validate', payload(source, draft))
+        if result.get('actions') != draft['actions']:
+            raise ApiError('api_protocol')
         draft['local'] = rule_lists.checked(result.get('local'))
     return screen(source, draft, token)
 
@@ -276,7 +310,7 @@ async def prepare(conn, dialog, telegram, settings, guard, now):
         if not text or '\x00' in text or any(0xd800 <= ord(c) <= 0xdfff for c in text):
             return reply('Неверный ввод. Ответьте на исходный запрос ещё раз.')
     else:
-        match = re.fullmatch(r'e:([0-9a-f]{32}):([a-z]+[0-9]?)', dialog.command)
+        match = re.fullmatch(r'e:([0-9a-f]{32}):([a-z]+[0-9]{0,4})', dialog.command)
         if not match:
             return reply(DENIED)
         token, op = UUID(match[1]), match[2]
@@ -287,7 +321,9 @@ async def prepare(conn, dialog, telegram, settings, guard, now):
     draft = source['draft']
     if source['revision'] != source['draft_revision']:
         return await conflict(source, guard, draft)
-    if op == 'cancel' and 'levels' in draft and changed(draft):
+    if 'actions' not in draft and 'levels' in draft:
+        return reply(STALE)
+    if op == 'cancel' and 'actions' in draft and changed(draft):
         return reply('Выйти без сохранения изменений?', keyboard(
             [button('Да, выйти', action(token, 'discard')), button('Продолжить', action(token, 'resume'))]))
     if op == 'resume':
@@ -359,17 +395,6 @@ async def prepare(conn, dialog, telegram, settings, guard, now):
         draft.pop('estimate', None)
     elif 'preview' in draft:
         return reply(DENIED)
-    elif 'selected' in draft:
-        code = draft.pop('selected')
-        if not re.fullmatch('set[0-3]', op) or int(op[-1]) >= len(OPTIONS[code][0]):
-            return reply(DENIED)
-        draft['levels'][code] = int(op[-1])
-    elif op == 'reset':
-        if not settings.telegram.configured_operator(dialog.user) and settings.service.profile_id != 'default':
-            return reply('Возврат к стандартным правилам недоступен для этого профиля.')
-        return await template(source, guard, 'default', token)
-    elif re.fullmatch('pick[0-5]', op):
-        draft['selected'] = CODES[int(op[-1])]
     elif op == 'check' and changed(draft):
         try:
             result = await guard.rules(source['profile_source_key'], 'validate', payload(source, draft))
@@ -377,10 +402,25 @@ async def prepare(conn, dialog, telegram, settings, guard, now):
             if exc.status == 409:
                 return await conflict(source, guard, draft)
             raise
-        if (result.get('levels') != draft['levels'] or not isinstance(result.get('digest'), str) or not result['digest']
-                or result.get('local') != draft.get('local')):
+        if (result.get('actions') != draft['actions'] or not isinstance(result.get('digest'), str)
+                or not result['digest'] or result.get('local') != draft.get('local')):
             raise ApiError('api_protocol')
         draft['preview'] = result['digest']
+    elif 'selected' in draft:
+        code = draft['selected']
+        match = re.fullmatch(r's([0-5])([1-3])([0-2])', op)
+        if not match:
+            return reply(DENIED)
+        index, level, choice = int(match[1]), int(match[2]), int(match[3])
+        if CODES[index] != code or level > LIMITS[code]:
+            return reply(DENIED)
+        draft['actions'][code][level - 1] = ACTIONS[choice]
+    elif op == 'reset':
+        if not settings.telegram.configured_operator(dialog.user) and settings.service.profile_id != 'default':
+            return reply('Возврат к стандартным правилам недоступен для этого профиля.')
+        return await template(source, guard, 'default', token)
+    elif re.fullmatch('pick[0-5]', op):
+        draft['selected'] = CODES[int(op[-1])]
     else:
         return reply(DENIED)
     return screen(source, draft, token)

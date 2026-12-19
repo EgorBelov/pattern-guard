@@ -201,6 +201,10 @@ class BaselineTests(unittest.TestCase):
             self.assertIs(schemas[name]["properties"].pop("single_pass")["default"], False)
         verdict = schemas["Verdict"]
         verdict["properties"]["reason"]["enum"].remove("uncertain_signals")
+        action = verdict["properties"].pop("action")
+        self.assertEqual(action["anyOf"][0]["enum"], ["skip", "review", "delete"])
+        self.assertIn({"type": "null"}, action["anyOf"])
+        self.assertNotIn("action", verdict["required"])
         self.assertEqual(verdict["properties"].pop("confidence")["anyOf"][0]["enum"], ["certain", "uncertain"])
         verdict["properties"]["provider"]["enum"].remove("gigachat")
         baseline_required = baseline["components"]["schemas"]["Verdict"]["required"]

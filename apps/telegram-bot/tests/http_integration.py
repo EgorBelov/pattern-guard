@@ -30,7 +30,7 @@ class TestHTTP(DeleteFlow):
 
     async def test_editor_http(self):
         await self.click(f'c:{CHANNEL}:1:edit_rules')
-        for label in ('Политика', 'Только основная тема', 'Проверить изменения'):
+        for label in ('Политика', '2: Проверить', 'Проверить изменения'):
             await self.click(self.rule_button(label))
         self.assertIsNone(await self.scalar('SELECT profile_version_id FROM sources'))
         apply = self.rule_button('Применить')
@@ -41,7 +41,7 @@ class TestHTTP(DeleteFlow):
         history = await self.guard.rules(key, 'history', {})
         self.assertEqual([x['version_id'] for x in history['versions']], [str(version)])
         await self.click(f'c:{CHANNEL}:2:edit_rules')
-        self.rule_button('Политика: Только основная тема')
+        self.assertIn('Политика: 1 — Пропустить, 2 — Проверить', self.edits[-1]['text'])
         await self.receive(SCENARIO['updates'][0])
         self.assertEqual(await self.scalar("SELECT payload->'profile_ref'->>'version_id' FROM submissions"), str(version))
         self.assertEqual(await submit_once(self.pool, self.guard, self.clock), 1)
@@ -205,7 +205,7 @@ class TestHTTP(DeleteFlow):
         await answer('  ВЫМЫШЛЕННЫЙ   шаблон  ')
         await sent_choice('1. вымышленный шаблон')
         await choose('‹ К списку', '‹ Локальные', '‹ Все правила', 'Проверить изменения', 'Оценить за час')
-        self.assertIn('На проверку: 0 → 1', self.edits[-1]['text'])
+        self.assertIn('Пропуск: 1 → 0; Проверка: 0 → 1; Удаление: 0 → 0', self.edits[-1]['text'])
         self.assertEqual(await self.rows('SELECT id,result FROM submissions'), before)
         await choose('Применить')
         key, first = (await self.rows('SELECT profile_source_key,profile_version_id FROM sources'))[0]
