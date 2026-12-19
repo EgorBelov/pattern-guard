@@ -82,9 +82,11 @@ make restore FILE=deploy/backups/ИМЯ_КОПИИ.age
 
 Артефакт `release-<SHA>` содержит `release.env` с `PGD_COMMIT`, `PGD_API_IMAGE`, `PGD_BOT_IMAGE` по digest. Только этот полный комплект считать выпуском: загрузка двух тегов не атомарна. Автоматического деплоя на сервер нет.
 
-## Production — только шаблон
+## Production — шаблон и первый ручной запуск
 
-[compose.prod.yaml](compose.prod.yaml) объединяется только с [общим файлом](compose.yaml) из `deploy/`, не с корневым dev-проектом. Нужны `deploy/release.env` и `deploy/config/{postgres.env,api.env,telegram-bot.env,telegram-bot.toml}` по соответствующим примерам. В TOML укажите `http://api:8000`, обеспечьте чтение файла UID 10002. Укажите три разных пароля, соответствующие им DSN и один внутренний ключ для API и бота. Проверка структуры: `docker compose --env-file deploy/release.env -f deploy/compose.yaml -f deploy/compose.prod.yaml config -q`. Не запускать на рабочем потоке до [приёмки](../docs/deployment.md).
+[compose.prod.yaml](compose.prod.yaml) объединяется только с [общим файлом](compose.yaml) из `deploy/`, не с корневым dev-проектом. Нужны `deploy/release.env` и `deploy/config/{postgres.env,api.env,telegram-bot.env,telegram-bot.toml}` по соответствующим примерам. В TOML укажите `http://api:8000`, обеспечьте чтение файла UID 10002. Укажите три разных пароля, соответствующие им DSN и один внутренний ключ для API и бота. Проверка структуры: `docker compose --env-file deploy/release.env -f deploy/compose.yaml -f deploy/compose.prod.yaml config -q`.
+
+Первый ручной запуск на VPS выполнен 2026-12-19: пустые БД, образы по digest, закрытая регистрация, `deletion_enabled = false`, источник из локального стенда не переносился. До полной [приёмки](../docs/deployment.md) обновления выполняются только вручную по выбранному digest; автодеплой из `main` не включать. Внешние копии и оповещения ещё не настроены.
 
 ### Подключение без ID оператора
 
