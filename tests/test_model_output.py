@@ -33,7 +33,7 @@ class ModelOutputTests(unittest.IsolatedAsyncioTestCase):
         ]
         for reason, completion in cases:
             with self.subTest(reason=reason):
-                async with with_provider(lambda _: completion()) as client:
+                async with with_provider(lambda _: completion(), LLM_RETRY_DELAY_SECONDS='0') as client:
                     with self.assertLogs("llm.gateway", level="WARNING") as logs:
                         invalid = await client.post("/v1/classify", headers=AUTH, json={
                             "message_id": "message", "text": "Ёлка а" + " " * 300 + "б",
@@ -42,10 +42,10 @@ class ModelOutputTests(unittest.IsolatedAsyncioTestCase):
                     stats = (await client.get("/v1/stats", headers=AUTH)).json()
                 self.assertEqual(invalid.status_code, 502)
                 self.assertEqual(invalid.json()["detail"], "invalid_model_output")
-                self.assertEqual(stats["invalid_output"], {reason: 2})
-                self.assertEqual(stats["format_retries"], 1)
+                self.assertEqual(stats["invalid_output"], {reason: 3})
+                self.assertEqual(stats["format_retries"], 2)
                 self.assertIn(f"reason={reason}", logs.output[0])
-                self.assertIn("attempt=2", logs.output[1])
+                self.assertEqual(sum("attempt=2" in line for line in logs.output), 2)
                 self.assertNotIn("Ёлка", "".join(logs.output))
 
     async def test_normalized_evidence_returns_the_original_text(self):

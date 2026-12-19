@@ -65,7 +65,8 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
                     return httpx.Response(200, json={"choices": [{"finish_reason": reason,
                         "message": {"content": json.dumps(SIGNALS)}}]})
 
-                async with with_provider(handler, "gigachat", GIGACHAT_API_KEY="cloud-test") as client:
+                async with with_provider(handler, "gigachat", GIGACHAT_API_KEY="cloud-test",
+                                         LLM_MAX_RETRIES="0") as client:
                     result = await client.post("/v1/classify", headers=AUTH, json={"text": "test"})
                 if reason == "length":
                     self.assertEqual(result.status_code, 502, "filtered completion accepted")
@@ -75,7 +76,7 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result.json()["recommendation"], "review", "filtered completion accepted")
                     self.assertEqual(result.json()["reason"], reason)
                     self.assertIsNone(result.json()["signals"])
-                self.assertEqual(calls, 1 if reason == "content_filter" else 2)
+                self.assertEqual(calls, 2 if reason == "response_filter" else 1)
 
     async def test_response_filter_scores_only_with_masking_and_context(self):
         requests = []
@@ -87,7 +88,8 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, json={'choices': [{'finish_reason': 'response_filter'}]})
             return response(json.dumps(scores))
 
-        async with with_provider(handler, 'gigachat', GIGACHAT_API_KEY='test') as client:
+        async with with_provider(handler, 'gigachat', GIGACHAT_API_KEY='test',
+                                 LLM_MAX_RETRIES='0') as client:
             result = await client.post('/v1/classify', headers=AUTH, json={
                 'text': 'Звоните +7 999 123-45-67', 'message_id': 'private-id',
                 'context': [{'message_id': 'parent-id', 'text': 'Нужна доставка'}]})
@@ -114,13 +116,15 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
                     return httpx.Response(200, json={'choices': [{'finish_reason': 'response_filter'}]})
                 return response(json.dumps(bad))
 
-            async with with_provider(handler, 'gigachat', GIGACHAT_API_KEY='test') as client:
+            async with with_provider(handler, 'gigachat', GIGACHAT_API_KEY='test',
+                                     LLM_MAX_RETRIES='0') as client:
                 v = (await client.post('/v1/classify', headers=AUTH, json={'text': 'пример'})).json()
             self.assertEqual((len(calls), v['recommendation'], v['signals']), (2, 'review', None))
 
     async def test_scores_apply_profile_and_do_not_enter_cache(self):
         settings = LLMSettings('gigachat', 'https://example.test', 'test', 'key', 2,
-                               refinement_enabled=True, prompt_injection_guard=True)
+                               refinement_enabled=True, prompt_injection_guard=True,
+                               max_retries=0, retry_delay=0)
         profiles = ProfileStore({'quiet': Profile(attention=Attention(spam=False))})
         calls = []
 

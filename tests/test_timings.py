@@ -18,7 +18,8 @@ class TimingTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(.01)
             return httpx.Response(429)
 
-        settings = LLMSettings('groq', 'https://example.test', 'test-model', 'private-key', 2)
+        settings = LLMSettings('groq', 'https://example.test', 'test-model', 'private-key', 2,
+                               max_retries=0, retry_delay=0)
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             async def run(count):
                 with timing.attempt(uuid4(), 1):

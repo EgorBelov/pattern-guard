@@ -36,15 +36,13 @@ async def classify_message(
     async def fetch() -> SignalsBase | ScoresOnly:
         if single:
             return await call_model()
-        for retry_format in (False, True):
-            try:
-                return await call_model(retry_format=retry_format)
-            except InvalidModelOutput as exc:
-                if exc.reason == "response_filter":
-                    break
-                if exc.reason == "content_filter" or retry_format:
-                    raise
-        # Only one scores-only attempt, even if it is filtered or malformed.
+        try:
+            return await call_model()
+        except InvalidModelOutput as exc:
+            if exc.reason != "response_filter":
+                raise
+        # The gateway already retried the primary request; now try one
+        # scores-only fallback for a response_filter result.
         try:
             return await call_model(scores_only=True)
         except (InvalidModelOutput, ProviderFailure) as exc:
@@ -52,18 +50,16 @@ async def classify_message(
                 raise
             raise InvalidModelOutput("response_filter") from exc
 
-    async def call_model(*, retry_format=False, scores_only=False) -> SignalsBase | ScoresOnly:
+    async def call_model(*, scores_only=False) -> SignalsBase | ScoresOnly:
         try:
             if scores_only:
                 result = await gateway.classify_scores(gateway_message)
-            elif retry_format:
-                result = await gateway.classify(gateway_message, retry_format=True)
             else:
                 result = await gateway.classify(gateway_message)
         except (InvalidModelOutput, ProviderFailure) as exc:
             calls.append(exc.metrics)
             raise
-        calls.append(CallMetrics(result.usage, result.latency_ms))
+        calls.append(CallMetrics(result.usage, result.latency_ms, result.calls))
         return result.signals
 
     try:
@@ -152,7 +148,7 @@ async def classify_message(
             confidence=("uncertain" if uncertain else "certain") if single else None,
             usage=metrics.usage,
             latency_ms=metrics.latency_ms,
-            model_calls=len(calls),
+            model_calls=sum(call.calls for call in calls),
             estimated_cost_usd=cost,
             cache_hit=cache_hit,
             refinement=refinement,
@@ -166,7 +162,7 @@ async def classify_message(
         return FilteredVerdict(
             action="review" if requires_actions else None,
             reason=exc.reason, model=settings.model, prompt_version=prompts.version,
-            usage=metrics.usage, latency_ms=metrics.latency_ms, model_calls=len(calls),
+            usage=metrics.usage, latency_ms=metrics.latency_ms, model_calls=sum(call.calls for call in calls),
             estimated_cost_usd=sum(prices) if prices and None not in prices else None,
             cache_hit=cache_hit, **metadata,
         )
@@ -176,5 +172,5 @@ async def classify_message(
             "job=%s provider=%s model=%s latency_ms=%s prompt_tokens=%s completion_tokens=%s calls=%d cache=%s",
             job_id or "direct", settings.provider, settings.model, metrics.latency_ms,
             getattr(metrics.usage, "prompt_tokens", None), getattr(metrics.usage, "completion_tokens", None),
-            len(calls), "off" if cache_hit is None else "hit" if cache_hit else "miss",
+            sum(call.calls for call in calls), "off" if cache_hit is None else "hit" if cache_hit else "miss",
         )

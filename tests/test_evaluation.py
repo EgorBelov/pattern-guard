@@ -108,7 +108,8 @@ class EvaluationTests(unittest.IsolatedAsyncioTestCase):
                 return response(json.dumps(SIGNALS), {"prompt_tokens": 10, "completion_tokens": 4})
             return httpx.Response(503)
 
-        settings = LLMSettings("deepseek", "https://provider.test", "model", "secret", 1)
+        settings = LLMSettings("deepseek", "https://provider.test", "model", "secret", 1,
+                               max_retries=2, retry_delay=0)
         rows = [Example(message_id=str(i), text="private", labels={"spam": 1},
                         context=[{"message_id": "p", "text": "parent"}]) for i in range(2)]
         with patch.dict(os.environ, PGUARD_PROFILES_DIR=""):
@@ -116,6 +117,6 @@ class EvaluationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent[0], {"message": {"message_id": "message", "text": "private"}})
         self.assertEqual(result["errors"], {"provider_http_503": 1})
         self.assertEqual(result["signals"]["spam"]["coverage"], 0.5)
-        self.assertEqual(result["stats"]["economics"]["unpriced_calls"], 2)
+        self.assertEqual(result["stats"]["economics"]["unpriced_calls"], 4)
         self.assertNotIn("private", json.dumps(result))
         self.assertNotIn("secret", json.dumps(result))

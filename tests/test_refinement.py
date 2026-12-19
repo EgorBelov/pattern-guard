@@ -36,36 +36,40 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status_code, 200, result.text)
         return result.json()
 
-    async def test_single_pass_never_refines_or_retries(self):
-        replies = iter([first("spam"), first(), SIGNALS, httpx.Response(503)])
-        calls = []
+    async def test_single_pass_retries_invalid_output_but_never_refines(self):
+        calls = 0
 
-        def provider(req):
-            calls.append(1)
-            item = next(replies)
-            return item if isinstance(item, httpx.Response) else complete(item)
+        def provider(_):
+            nonlocal calls
+            calls += 1
+            return response('{') if calls == 1 else complete(first('spam'))
 
-        async with with_provider(provider, PGUARD_REFINEMENT="on") as client:
+        async with with_provider(provider, PGUARD_REFINEMENT='on', LLM_MAX_RETRIES='1',
+                                 LLM_RETRY_DELAY_SECONDS='0') as client:
             v = await self.direct(client, single_pass=True)
-            self.assertEqual((v["confidence"], v["reason"], v["recommendation"]),
-                             ("uncertain", "uncertain_signals", "review"))
-            for status in ("completed", "needs_review", "needs_review"):
-                storage = AsyncMock(spec=Storage)
-                job_id = uuid4()
-                await process_job(storage, app.state.gateway, app.state.profiles, {
-                    "id": job_id, "attempts": 1,
-                    "payload": {"message_id": "m", "version": 1, "text": TEXT, "single_pass": True},
-                })
-                self.assertEqual(storage.finish.await_args.args, (job_id, 1, status))
-                if status == "completed":
-                    verdict = storage.finish.await_args.kwargs["verdict"]
-                    self.assertEqual((verdict.confidence, verdict.model_calls), ("certain", 1))
+        self.assertEqual((v['confidence'], v['reason'], v['recommendation'], v['model_calls']),
+                         ('uncertain', 'uncertain_signals', 'review', 2))
+        self.assertEqual(v['prompt_version'], '26')
+        self.assertIsNone(v['refinement'])
+        self.assertEqual(calls, 2)
+
+    async def test_single_pass_retries_provider_failure_then_worker_goes_to_review(self):
+        calls = 0
+
+        def provider(_):
+            nonlocal calls
+            calls += 1
+            return httpx.Response(503)
+
+        async with with_provider(provider, LLM_MAX_RETRIES='1', LLM_RETRY_DELAY_SECONDS='0') as client:
+            storage = AsyncMock(spec=Storage)
+            job_id = uuid4()
             await process_job(storage, app.state.gateway, app.state.profiles, {
-                "id": job_id, "attempts": 2,
-                "payload": {"message_id": "m", "version": 1, "text": TEXT, "single_pass": True},
+                'id': job_id, 'attempts': 1,
+                'payload': {'message_id': 'm', 'version': 1, 'text': TEXT, 'single_pass': True},
             })
-            storage.finish.assert_awaited_with(job_id, 2, "needs_review", error="single_pass_interrupted")
-        self.assertEqual(len(calls), 4)
+            storage.finish.assert_awaited_with(job_id, 1, 'needs_review', error='provider_http_503')
+        self.assertEqual(calls, 2)
 
     async def test_only_selected_classes_change_and_both_paths_mask_text(self):
         calls = []
@@ -153,7 +157,7 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(verdict['prompt_version'], {'on': '20', 'off': '18'}[mode])
                 self.assertNotIn('uncertain_signals', verdict['signals'])
 
-    async def test_first_pass_can_retry_but_failed_refinement_keeps_first_and_requests_review(self):
+    async def test_first_pass_retries_and_failed_refinement_keeps_first_and_requests_review(self):
         for second, status in (
             (lambda: response('{'), 'failed'),
             (lambda: httpx.Response(503), 'failed'),
@@ -170,15 +174,14 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
                     nonlocal calls
                     calls += 1
                     system = json.loads(request.content)['messages'][0]['content']
-                    if calls % 3 == 1:
-                        return complete(SIGNALS)  # Missing required uncertainty field.
-                    if calls % 3 == 2:
-                        self.assertIn('в том числе uncertain_signals', system)
+                    if 'Содержательное уточнение' in system:
+                        return second()
+                    if 'в том числе uncertain_signals' in system:
                         return complete(first('harassment'))
-                    self.assertIn('Содержательное уточнение', system)
-                    return second()
+                    return complete(SIGNALS)  # Missing required uncertainty field.
 
-                async with with_provider(provider, PGUARD_REFINEMENT='on') as client:
+                async with with_provider(provider, PGUARD_REFINEMENT='on', LLM_MAX_RETRIES='1',
+                                         LLM_RETRY_DELAY_SECONDS='0') as client:
                     verdict = await self.direct(client, context=CONTEXT)
                     storage = AsyncMock(spec=Storage)
                     job_id = uuid4()
@@ -192,13 +195,14 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((queued.recommendation, queued.reason, queued.refinement.status),
                                      ('review', 'unresolved_refinement', status))
                     stats = (await client.get('/v1/stats', headers=AUTH)).json()
-                self.assertEqual(calls, 6)
+                refinement_attempts = 1 if status == 'unresolved' else 2
+                self.assertEqual(calls, 2 * (2 + refinement_attempts))
                 self.assertEqual(verdict['signals'], SIGNALS)
                 self.assertEqual(verdict['recommendation'], 'review')
                 self.assertEqual(verdict['reason'], 'unresolved_refinement')
                 self.assertEqual(verdict['refinement']['status'], status)
-                self.assertEqual(verdict['model_calls'], 3)
-                self.assertEqual(stats['refinement_calls'], 2)
+                self.assertEqual(verdict['model_calls'], 2 + refinement_attempts)
+                self.assertEqual(stats['refinement_calls'], 2 * refinement_attempts)
                 self.assertEqual(stats['format_retries'], 2)
 
     async def test_failed_refinement_not_cached_and_worker_uses_first_pass_cache(self):
@@ -211,7 +215,8 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
                 return complete(first('harassment', needs_context=True))
             return httpx.Response(503) if calls == 2 else complete(focused())
 
-        async with with_provider(provider, PGUARD_REFINEMENT='on', PGUARD_CACHE='memory') as client:
+        async with with_provider(provider, PGUARD_REFINEMENT='on', PGUARD_CACHE='memory',
+                                 LLM_MAX_RETRIES='0', LLM_RETRY_DELAY_SECONDS='0') as client:
             verdict = await self.direct(client, context=CONTEXT)
             self.assertEqual(verdict['refinement']['status'], 'failed')
             storage = AsyncMock(spec=Storage)

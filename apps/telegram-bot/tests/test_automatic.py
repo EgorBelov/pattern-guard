@@ -39,8 +39,9 @@ class AutomaticTests(DeleteFlow):
 
     async def test_action_delete_policy(self):
         self.assertTrue(automatic.eligible(ACTION_DELETE))
+        self.assertTrue(automatic.eligible(dict(ACTION_DELETE, model_calls=2)))
         for override in [dict(confidence=None), dict(confidence='uncertain'), dict(action='review'),
-                         dict(provider='mock'), dict(model_calls=2), dict(reason='stop_word'),
+                         dict(provider='mock'), dict(model_calls=0), dict(reason='stop_word'),
                          dict(schema_version='8')]:
             self.assertFalse(automatic.eligible(dict(ACTION_DELETE, **override)))
         await self.conn.execute("UPDATE sources SET auto_comments=auto_comments-interval '1 hour'")

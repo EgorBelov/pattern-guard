@@ -95,15 +95,15 @@ class StatsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("provider=deepseek", logs.output[0])
         self.assertNotIn("fake-provider-key", logs.output[0])
 
-    async def test_provider_errors_are_counted(self):
-        async with with_provider(lambda _: httpx.Response(429)) as client:
+    async def test_provider_errors_are_retried_and_counted(self):
+        async with with_provider(lambda _: httpx.Response(429), LLM_RETRY_DELAY_SECONDS="0") as client:
             result = await client.post("/v1/classify", json={"text": "sample"}, headers=AUTH)
             stats = (await client.get("/v1/stats", headers=AUTH)).json()
         self.assertEqual(result.status_code, 503)
-        self.assertEqual(stats["model_calls"], 1)
-        self.assertEqual(stats["provider_failures"], {"provider_http_429": 1})
+        self.assertEqual(stats["model_calls"], 3)
+        self.assertEqual(stats["provider_failures"], {"provider_http_429": 3})
         self.assertIsNone(stats["economics"]["estimated_cost_usd"])
-        self.assertEqual(stats["economics"]["unpriced_calls"], 1)
+        self.assertEqual(stats["economics"]["unpriced_calls"], 3)
 
     def test_latency_window_uses_only_last_1000_calls(self):
         stats = Stats()

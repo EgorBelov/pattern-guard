@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import random
 import signal
 from contextlib import asynccontextmanager, suppress
 from uuid import uuid4
@@ -18,7 +17,7 @@ from moderation.profile import ProfileStore, UnknownProfile
 from observability import timing
 from observability.history import History, observed_classification
 from settings import worker_concurrency
-from storage.postgres import MAX_ATTEMPTS, Storage
+from storage.postgres import Storage
 from storage.rules import load_version
 
 
@@ -62,15 +61,11 @@ async def process_job(
         await storage.finish(job_id, attempt, "needs_review", error="invalid_model_output")
         return
     except ProviderFailure as exc:
+        # Gateway has already used the configured retry budget for this job.
         logger.warning("job=%s attempt=%s error=%s", job_id, attempt, exc.code)
-        cycle_attempt = attempt - job.get("retry_base", 0)
-        if single:
-            await storage.finish(job_id, attempt, "needs_review", error=exc.code)
-        elif exc.temporary and cycle_attempt < MAX_ATTEMPTS:
-            delay = max(exc.retry_after, 2**cycle_attempt + random.uniform(0, 1))
-            await storage.finish(job_id, attempt, "queued", error=exc.code, retry_delay=delay)
-        else:
-            await storage.finish(job_id, attempt, "failed", error=exc.code)
+        await storage.finish(
+            job_id, attempt, "needs_review" if single else "failed", error=exc.code,
+        )
         return
 
     if isinstance(verdict, FilteredVerdict):
@@ -174,8 +169,8 @@ async def _consume(
     storage: Storage, gateway: Gateway, profiles: ProfileStore, stopping: asyncio.Event,
     memo: SignalMemo | None, index: int,
 ) -> None:
-    # The first pass, its format retry and optional refinement fit inside the lease.
-    lease_seconds = gateway.settings.max_calls_per_message * gateway.settings.timeout + 10
+    # The first pass, fallback, optional refinement and their retries fit inside the lease.
+    lease_seconds = gateway.settings.message_lease_seconds
     while not stopping.is_set():
         if gateway.limiter.adaptive and index >= gateway.limiter.limit:
             await wait_or_stop(stopping, 0.25)

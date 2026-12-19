@@ -20,7 +20,8 @@ from storage.postgres import Storage
 from test_stats import SIGNALS, response
 
 
-SETTINGS = LLMSettings("deepseek", "https://example.test", "test-model", "key", 1)
+SETTINGS = LLMSettings("deepseek", "https://example.test", "test-model", "key", 1,
+                       max_retries=1, retry_delay=0)
 PROFILES = ProfileStore({"quiet": Profile(attention=Attention(spam=False))})
 
 

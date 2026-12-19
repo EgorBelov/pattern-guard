@@ -53,14 +53,14 @@ async def refine_signals(
         metrics = exc.metrics
         signals = first
     else:
-        metrics = CallMetrics(result.usage, result.latency_ms)
+        metrics = CallMetrics(result.usage, result.latency_ms, result.calls)
         if result.signals.uncertain_signals:
             status = "unresolved"
             signals = first
         else:
             status = "resolved"
             signals = merge_refined_signals(first, result.signals, classes, gateway.registry)
-    called = int(metrics.latency_ms is not None)
+    called = metrics.calls
     gateway.stats.refinement_calls += called
     gateway.stats.refinement_outcomes[status] += 1
     return signals, Refinement(

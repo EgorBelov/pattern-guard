@@ -131,7 +131,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             data = {**SIGNALS, "evidence": [{**SIGNALS["evidence"][0], "source_id": "context-1"}]}
             return completion(data)
 
-        settings = LLMSettings("deepseek", "https://api.deepseek.com", "test-model", "test-key", 1)
+        settings = LLMSettings("deepseek", "https://api.deepseek.com", "test-model", "test-key", 1,
+                               max_retries=1, retry_delay=0)
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             storage = AsyncMock(spec=Storage)
             job_id = uuid4()
@@ -325,17 +326,22 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(verdict.reason, "moderation_signal")
         self.assertEqual(verdict.matched_signals, ["profanity"])
 
-    async def test_rate_limit_releases_job_until_retry_after(self):
+    async def test_rate_limit_retries_with_configured_budget_then_fails_job(self):
+        calls = []
+
         def handler(request):
+            calls.append(1)
             return httpx.Response(429, headers={"Retry-After": "30"})
 
-        settings = LLMSettings("groq", "https://api.groq.com/openai/v1", "test-model", "test-key", 1)
+        settings = LLMSettings("groq", "https://api.groq.com/openai/v1", "test-model", "test-key", 1,
+                               max_retries=1, retry_delay=0)
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             storage = AsyncMock(spec=Storage)
             job_id = uuid4()
-            await process_job(storage, Gateway(settings, client), PROFILES, {
-                "id": job_id, "attempts": 1, "payload": MESSAGE.model_dump(),
-            })
-        storage.finish.assert_awaited_once_with(
-            job_id, 1, "queued", error="provider_http_429", retry_delay=30,
-        )
+            with patch("llm.gateway.asyncio.sleep", new=AsyncMock()) as sleep:
+                await process_job(storage, Gateway(settings, client), PROFILES, {
+                    "id": job_id, "attempts": 1, "payload": MESSAGE.model_dump(),
+                })
+        self.assertEqual(len(calls), 2)
+        sleep.assert_awaited_once_with(30)
+        storage.finish.assert_awaited_once_with(job_id, 1, "failed", error="provider_http_429")

@@ -18,7 +18,8 @@ from test_stats import SIGNALS, response
 from worker.runner import background_worker
 
 
-SETTINGS = LLMSettings("groq", "https://example.test", "test-model", "key", 1, max_concurrency=2)
+SETTINGS = LLMSettings("groq", "https://example.test", "test-model", "key", 1, max_concurrency=2,
+                       max_retries=0, retry_delay=0)
 MESSAGE = ClassifyRequest(text="Example text")
 TEST_DSN = os.environ.get("PGUARD_TEST_DATABASE_URL")
 

@@ -96,10 +96,10 @@ class PoliticsTests(unittest.IsolatedAsyncioTestCase):
             calls += 1
             return response(json.dumps(annotated(2, MAIN, "context-1")))
 
-        async with with_provider(provider) as client:
+        async with with_provider(provider, LLM_RETRY_DELAY_SECONDS='0') as client:
             result = await client.post("/v1/classify", headers=AUTH, json={
                 "text": "Большое спасибо!", "context": [{"message_id": "parent", "text": MAIN}],
             })
         self.assertEqual(result.status_code, 502)
         self.assertEqual(result.json()["detail"], "invalid_model_output")
-        self.assertEqual(calls, 2)
+        self.assertEqual(calls, 3)

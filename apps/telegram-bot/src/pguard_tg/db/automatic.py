@@ -1,4 +1,4 @@
-"""One-pass policy. Source consent is pinned at intake and rechecked before sending."""
+"""Auto-deletion policy. Model retries are allowed; deletion actions are not repeated."""
 from datetime import timedelta
 
 from psycopg.rows import dict_row
@@ -9,7 +9,8 @@ def eligible(verdict):
         return False
     if verdict.get('action') is not None:
         # New profiles carry the owner's per-level decision. The one-pass
-        # verdict must still prove certainty, one call and enough context.
+        # verdict must still prove certainty and enough context; configured
+        # LLM retries may make model_calls larger than one.
         scores = verdict.get('signals')
         return (
             verdict.get('schema_version') == '7'
@@ -18,7 +19,7 @@ def eligible(verdict):
             and verdict.get('recommendation') == 'review'
             and verdict.get('reason') == 'moderation_signal'
             and verdict.get('confidence') == 'certain'
-            and verdict.get('model_calls') == 1
+            and type(verdict.get('model_calls')) is int and verdict.get('model_calls') >= 1
             and not verdict.get('refinement')
             and isinstance(scores, dict)
             and scores.get('needs_context') is False
@@ -28,7 +29,8 @@ def eligible(verdict):
         and verdict.get('model') == 'GigaChat/GigaChat-4-708B-A41'
         and verdict.get('provider') == 'gigachat' and verdict.get('confidence') == 'certain'
         and verdict.get('reason') == 'moderation_signal' and verdict.get('recommendation') == 'review'
-        and verdict.get('model_calls') == 1 and not verdict.get('refinement')
+        and type(verdict.get('model_calls')) is int and verdict.get('model_calls') >= 1
+        and not verdict.get('refinement')
     ):
         return False
     scores = verdict.get('signals')

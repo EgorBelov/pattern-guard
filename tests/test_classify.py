@@ -165,8 +165,8 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
                 )
         self.assertEqual(result.status_code, 502)
         self.assertEqual(result.json()["detail"], "invalid_model_output")
-        self.assertEqual(classify.await_count, 2)
-        self.assertEqual(classify.await_args.kwargs, {"retry_format": True})
+        self.assertEqual(classify.await_count, 1)
+        self.assertEqual(classify.await_args.kwargs, {})
 
     async def test_direct_classification_passes_through_retry_after(self):
         failure = ProviderFailure("provider_http_429", temporary=True, retry_after=12)

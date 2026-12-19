@@ -200,7 +200,7 @@ class Refinement(Contract):
     classes: list[SignalName] = Field(min_length=1, max_length=len(REGISTRY.classes))
     model: str
     prompt_version: str
-    model_calls: Literal[0, 1]
+    model_calls: Annotated[int, Field(ge=0)]
     usage: Usage | None = None
     latency_ms: int | None = None
 

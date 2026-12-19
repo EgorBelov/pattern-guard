@@ -18,7 +18,8 @@ from worker.runner import background_worker
 
 
 SETTINGS = LLMSettings('gigachat', 'https://example.test', 'fake', 'test', 3,
-                       adaptive_concurrency=True, min_concurrency=1, initial_concurrency=2, max_concurrency=4)
+                       adaptive_concurrency=True, min_concurrency=1, initial_concurrency=2, max_concurrency=4,
+                       max_retries=0, retry_delay=0)
 MESSAGE = ClassifyRequest(text='Example')
 
 

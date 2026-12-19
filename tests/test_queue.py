@@ -68,8 +68,12 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                                                         'message': {'content': json.dumps(scores)}}]})
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as provider:
-            with patch.dict(os.environ, {'LLM_PROVIDER': 'gigachat', 'GIGACHAT_API_KEY': 'synthetic',
-                                         'PGUARD_CACHE': 'off'}), patch('main.Gateway', lambda cfg, _: Gateway(cfg, provider)):
+            with (
+                patch.dict(os.environ, {'LLM_PROVIDER': 'gigachat', 'GIGACHAT_API_KEY': 'synthetic',
+                                        'PGUARD_CACHE': 'off', 'LLM_MAX_RETRIES': '0',
+                                        'LLM_RETRY_DELAY_SECONDS': '0'}),
+                patch('main.Gateway', lambda cfg, _: Gateway(cfg, provider)),
+            ):
                 async with queue_client() as client:
                     for mid in ('blocked', 'scores'):
                         event = dict(message_id=mid, event_id=mid, version=1, text='Пример')

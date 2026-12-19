@@ -9,6 +9,7 @@ from .config import LLMSettings
 class CallMetrics:
     usage: Usage | None = None
     latency_ms: int | None = None
+    calls: int = 1
 
 
 def read_usage(payload: object, provider: str) -> Usage | None:
@@ -35,7 +36,22 @@ def combine_metrics(calls: list[CallMetrics]) -> CallMetrics:
         for name in Usage.model_fields
     }
     usage = Usage(**tokens) if any(value is not None for value in tokens.values()) else None
-    return CallMetrics(usage, total([call.latency_ms for call in calls]))
+    return CallMetrics(usage, total([call.latency_ms for call in calls]), sum(call.calls for call in calls))
+
+
+def combine_attempt_metrics(calls: list[CallMetrics]) -> CallMetrics:
+    # Retries may have no usage on failed attempts; retain the known usage of
+    # successful or partially accounted attempts instead of discarding it.
+    def total(values: list[int | None]) -> int | None:
+        known = [value for value in values if value is not None]
+        return sum(known) if known else None
+
+    tokens = {
+        name: total([getattr(call.usage, name, None) for call in calls])
+        for name in Usage.model_fields
+    }
+    usage = Usage(**tokens) if any(value is not None for value in tokens.values()) else None
+    return CallMetrics(usage, total([call.latency_ms for call in calls]), sum(call.calls for call in calls))
 
 
 def estimate_cost(settings: LLMSettings, usage: Usage | None, model: str | None = None) -> float | None:

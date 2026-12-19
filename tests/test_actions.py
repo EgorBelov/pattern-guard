@@ -156,7 +156,7 @@ class ActionClassifierTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ActionWorkerTests(unittest.IsolatedAsyncioTestCase):
-    async def test_action_profile_job_is_not_retried_even_without_single_pass_flag(self):
+    async def test_action_profile_job_retries_model_then_does_not_repeat_lost_lease(self):
         calls = []
 
         def handler(_request):
@@ -166,16 +166,17 @@ class ActionWorkerTests(unittest.IsolatedAsyncioTestCase):
         profile = Profile.model_validate({'actions': effective_actions(DEFAULT.profile)})
         store = ProfileStore({'edited': profile})
         payload = {'message_id': 'm1', 'version': 1, 'text': 'Example text', 'profile_id': 'edited'}
-        settings = LLMSettings('groq', 'https://example.test', 'test-model', 'key', 1)
+        settings = LLMSettings('groq', 'https://example.test', 'test-model', 'key', 1,
+                               max_retries=1, retry_delay=0)
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             gateway = Gateway(settings, client)
             job_id = uuid4()
             storage = AsyncMock(spec=Storage)
             await process_job(storage, gateway, store, {'id': job_id, 'attempts': 1, 'payload': payload})
             storage.finish.assert_awaited_with(job_id, 1, 'needs_review', error='provider_http_429')
-            self.assertEqual(calls, [1])
+            self.assertEqual(calls, [1, 1])
 
             storage = AsyncMock(spec=Storage)
             await process_job(storage, gateway, store, {'id': job_id, 'attempts': 2, 'payload': payload})
             storage.finish.assert_awaited_with(job_id, 2, 'needs_review', error='single_pass_interrupted')
-            self.assertEqual(calls, [1])
+            self.assertEqual(calls, [1, 1])

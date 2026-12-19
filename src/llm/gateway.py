@@ -22,7 +22,7 @@ from utils.masking import mask_texts
 from .config import LLMSettings
 from .limiter import RequestLimiter
 from .prompts import Prompts, load_prompts, scores_prompt, single_pass_prompts, with_routing
-from .usage import CallMetrics, estimate_cost, read_usage
+from .usage import CallMetrics, combine_attempt_metrics, estimate_cost, read_usage
 
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,7 @@ class ModelResult:
     signals: SignalsBase | ScoresOnly
     usage: Usage | None = None
     latency_ms: int | None = None
+    calls: int = 1
 
 
 class ProviderFailure(Exception):
@@ -53,6 +54,11 @@ class InvalidModelOutput(Exception):
         super().__init__(reason)
         self.reason = reason
         self.metrics = metrics
+
+
+FORMAT_RETRY_REASONS = frozenset({
+    "malformed_json", "schema_violation", "quote_mismatch", "bad_response_shape", "incomplete_completion",
+})
 
 
 def retry_after_seconds(header: str | None) -> float:
@@ -148,6 +154,42 @@ class Gateway:
     def cooldown_remaining(self) -> float:
         return self.limiter.cooldown_remaining()
 
+    @staticmethod
+    def _retryable(exc: ProviderFailure | InvalidModelOutput) -> bool:
+        if isinstance(exc, ProviderFailure):
+            return exc.temporary
+        return True
+
+    def _retry_delay(self, exc: ProviderFailure | InvalidModelOutput) -> float:
+        delay = self.settings.retry_delay
+        if isinstance(exc, ProviderFailure):
+            delay = max(delay, exc.retry_after)
+        return delay
+
+    async def _run_with_retries(
+        self, attempt, *, retry_format: bool = False, format_retry_on_invalid: bool = False,
+    ) -> ModelResult:
+        total = CallMetrics(calls=0)
+        format_retry = retry_format
+        for number in range(self.settings.max_retries + 1):
+            try:
+                result = await attempt(format_retry)
+            except (ProviderFailure, InvalidModelOutput) as exc:
+                total = combine_attempt_metrics([total, exc.metrics])
+                if number >= self.settings.max_retries or not self._retryable(exc):
+                    exc.metrics = total
+                    raise
+                if (format_retry_on_invalid and isinstance(exc, InvalidModelOutput)
+                        and exc.reason in FORMAT_RETRY_REASONS):
+                    format_retry = True
+                delay = self._retry_delay(exc)
+                if delay > 0:
+                    await asyncio.sleep(delay)
+            else:
+                total = combine_attempt_metrics([total, CallMetrics(result.usage, result.latency_ms, result.calls)])
+                return ModelResult(result.signals, total.usage, total.latency_ms, total.calls)
+        raise AssertionError("retry loop did not return or raise")
+
     async def classify(self, message: MessageWithContext, *, retry_format: bool = False) -> ModelResult:
         settings = self.settings
         if settings.provider == "mock":
@@ -157,26 +199,37 @@ class Gateway:
             ))
 
         if message.single_pass:
-            return await self._classify(
-                message, system=self.single_prompts.for_request(bool(message.context)), model=settings.model,
-                signal_model=RoutingSignals, format_spec=response_format(settings, RoutingSignals),
-            )
-        system = self.prompts.for_request(bool(message.context), retry_format)
-        return await self._classify(message, system=system, model=settings.model,
-                                    signal_model=self.signal_model, format_spec=self.response_format,
-                                    retry_format=retry_format)
+            async def attempt(_format_retry: bool) -> ModelResult:
+                return await self._classify(
+                    message, system=self.single_prompts.for_request(bool(message.context)), model=settings.model,
+                    signal_model=RoutingSignals, format_spec=response_format(settings, RoutingSignals),
+                )
+            return await self._run_with_retries(attempt, format_retry_on_invalid=False)
+
+        async def attempt(format_retry: bool) -> ModelResult:
+            system = self.prompts.for_request(bool(message.context), format_retry)
+            return await self._classify(message, system=system, model=settings.model,
+                                        signal_model=self.signal_model, format_spec=self.response_format,
+                                        retry_format=format_retry)
+        return await self._run_with_retries(attempt, retry_format=retry_format, format_retry_on_invalid=True)
 
     async def classify_scores(self, message: MessageWithContext) -> ModelResult:
         system = scores_prompt(self.registry, self.settings.prompt_injection_guard)
-        return await self._classify(message, system=system, model=self.settings.model,
-                                    signal_model=ScoresOnly, format_spec={})
+
+        async def attempt(_format_retry: bool) -> ModelResult:
+            return await self._classify(message, system=system, model=self.settings.model,
+                                        signal_model=ScoresOnly, format_spec={})
+        return await self._run_with_retries(attempt)
 
     async def refine(self, message: MessageWithContext, classes: tuple[str, ...]) -> ModelResult:
         settings = self.settings
         prompts, signal_model = refinement_contract(self.registry, classes, settings.prompt_injection_guard)
-        return await self._classify(message, system=prompts.for_request(bool(message.context)),
-                                    model=self.refinement_model, signal_model=signal_model,
-                                    format_spec=response_format(settings, signal_model), refinement=True)
+
+        async def attempt(_format_retry: bool) -> ModelResult:
+            return await self._classify(message, system=prompts.for_request(bool(message.context)),
+                                        model=self.refinement_model, signal_model=signal_model,
+                                        format_spec=response_format(settings, signal_model), refinement=True)
+        return await self._run_with_retries(attempt)
 
     @property
     def refinement_model(self) -> str:
@@ -191,7 +244,7 @@ class Gateway:
             masked, *masked_context = mask_texts([message.text, *(entry.text for entry in message.context)])
         except Exception:
             # Never fall back to sending raw text when preprocessing fails.
-            raise ProviderFailure("masking_failed", temporary=False) from None
+            raise ProviderFailure("masking_failed", temporary=False, metrics=CallMetrics(calls=0)) from None
         # This generated view may grow slightly beyond the public input limit.
         local_message = ContextMessage.model_construct(message_id="message", text=masked.text)
         data = {"message": local_message.model_dump(mode="json")}
@@ -231,7 +284,7 @@ class Gateway:
         try:
             signals = parse_signals(payload, local_message, signal_model, gigachat=settings.provider == "gigachat")
             if isinstance(signals, ScoresOnly):
-                return ModelResult(signals, metrics.usage, metrics.latency_ms)
+                return ModelResult(signals, metrics.usage, metrics.latency_ms, metrics.calls)
             for entry in signals.evidence:
                 quote = masked.original_quote(entry.quote, message.text, max_length=300)
                 if quote is None:
@@ -246,7 +299,7 @@ class Gateway:
             raise
         finally:
             timing.elapsed("validation_ms", validating)
-        return ModelResult(signals, metrics.usage, metrics.latency_ms)
+        return ModelResult(signals, metrics.usage, metrics.latency_ms, metrics.calls)
 
     async def _complete(self, body: dict, *, retry_format: bool, refinement: bool, scores_only: bool = False) -> tuple[object, CallMetrics]:
         settings = self.settings
@@ -305,7 +358,7 @@ class Gateway:
                                             estimate_cost(settings, usage, body["model"]))
         if latency_ms is not None:
             self.limiter.record(generation, failure.code if failure else None, failure.retry_after if failure else 0)
-        metrics = CallMetrics(usage, latency_ms)
+        metrics = CallMetrics(usage, latency_ms, 1)
         if failure is not None:
             self.stats.provider_failures[failure.code] += 1
             failure.metrics = metrics

@@ -45,6 +45,19 @@ def optional_price(name: str) -> float | None:
     return value
 
 
+def bounded_seconds(name: str, default: float, maximum: float) -> float:
+    raw = env_text(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a finite number between 0 and {maximum}") from exc
+    if not isfinite(value) or not 0 <= value <= maximum:
+        raise ValueError(f"{name} must be a finite number between 0 and {maximum}")
+    return value
+
+
 @dataclass(frozen=True)
 class LLMSettings:
     provider: Provider
@@ -71,10 +84,19 @@ class LLMSettings:
     min_concurrency: int = 1
     initial_concurrency: int = 1
     max_rps: int | None = None
+    max_retries: int = 2
+    retry_delay: float = 1.0
 
     @property
     def max_calls_per_message(self) -> int:
-        return 3 if self.refinement_enabled and self.provider != "mock" else 2
+        # A pass may use the primary request and a scores/refinement fallback;
+        # every request can itself be retried max_retries times.
+        base = 3 if self.refinement_enabled and self.provider != "mock" else 2
+        return base * (1 + self.max_retries)
+
+    @property
+    def message_lease_seconds(self) -> float:
+        return self.max_calls_per_message * (self.timeout + self.retry_delay) + 10
 
     @classmethod
     def from_env(cls, *, model_override: str | None = None):
@@ -134,6 +156,8 @@ class LLMSettings:
             max_concurrency=maximum, min_concurrency=minimum, initial_concurrency=initial,
             adaptive_concurrency=adaptive,
             max_rps=env_int("LLM_MAX_RPS", None, 1),
+            max_retries=env_int("LLM_MAX_RETRIES", 2, 0, 10),
+            retry_delay=bounded_seconds("LLM_RETRY_DELAY_SECONDS", 1.0, 300.0),
             prompt_injection_guard=env_switch("PGUARD_PROMPT_INJECTION_GUARD"),
             refinement_enabled=refinement, refinement_model=refinement_model,
         )
