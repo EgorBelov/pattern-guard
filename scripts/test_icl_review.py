@@ -1,3 +1,4 @@
+import argparse
 import asyncio
 import json
 import re
@@ -10,7 +11,7 @@ import httpx
 from xlsxwriter import Workbook
 
 from contracts.models import ContextMessage, Signals
-from icl_workbook import SCORES, WORKBOOK, PilotRow, append_sheets, load_pilot, result_sheets
+from icl_workbook import SCORES, WORKBOOK, PilotRow, append_sheets, load_pilot, new_xlsx, result_sheets
 from llm.config import LLMSettings
 from llm.prompts import load_prompts
 from registry import get_registry
@@ -22,6 +23,15 @@ FIVE_CLASS_ONLY = unittest.skipUnless(FIVE_CLASS, 'requires the archived five-cl
 
 
 class WorkbookTests(unittest.TestCase):
+    def test_new_xlsx_requires_unused_path_and_existing_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'result.XLSX'
+            self.assertEqual(new_xlsx(str(path)), path)
+            path.touch()
+            for invalid in (path, path.with_suffix('.csv'), Path(tmp) / 'absent' / 'result.xlsx'):
+                with self.assertRaises(argparse.ArgumentTypeError):
+                    new_xlsx(str(invalid))
+
     def test_label_join_skips_formulas_and_text_mismatch_and_preserves_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             source, output = (Path(tmp) / name for name in ('source.xlsx', 'result.xlsx'))

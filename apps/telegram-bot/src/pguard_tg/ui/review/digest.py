@@ -1,8 +1,9 @@
 """One digest worker per polling process. Reserve a send before talking to Telegram."""
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from pguard_tg.app.diagnostics import require_access
 from pguard_tg.clients.common import ApiError
+from pguard_tg.timing import utcnow
 from pguard_tg.ui.render import button, keyboard
 
 MODES = {'digest': 'Сводка', 'quiet': 'Только по запросу', 'each': 'Каждое сообщение на проверке'}
@@ -27,7 +28,7 @@ def preferences(user, mode):
     return save
 
 
-async def refresh_once(pool, telegram, clock=lambda: datetime.now(UTC)):
+async def refresh_once(pool, telegram, clock=utcnow):
     now = clock()
     async with pool.connection() as conn:
         candidate = await (await conn.execute("""

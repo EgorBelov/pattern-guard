@@ -1,6 +1,6 @@
 import time
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from pguard_tg.db.delivery import inbox
 from pguard_tg.db.review import cases
@@ -15,10 +15,6 @@ from ..clients.common import ApiError
 from ..ui.dialog import DENIED, parse
 from ..ui.render import button, keyboard
 from .normalize import build_event, parse_update
-
-
-def utcnow():
-    return datetime.now(timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -241,7 +237,7 @@ async def respond(conn, telegram, user, update, response, now):
     await audit.bind(conn, user, response, mid)
 
 
-async def receive_once(pool, telegram, settings, clock=utcnow, *, guard=None):
+async def receive_once(pool, telegram, settings, clock=timing.utcnow, *, guard=None):
     async with pool.connection() as conn:
         offset = await inbox.read_offset(conn, clock())
     updates = await telegram.get_updates(offset)
@@ -272,7 +268,7 @@ async def receive_once(pool, telegram, settings, clock=utcnow, *, guard=None):
     return len(updates)
 
 
-async def resolve_links_once(pool, settings, clock=utcnow):
+async def resolve_links_once(pool, settings, clock=timing.utcnow):
     now = clock()
     async with pool.connection() as conn, conn.transaction():
         pending = await inbox.pending(conn, now)

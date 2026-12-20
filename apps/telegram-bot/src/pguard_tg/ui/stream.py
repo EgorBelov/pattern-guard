@@ -3,19 +3,17 @@ import hashlib
 import math
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from functools import partial
 from html import escape
 
 from pguard_tg.db import reports
 from pguard_tg.db.sources import connections
+from pguard_tg.timing import utcnow
 
 from ..app.diagnostics import require_access
 from ..clients.common import ApiError
 from .dialog import DENIED, PrivatePages, reply
 from .render import KINDS, LABELS, REASONS, age, button, keyboard, short, topic
 
-utcnow = partial(datetime.now, UTC)
 STOP = keyboard([button('Остановить ленту', '/stream stop')])
 
 

@@ -15,7 +15,7 @@ from contracts.models import ClassifyRequest
 from llm.config import LLMSettings
 from llm.gateway import Gateway
 from registry import get_registry
-from icl_workbook import load_pilot
+from icl_workbook import load_pilot, new_xlsx
 from review_xlsx import HUMAN, write_review
 from run_icl_review import collect
 from run_review import ROOT, Case
@@ -37,11 +37,9 @@ async def classify_rows(rows, settings, *, transport=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', type=Path, required=True, help='исходная книга на 300 кейсов')
-    parser.add_argument('--output', type=Path, required=True, help='новый XLSX')
+    parser.add_argument('--output', type=new_xlsx, required=True, help='новый XLSX')
     parser.add_argument('--run', action='store_true', help='сделать внешний прогон на DeepSeek, не только шаблон')
     args = parser.parse_args()
-    if args.output.suffix.lower() != '.xlsx' or args.output.exists() or not args.output.parent.is_dir():
-        parser.error('--output должен указывать на новый XLSX в существующем каталоге')
     if get_registry().codes != tuple(key for key, _, levels in HUMAN if levels):
         parser.error('Для прогона нужен текущий встроенный реестр с шестью классами')
     source_hash = hashlib.sha256(args.input.read_bytes()).hexdigest()

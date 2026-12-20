@@ -33,12 +33,14 @@ async def process_job(
         if not await storage.finish(job_id, attempt, status, **kwargs):
             record_lost_attempt(gateway, job, "finish")
 
-    message = MessageVersion.model_validate(job["payload"])
-    if message.single_pass and attempt > 1:
+    async def interrupted():
         # A previous worker may have sent the request before losing its lease.
         await finish("needs_review", error="single_pass_interrupted")
-        return
+
+    message = MessageVersion.model_validate(job["payload"])
     single = message.single_pass
+    if single and attempt > 1:
+        return await interrupted()
     try:
         pinned = None
         if job.get("rule_id"):
@@ -49,11 +51,8 @@ async def process_job(
             profile = profiles.resolve(message.profile_id)
         if profile is not None and profile.profile.actions is not None:
             single = True
-        if single and attempt > 1:
-            # Action profiles also use one-pass classification even when the
-            # source has not enabled auto-deletion and did not set single_pass.
-            await finish("needs_review", error="single_pass_interrupted")
-            return
+            if attempt > 1:
+                return await interrupted()
         history = (History(storage, job["tenant_id"], job["integration_id"], job["queue"])
                    if "tenant_id" in job else None)
         verdict = await observed_classification(classify_message, gateway, message, profiles,
@@ -170,7 +169,7 @@ async def _heartbeat(storage: Storage, gateway: Gateway, stopping: asyncio.Event
     try:
         while not stopping.is_set():
             try:
-                await storage.heartbeat(worker_id, gateway.cooldown_remaining())
+                await storage.heartbeat(worker_id, gateway.limiter.cooldown_remaining())
             except OperationalError:
                 logger.warning("Cannot record worker heartbeat")
             await wait_or_stop(stopping, 5)
@@ -213,7 +212,7 @@ async def _consume(
         if gateway.limiter.adaptive and index >= gateway.limiter.limit:
             await wait_or_stop(stopping, 0.25)
             continue
-        cooldown = gateway.cooldown_remaining()
+        cooldown = gateway.limiter.cooldown_remaining()
         if cooldown > 0:
             await wait_or_stop(stopping, cooldown)
             continue

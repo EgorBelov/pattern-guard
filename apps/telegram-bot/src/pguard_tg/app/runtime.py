@@ -10,6 +10,7 @@ from psycopg_pool import PoolTimeout
 from pguard_tg.db.delivery import inbox
 from pguard_tg.db.review import actions
 from pguard_tg.db.sources import connections
+from pguard_tg.timing import utcnow
 from pguard_tg.ui import menu, stream
 from pguard_tg.ui.review import cards, decisions, digest, panels
 from pguard_tg.ui.sources.connections import recheck
@@ -113,7 +114,7 @@ async def serve(pool, owner, telegram, guard, settings, stop):
     async with pool.connection() as conn:
         await inbox.bind_chats(conn, settings)
         await cards.recover(conn)
-        await actions.recover(conn, cards.utcnow())
+        await actions.recover(conn, utcnow())
     await recheck(pool, telegram, settings)
     state = Availability()
     installed = {}

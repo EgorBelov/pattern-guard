@@ -1,5 +1,6 @@
 """Read pilot labels and append local result tabs without rewriting the existing sheets."""
 
+import argparse
 import io
 import os
 import posixpath
@@ -24,6 +25,13 @@ TYPES = '[Content_Types].xml'
 # Keep the old ICL comparisons on their original five scales. The workbook reader also accepts the new class.
 SCORES = {'profanity': 1, 'negative_intensity': 3, 'spam': 1, 'harassment': 3, 'politics': 2}
 REVIEW_SCORES = {**SCORES, 'identity_attack': 3}
+
+
+def new_xlsx(value: str) -> Path:
+    path = Path(value)
+    if path.suffix.lower() != '.xlsx' or path.exists() or not path.parent.is_dir():
+        raise argparse.ArgumentTypeError('нужен новый XLSX в существующем каталоге')
+    return path
 
 
 @dataclass(frozen=True)

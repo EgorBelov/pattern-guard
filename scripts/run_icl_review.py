@@ -21,7 +21,7 @@ from llm.prompts import load_prompts
 from moderation.classifier import classify_message
 from moderation.profile import ProfileStore, normalize
 
-from icl_workbook import SCORES, PilotRow, append_sheets, load_pilot, preflight, result_sheets
+from icl_workbook import SCORES, PilotRow, append_sheets, load_pilot, new_xlsx, preflight, result_sheets
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -247,7 +247,7 @@ def tables(rows, results, stats, metadata) -> dict[str, list[list]]:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', type=Path, required=True)
-    parser.add_argument('--output', type=Path, required=True, help='новый XLSX; исходник не меняется')
+    parser.add_argument('--output', type=new_xlsx, required=True, help='новый XLSX; исходник не меняется')
     parser.add_argument('--icl-version', choices=ICL_VERSIONS,
                         help='набор примеров B: 10 — травля (по умолчанию); 11 — все классы; 13 — политика')
     parser.add_argument('--revise-politics', nargs='?', const='14', choices=REVISED_POLITICS_VERSIONS,
@@ -257,8 +257,6 @@ def main():
     parser.add_argument('--small-pilot', action='store_true', help='выбрать 24 строки по ручным меткам')
     parser.add_argument('--run', action='store_true', help='отправить реплики внешнему провайдеру; без флага только шаблон')
     args = parser.parse_args()
-    if args.output.suffix.lower() != '.xlsx' or args.output.exists() or not args.output.parent.is_dir():
-        parser.error('--output должен указывать на новый XLSX в существующем каталоге')
     rows = load_pilot(args.input, allow_ellipsis_variant=args.allow_ellipsis_variant)
     source_row_count = len(rows)
     if args.small_pilot:

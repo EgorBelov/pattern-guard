@@ -1,12 +1,12 @@
 import asyncio
 import json
 import sys
-from datetime import datetime, timezone
 from uuid import UUID
 
 import psycopg
 
 from pguard_tg.db.sources import registration
+from pguard_tg.timing import utcnow
 
 from ..cleanup import cleanup
 from ..clients.common import ApiError
@@ -37,7 +37,7 @@ async def invitation(config, number=None):
             if not await registration.revoke(conn, number):
                 raise ConfigError("invite_not_found")
             return
-        identifier, token = await registration.issue(conn, datetime.now(timezone.utc))
+        identifier, token = await registration.issue(conn, utcnow())
     # Only output a credential after commit and only to the requesting terminal.
     print(f"Invite #{identifier} (24h)\n/start {token}")
 

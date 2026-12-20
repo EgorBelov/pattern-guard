@@ -1,8 +1,7 @@
 import asyncio
 import logging
 import time
-from datetime import UTC, datetime, timedelta
-from functools import partial
+from datetime import timedelta
 
 from pguard_tg import timing
 from pguard_tg.app.diagnostics import check_delete, require_access
@@ -11,7 +10,6 @@ from pguard_tg.db.review import actions, cases
 from pguard_tg.ui import render
 
 logger = logging.getLogger(__name__)
-utcnow = partial(datetime.now, UTC)
 
 
 class CardPacer:
@@ -47,7 +45,7 @@ async def recover(conn):
     await conn.execute("UPDATE notifications SET delivery_status='unknown' WHERE delivery_status='sending'")
 
 
-async def notify_once(pool, telegram, clock=utcnow, *, settings=None, checking=None, pacer=None):
+async def notify_once(pool, telegram, clock=timing.utcnow, *, settings=None, checking=None, pacer=None):
     if pacer and pacer.pause_until > time.monotonic():
         return 0
     if checking is None:
@@ -148,7 +146,7 @@ async def _notify(pool, telegram, clock, settings, candidate, offer, pacer):
     return 1
 
 
-async def refresh_once(pool, telegram, clock=utcnow, *, settings=None):
+async def refresh_once(pool, telegram, clock=timing.utcnow, *, settings=None):
     now = clock()
     async with pool.connection() as conn:
         cur = await conn.execute("""

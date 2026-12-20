@@ -3,7 +3,7 @@ import asyncio
 import re
 import secrets
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from html import escape
 
 from psycopg.rows import dict_row
@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 from pguard_tg.app.diagnostics import check_delete, require_access
 from pguard_tg.clients.common import ApiError
 from pguard_tg.db.review import actions, cases
+from pguard_tg.timing import utcnow
 from pguard_tg.ui import render
 from pguard_tg.ui.dialog import DENIED, reply
 from pguard_tg.ui.render import button, keyboard
@@ -246,7 +247,7 @@ async def display(conn, telegram, dialog, screen, now):
         await telegram.send(user, 'Панель недоступна.', keyboard([button('Открыть очередь', '/pending')]))
 
 
-async def cleanup_once(pool, telegram, clock=lambda: datetime.now(UTC)):
+async def cleanup_once(pool, telegram, clock=utcnow):
     now = clock()
     async with pool.connection() as conn:
         item = await (await conn.execute("""
@@ -280,7 +281,7 @@ async def cleanup_once(pool, telegram, clock=lambda: datetime.now(UTC)):
     return 1
 
 
-async def result_once(pool, telegram, clock=lambda: datetime.now(UTC)):
+async def result_once(pool, telegram, clock=utcnow):
     """Refresh a pending deletion only while the matching question is on screen."""
     async with pool.connection() as conn:
         item = await (await conn.execute("""

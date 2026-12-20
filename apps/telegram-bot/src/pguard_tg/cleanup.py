@@ -1,11 +1,12 @@
 """Bot retention CLI and a separate worker for private Telegram copies."""
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import psycopg
 
 from .clients.common import ApiError
 from .db.migrate import check_schema
+from .timing import utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -95,12 +96,12 @@ async def expire_batch(conn, now, limit=500):
 async def cleanup(database_url, *, apply=False):
     async with await psycopg.AsyncConnection.connect(database_url.get_secret_value(), connect_timeout=5) as conn:
         await check_schema(conn)
-        now = datetime.now(UTC)
+        now = utcnow()
         report = await expire_batch(conn, now) if apply else counts(await plan_expiry(conn, now))
         return dict(applied=apply, **report)
 
 
-async def redact_once(pool, telegram, clock=lambda: datetime.now(UTC)):
+async def redact_once(pool, telegram, clock=utcnow):
     """Edit a known private copy. A crash can repeat the same edit, never a send."""
     now = clock()
     async with pool.connection() as conn:

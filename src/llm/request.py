@@ -5,18 +5,18 @@ from contracts.models import Signals, SignalsBase
 from .config import LLMSettings
 
 
-def completion_body(settings: LLMSettings, model: str, system: str, data: dict, format_spec: dict) -> dict:
+def completion_body(settings: LLMSettings, model: str, system: str, data: dict, format_spec: dict | None) -> dict:
     body = {
         "model": model,
         "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
         ],
-        "response_format": format_spec,
     }
     if settings.provider == "gigachat":
-        body.pop("response_format")  # Cloud.ru request uses the JSON instructions in the prompt.
         body.update(presence_penalty=0, provider={"sort": "price"})
+    elif format_spec is not None:
+        body["response_format"] = format_spec
     if settings.reasoning_effort is not None:
         body["reasoning_effort"] = settings.reasoning_effort
     elif settings.provider == "deepseek":
@@ -30,7 +30,9 @@ def completion_body(settings: LLMSettings, model: str, system: str, data: dict, 
     return body
 
 
-def response_format(settings: LLMSettings, signal_model: type[SignalsBase] = Signals) -> dict:
+def response_format(settings: LLMSettings, signal_model: type[SignalsBase] = Signals) -> dict | None:
+    if settings.provider == "gigachat":
+        return None
     if settings.structured_output == "json_object":
         return {"type": "json_object"}
     # The contract already requires every property and forbids extras on both objects.

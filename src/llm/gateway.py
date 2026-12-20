@@ -134,8 +134,8 @@ class Gateway:
             self._archives[registry.digest] = gateway
         return self._archives[registry.digest]
 
-    def cooldown_remaining(self) -> float:
-        return self.limiter.cooldown_remaining()
+    def prompts_for(self, single_pass: bool) -> Prompts:
+        return self.single_prompts if single_pass else self.prompts
 
     @staticmethod
     def _retryable(exc: ProviderFailure | InvalidModelOutput) -> bool:
@@ -181,27 +181,25 @@ class Gateway:
                 target=None, evidence=[], needs_context=False,
             ))
 
-        if message.single_pass:
-            async def attempt(_format_retry: bool) -> ModelResult:
-                return await self._classify(
-                    message, system=self.single_prompts.for_request(bool(message.context)), model=settings.model,
-                    signal_model=self.routing_model, format_spec=response_format(settings, self.routing_model),
-                )
-            return await self._run_with_retries(attempt, format_retry_on_invalid=False)
+        single = message.single_pass
+        prompts = self.prompts_for(single)
+        signal_model = self.routing_model if single else self.signal_model
+        format_spec = response_format(settings, signal_model) if single else self.response_format
 
         async def attempt(format_retry: bool) -> ModelResult:
-            system = self.prompts.for_request(bool(message.context), format_retry)
+            system = prompts.for_request(bool(message.context), format_retry)
             return await self._classify(message, system=system, model=settings.model,
-                                        signal_model=self.signal_model, format_spec=self.response_format,
+                                        signal_model=signal_model, format_spec=format_spec,
                                         retry_format=format_retry)
-        return await self._run_with_retries(attempt, retry_format=retry_format, format_retry_on_invalid=True)
+        return await self._run_with_retries(attempt, retry_format=retry_format and not single,
+                                            format_retry_on_invalid=not single)
 
     async def classify_scores(self, message: MessageWithContext) -> ModelResult:
         system = scores_prompt(self.registry, self.settings.prompt_injection_guard)
 
         async def attempt(_format_retry: bool) -> ModelResult:
             return await self._classify(message, system=system, model=self.settings.model,
-                                        signal_model=self.scores_model, format_spec={})
+                                        signal_model=self.scores_model, format_spec=None)
         return await self._run_with_retries(attempt)
 
     async def refine(self, message: MessageWithContext, classes: tuple[str, ...]) -> ModelResult:
@@ -220,7 +218,7 @@ class Gateway:
 
     async def _classify(
         self, message: MessageWithContext, *, system: str, model: str, signal_model: type[SignalsBase] | type[ScoreFields],
-        format_spec: dict, retry_format: bool = False, refinement: bool = False,
+        format_spec: dict | None, retry_format: bool = False, refinement: bool = False,
     ) -> ModelResult:
         settings = self.settings
         try:

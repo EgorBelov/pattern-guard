@@ -61,7 +61,7 @@ async def run(
     async with httpx.AsyncClient(timeout=settings.timeout, trust_env=False, transport=transport) as client:
         gateway = Gateway(settings, client)
         for message in requests:
-            await asyncio.sleep(gateway.cooldown_remaining())
+            await asyncio.sleep(gateway.limiter.cooldown_remaining())
             try:
                 verdict = await classify_message(gateway, message, profiles)
             except InvalidModelOutput:

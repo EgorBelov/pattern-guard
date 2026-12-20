@@ -2,12 +2,16 @@
 import json
 import logging
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 
 logger = logging.getLogger('pguard_tg.timing')
 logger.setLevel(logging.INFO)
 logger.addHandler(logging.StreamHandler())
 logger.propagate = False
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
 
 
 def emit(stage, submission, **metrics):

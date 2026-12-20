@@ -43,7 +43,9 @@ class ProviderConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             storage.finish.return_value = False
             job["attempts"] = 2
             job["payload"]["single_pass"] = True
+            job["rule_id"] = uuid4()
             await process_job(storage, gateway, ProfileStore(), job)
+            storage.finish.assert_awaited_once_with(job["id"], 2, "needs_review", error="single_pass_interrupted")
             self.assertEqual(gateway.stats.lost_attempts, 2)
 
     async def test_semaphore_caps_http_concurrency(self):
@@ -82,7 +84,7 @@ class ProviderConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ProviderFailure):
                 await gateway.classify(MESSAGE)
             deadline = gateway.limiter.cooldown_until
-            self.assertGreater(gateway.cooldown_remaining(), 0)
+            self.assertGreater(gateway.limiter.cooldown_remaining(), 0)
             claimed = asyncio.Event()
             times = []
 

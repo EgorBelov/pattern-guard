@@ -20,7 +20,7 @@ from llm.config import LLMSettings
 from llm.gateway import Gateway
 from moderation.profile import normalize
 
-from icl_workbook import SCORES, PilotRow, append_sheets, load_pilot, preflight, result_sheets
+from icl_workbook import SCORES, PilotRow, append_sheets, load_pilot, new_xlsx, preflight, result_sheets
 from run_icl_review import (
     DETAIL, FIVE_CLASS_PROMPT_VERSION, LABEL_FIELDS, ROOT, SUMMARY, Outcome, collect, expected, gateways, with_examples,
 )
@@ -124,12 +124,10 @@ def tables(rows, results, stats, metadata):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', type=Path, required=True)
-    parser.add_argument('--output', type=Path, required=True, help='новый XLSX; исходник не меняется')
+    parser.add_argument('--output', type=new_xlsx, required=True, help='новый XLSX; исходник не меняется')
     parser.add_argument('--allow-missing-profanity', metavar='ID', help='разрешить одну строку без ручной оценки мата')
     parser.add_argument('--run', action='store_true', help='отправить реплики DeepSeek; без флага только шаблон')
     args = parser.parse_args()
-    if args.output.suffix.lower() != '.xlsx' or args.output.exists() or not args.output.parent.is_dir():
-        parser.error('--output должен указывать на новый XLSX в существующем каталоге')
 
     full = Path(__file__).with_name('icl-v11.md').read_text(encoding='utf-8').strip()
     compact, examples = example_blocks(full)

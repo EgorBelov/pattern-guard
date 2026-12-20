@@ -30,7 +30,6 @@ async def classify_message(
     cache_hit = None
     single = False
     requires_actions = False
-    prompts = gateway.prompts
     gateway_message = message
 
     async def fetch() -> SignalsBase | ScoreFields:
@@ -70,10 +69,10 @@ async def classify_message(
             gateway = gateway.for_registry(profile.registry)
         requires_actions = profile.profile.actions is not None
         # Action profiles use the guarded one-pass prompt for real providers:
-        # one call, no refinement and a model self-confidence for the action.
+        # no refinement and a model self-confidence for the action.
         # The mock provider never claims model confidence.
         single = (message.single_pass or requires_actions) and settings.provider != "mock"
-        prompts = gateway.single_prompts if single else gateway.prompts
+        prompts = gateway.prompts_for(single)
         if single and not message.single_pass:
             gateway_message = message.model_copy(update={"single_pass": True})
         gateway.stats.economics.classifications += 1

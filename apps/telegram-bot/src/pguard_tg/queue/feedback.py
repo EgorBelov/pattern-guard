@@ -6,7 +6,7 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from ..clients.common import ApiError
-from .delivery import utcnow
+from ..timing import utcnow
 
 logger = logging.getLogger(__name__)
 

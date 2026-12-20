@@ -1,8 +1,7 @@
 import logging
 import random
 import time
-from datetime import UTC, datetime, timedelta
-from functools import partial
+from datetime import timedelta
 
 from psycopg.errors import UniqueViolation
 
@@ -13,7 +12,6 @@ from ..clients.common import ApiError
 from ..clients.contracts import MissingJob
 
 logger = logging.getLogger(__name__)
-utcnow = partial(datetime.now, UTC)
 
 
 async def _finish(pool, job, now, **fields):
@@ -42,7 +40,7 @@ def _pause(exc):
     return exc.status in (401, 403, 404, 429) or exc.code in ('queue_disabled', 'unknown_profile')
 
 
-async def submit_once(pool, guard, clock=utcnow, *, profiles=None):
+async def submit_once(pool, guard, clock=timing.utcnow, *, profiles=None):
     async with pool.connection() as conn:
         claimed = await jobs.claim(conn, clock(), submit=True, profiles=profiles)
     if not claimed:
@@ -92,7 +90,7 @@ def _result(job, results, now, settings, *, waiting=False):
     return dict(status=item.status, result=item.model_dump(mode='json'), error=item.error)
 
 
-async def poll_once(pool, guard, settings, limit=50, clock=utcnow, *, notify=None):
+async def poll_once(pool, guard, settings, limit=50, clock=timing.utcnow, *, notify=None):
     async with pool.connection() as conn:
         claimed = await jobs.claim(conn, clock(), limit=limit)
     if not claimed:
