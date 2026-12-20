@@ -47,6 +47,8 @@ async def accept(
     integration_id: str,
     event: MessageEvent,
     profiles: ProfileStore | None = None,
+    *,
+    sender: str,
 ) -> UUID:
     version_key = (tenant_id, integration_id, event.message_id, event.version)
     event_key = (tenant_id, integration_id, event.event_id)
@@ -105,9 +107,10 @@ async def accept(
         cur = await conn.execute(
             """
             INSERT INTO pg_jobs (id, message_version_id, queue) VALUES (%s, %s, %s)
-            ON CONFLICT (message_version_id) DO NOTHING RETURNING id
+            ON CONFLICT (message_version_id) DO NOTHING
+            RETURNING id, pg_notify('pguard_jobs', %s)
             """,
-            (uuid4(), message["id"], event.queue),
+            (uuid4(), message["id"], event.queue, sender),
         )
         job = await cur.fetchone()
         if job is None:
@@ -135,7 +138,7 @@ async def accept(
         return job["id"]
 
 
-async def retry(pool, limits, tenant_id: str, integration_id: str, job_id: UUID, expected: int) -> bool:
+async def retry(pool, limits, tenant_id: str, integration_id: str, job_id: UUID, expected: int, *, sender: str) -> bool:
     async with pool.connection() as conn:
         cur = await conn.execute(
             """
@@ -159,7 +162,8 @@ async def retry(pool, limits, tenant_id: str, integration_id: str, job_id: UUID,
             UPDATE pg_jobs SET status = 'queued', retry_base = attempts, error = NULL,
                 finished_at = NULL, available_at = statement_timestamp(), updated_at = statement_timestamp()
             WHERE id = %s
+            RETURNING pg_notify('pguard_jobs', %s)
         """,
-            (job_id,),
+            (job_id, sender),
         )
         return True

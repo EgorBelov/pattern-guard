@@ -79,6 +79,8 @@ async def finish(
                 finished_at = CASE WHEN %s THEN statement_timestamp() END,
                 lease_until = NULL, available_at = now() + make_interval(secs => %s)
             WHERE id = %s AND status = 'running' AND attempts = %s AND lease_until > now()
+            RETURNING CASE WHEN status = 'queued' AND available_at <= statement_timestamp()
+                           THEN pg_notify('pguard_jobs', '') END
             """,
             (status, data, error, status != "queued", retry_delay, job_id, attempt),
         )

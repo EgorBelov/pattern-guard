@@ -151,9 +151,18 @@ async def consume_queue(
     logger.info("Worker started provider=%s model=%s concurrency=%d limiter=%s",
                 gateway.settings.provider, gateway.settings.model, concurrency, gateway.limiter.snapshot())
     async with asyncio.TaskGroup() as tasks:
+        listener = tasks.create_task(storage.listen_for_jobs(), name="queue-listener")
         tasks.create_task(_heartbeat(storage, gateway, stopping), name="worker-heartbeat")
         for index in range(concurrency):
             tasks.create_task(_consume(storage, gateway, profiles, stopping, memo, index), name=f"consumer-{index + 1}")
+        try:
+            # One fallback poll per process, even with many idle consumers.
+            while not stopping.is_set():
+                await wait_or_stop(stopping, 0.25)
+                storage.wake_consumers()
+        finally:
+            listener.cancel()
+            storage.wake_consumers(all_idle=True)
 
 
 async def _heartbeat(storage: Storage, gateway: Gateway, stopping: asyncio.Event) -> None:

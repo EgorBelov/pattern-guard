@@ -1,8 +1,10 @@
 import asyncio
 import hashlib
+import logging
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from psycopg import AsyncConnection, Error
 from psycopg.rows import dict_row
 
 from contracts.models import (
@@ -46,11 +48,13 @@ class Storage:
     def __init__(self) -> None:
         from psycopg_pool import AsyncConnectionPool
 
+        self._sender = uuid4().hex
+        self._dsn = database_url()
         self._consumers: set[asyncio.Event] = set()
         self._waiters: dict[UUID, set[asyncio.Event]] = {}
         self.limits = {q: env_int(f"PGUARD_MAX_{q.upper()}_QUEUE_SIZE", 0, 0) for q in ("live", "audit")}
         self.pool = AsyncConnectionPool(
-            database_url(),
+            self._dsn,
             min_size=1,
             max_size=env_int("PGUARD_DB_POOL_MAX", 10, 1),
             timeout=3,
@@ -88,14 +92,38 @@ class Storage:
 
     async def accept(self, tenant_id: str, integration_id: str, event: MessageEvent,
                      profiles: ProfileStore | None = None) -> UUID:
-        job = await intake.accept(self.pool, self.limits, tenant_id, integration_id, event, profiles)
-        self._wake_consumer()
+        job = await intake.accept(
+            self.pool, self.limits, tenant_id, integration_id, event, profiles, sender=self._sender,
+        )
+        self.wake_consumers()
         return job
 
-    def _wake_consumer(self) -> None:
-        # A local hint after commit. Other processes still poll PostgreSQL.
-        if self._consumers:
+    def wake_consumers(self, *, all_idle: bool = False) -> None:
+        # Notifications only shorten the wait. The database decides who owns a job.
+        while self._consumers:
             self._consumers.pop().set()
+            if not all_idle:
+                break
+
+    async def listen_for_jobs(self) -> None:
+        """One session outside the pool. Recheck the queue after each subscription."""
+        delay = 1
+        while True:
+            try:
+                async with await AsyncConnection.connect(
+                    self._dsn, autocommit=True, connect_timeout=3, application_name="pguard-listener",
+                ) as conn:
+                    await conn.execute("LISTEN pguard_jobs")
+                    delay = 1
+                    # A commit between a failed connection and LISTEN has no notification.
+                    self.wake_consumers(all_idle=True)
+                    async for notice in conn.notifies():
+                        if notice.payload != self._sender:
+                            self.wake_consumers()
+            except (Error, OSError):
+                logging.getLogger(__name__).warning("Queue listener disconnected, polling continues")
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 30)
 
     async def claim_or_wait(self, lease_seconds: int, stopping: asyncio.Event):
         ready = asyncio.Event()
@@ -103,10 +131,7 @@ class Storage:
         try:
             job = await self.claim(lease_seconds)
             if job is None and not stopping.is_set():
-                try:
-                    await asyncio.wait_for(ready.wait(), timeout=0.25)
-                except TimeoutError:
-                    pass
+                await ready.wait()
             return job
         finally:
             self._consumers.discard(ready)
@@ -166,9 +191,11 @@ class Storage:
                     del self._waiters[key]
 
     async def retry(self, tenant_id: str, integration_id: str, job_id: UUID, expected: int) -> bool:
-        accepted = await intake.retry(self.pool, self.limits, tenant_id, integration_id, job_id, expected)
+        accepted = await intake.retry(
+            self.pool, self.limits, tenant_id, integration_id, job_id, expected, sender=self._sender,
+        )
         if accepted:
-            self._wake_consumer()
+            self.wake_consumers()
         return accepted
 
     async def claim(self, lease_seconds: int):
