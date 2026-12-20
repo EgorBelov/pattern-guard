@@ -1,4 +1,8 @@
+from unittest.mock import patch
+
+from pguard_tg.clients.common import ApiError
 from pguard_tg.db.review import actions, automatic
+from pydantic import SecretStr
 from pguard_tg.queue import feedback
 from test_delete import DeleteFlow
 from ui_support import CHANNEL, SCORES_ONLY
@@ -15,6 +19,7 @@ class AutomaticTests(DeleteFlow):
         await super().asyncSetUp()
         await self.click(f'c:{CHANNEL}:1:delete_comments')
         await self.click(self.rule_button('Да, разрешить'))
+        await self.click(self.rule_button('Автоудаление'))
         await self.click(self.rule_button('Автоудаление комментариев'))
         self.assertIsNone(await self.scalar('SELECT auto_comments FROM sources'))
         await self.click(self.rule_button('Да, включить автоудаление'))
@@ -71,7 +76,11 @@ class AutomaticTests(DeleteFlow):
 
     async def test_disabled(self):
         await self.schedule()
-        await self.click(self.rule_button('Автоудаление комментариев'))
+        self.guard.rules_key = SecretStr('synthetic-' * 4)
+        with patch.object(self.guard, 'rules', side_effect=ApiError('api_timeout')):
+            await self.click(self.rule_button('Автоудаление комментариев'))
+        self.assertIn('Не удалось загрузить правила', self.edits[-1]['text'])
+        self.assertIsNone(await self.scalar('SELECT auto_comments FROM sources'))
         await self.execute()
         self.assertFalse(self.deletes)
         self.assertEqual(await self.scalar("SELECT status FROM review_cases"), 'open')

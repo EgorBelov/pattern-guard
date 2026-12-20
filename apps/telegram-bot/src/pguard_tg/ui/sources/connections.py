@@ -16,6 +16,7 @@ from pguard_tg.db.sources import connections as db
 from pguard_tg.db.sources import registration
 from pguard_tg.ui.dialog import DENIED, reply
 from pguard_tg.ui.editor import rules
+from pguard_tg.ui.editor.screen import action_summary
 from pguard_tg.ui.render import button, keyboard, short
 
 logger = logging.getLogger(__name__)
@@ -170,7 +171,31 @@ def switches(source):
 AUTO = {'auto_comments': 'Автоудаление комментариев', 'auto_chat': 'Автоудаление переписки'}
 
 
-def panel(pair, settings, notice=None, section="show"):
+def automation_blocker(pair, settings, code):
+    if not settings.behavior.deletion_enabled:
+        return 'Удаление выключено в конфигурации бота.'
+    if pair['state'] != 'active':
+        return 'Возобновите работу источника.'
+    if code == 'auto_comments' and not settings.behavior.moderate_comments:
+        return 'Проверка комментариев выключена в конфигурации бота.'
+    if not pair[code.replace('auto_', 'moderate_')]:
+        return 'Включите проверку в «Что проверять».'
+    if not pair[code.replace('auto_', 'delete_')]:
+        return 'Разрешите ручное удаление в «Настроить разрешения».'
+    return None
+
+
+async def automation_rules(pair, guard):
+    if not guard.rules_key:
+        return ['Для просмотра и изменения правил настройте ключ редактора в API и боте.']
+    try:
+        draft = await rules.current(pair, guard)
+    except ApiError:
+        return ['Не удалось загрузить правила. Откройте раздел ещё раз.']
+    return list(action_summary(draft))
+
+
+def panel(pair, settings, notice=None, section="show", summary=()):
     cid = db.primary_id(pair)
     prefix = f"c:{cid}:{pair['revision']}:"
     active = pair['state'] == 'active'
@@ -182,7 +207,7 @@ def panel(pair, settings, notice=None, section="show"):
         lines.append(f"Обсуждение: {escape(short(pair['group_title'] or pair['discussion_chat_id']))}")
     if not active:
         lines.append(ERRORS.get(pair.get('pause_reason'), 'Приём остановлен. Для запуска нажмите «Возобновить».'))
-    if not settings.behavior.deletion_enabled:
+    if section != 'automation' and not settings.behavior.deletion_enabled:
         lines.append('Удаление выключено в конфигурации бота.')
     if notice:
         lines.append('\n' + escape(notice))
@@ -190,10 +215,29 @@ def panel(pair, settings, notice=None, section="show"):
         return button(title, prefix + op)
 
     rows = []
+    supports_auto = pair['source_kind'] != 'channel'
     if section == 'show':
         rows = [[key('Что проверять', 'scope'), key('Правила', 'rules')],
                 [key('Команда', 'team'), key('Удаление', 'deletion')],
                 [key('Управление', 'manage')], [button('‹ К источнику', f'source:{cid}')]]
+        if supports_auto:
+            rows.insert(2, [key('Автоудаление', 'automation')])
+    elif section == 'automation':
+        lines.append('\n<b>Автоудаление</b>')
+        for code, title in AUTO.items():
+            if code == 'auto_comments' and not pair['discussion_chat_id']:
+                continue
+            blocker = automation_blocker(pair, settings, code)
+            if blocker:
+                lines.append(f'{title}: выкл. {blocker}')
+            if pair[code] or not blocker:
+                state = 'Отозвать согласие' if blocker else '✅ вкл' if pair[code] else '◻ выкл'
+                rows.append([key(f'{title}: {state}', code)])
+        lines.extend(['\n<b>Правила по уровням</b>', *summary,
+                      '«Удалить» действует только для новых сообщений при включённом автоудалении. '
+                      'При сомнении модели нужна ручная проверка. Посты не удаляются автоматически.'])
+        rows.extend([[key('Изменить правила', 'edit_rules')], [key('Настроить разрешения', 'deletion')],
+                     [key('Что проверять', 'scope')]])
     elif section == 'manage':
         rows = [[key('Приостановить' if active else 'Возобновить', 'pause' if active else 'resume')],
                 [key('Отключить источник…', 'disconnect')]]
@@ -202,12 +246,9 @@ def panel(pair, settings, notice=None, section="show"):
             if code.startswith('delete_') == (section == 'deletion'):
                 rows.append([key(f"{title}: {'✅ вкл' if pair[code] else '◻ выкл'}", code)])
     if section == 'deletion':
-        for code, title in AUTO.items():
-            if pair.get(code.replace('auto_', 'delete_')):
-                rows.append([key(f"{title}: {'✅ вкл' if pair.get(code) else '◻ выкл'}", code)])
         lines.append('Ручное удаление требует подтверждения.')
-        if pair.get('discussion_chat_id') or pair.get('chat_id'):
-            lines.append('Чтобы настроить автоудаление новых сообщений, сначала разрешите ручное удаление нужного типа.')
+        if supports_auto:
+            rows.append([key('Автоудаление', 'automation')])
     if section != 'show':
         rows.append([key('‹ Настройки', 'show')])
     return '\n'.join(lines), keyboard(*rows)
@@ -244,6 +285,12 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
     back = button('‹ Настройки', f"c:{cid}:{pair['revision']}:show")
     if op in ('show', 'scope', 'deletion', 'manage'):
         return reply(*panel(pair, settings, section=op))
+    if op == 'automation' or op in AUTO:
+        if pair['source_kind'] == 'channel' or (op == 'auto_comments' and not pair['discussion_chat_id']):
+            return reply(DENIED)
+        summary = await automation_rules(pair, guard)
+        if op == 'automation' or (grant and pair[op]):
+            return reply(*panel(pair, settings, section='automation', summary=summary))
     if grant and op not in AUTO and op not in dict(switches(pair)):
         return reply(DENIED)
     if grant and pair[op]:
@@ -293,14 +340,14 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
         return await rules.template(pair, guard, names[0])
     elif op in AUTO:
         if not pair[op]:
-            if (not pair[op.replace('auto_', 'delete_')] or pair['state'] != 'active'
-                    or not settings.behavior.deletion_enabled):
-                return reply(*panel(pair, settings, 'Сначала разрешите удаление для этого типа.'))
+            if automation_blocker(pair, settings, op):
+                return reply(*panel(pair, settings, section='automation', summary=summary))
             if not grant:
-                return reply(f'{AUTO[op]} без подтверждения? Бот необратимо удалит спам, травлю от уровня 2 '
-                             'и групповые нападки от уровня 2, если сработали ваши правила и модель не сомневается. '
-                             'Остальные нарушения получит модератор. Модель может ошибиться.',
-                             keyboard([button('Да, включить автоудаление', rules.link(pair, 'grant_' + op)), back]))
+                text = '\n'.join([f'<b>{AUTO[op]} без подтверждения?</b>', *summary,
+                                  'Бот необратимо удалит новые сообщения с действием «Удалить», если модель уверена. '
+                                  'Изменения правил также будут действовать автоматически. Модель может ошибиться.'])
+                return reply(text, keyboard([button('Да, включить автоудаление', rules.link(pair, 'grant_' + op))],
+                                            [button('‹ Автоудаление', rules.link(pair, 'automation'))]))
             await inspect_saved(telegram, settings, pair, user, comments=True)
         fields = {op: None if pair[op] else now}
     elif op in ('pause', 'resume', 'off'):
@@ -373,7 +420,9 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
             return 'Источник отключён.', keyboard([button('Источники', 'connections')])
         fresh, = await db.sources(conn, user=user, chat=cid)
         notice = 'Сохранено. Снова откройте сообщение из очереди, чтобы обновить кнопки.' if op.startswith('delete_') else 'Сохранено.'
-        section = 'deletion' if op in AUTO or op.startswith('delete_') else 'scope' if op in dict(switches(pair)) else 'show'
+        if op in AUTO:
+            return panel(fresh, settings, notice, 'automation', summary)
+        section = 'deletion' if op.startswith('delete_') else 'scope' if op in dict(switches(pair)) else 'show'
         return panel(fresh, settings, notice, section)
     return save
 

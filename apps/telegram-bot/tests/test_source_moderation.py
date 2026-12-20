@@ -90,6 +90,7 @@ class TestSourceModeration(DeleteFlow):
         await self.attach(CHAT)
         await self.click(f'c:{CHAT}:1:delete_chat')
         await self.click(self.rule_button('Да, разрешить'))
+        await self.click(self.rule_button('Автоудаление'))
         await self.click(self.rule_button('Автоудаление переписки'))
         await self.click(self.rule_button('Да, включить автоудаление'))
         self.now += timedelta(seconds=2)
@@ -204,6 +205,8 @@ class TestSourceModeration(DeleteFlow):
     async def test_channel_without_group_post_confirmation(self):
         self.links[SECOND] = None
         await self.connect(SECOND)
+        await self.click(f'c:{SECOND}:1:show')
+        self.assertNotIn('Автоудаление', str(self.edits[-1]))
         await self.click(f'c:{SECOND}:1:delete_posts')
         await self.click(self.rule_button('Да, разрешить'))
         await self.card(post=True, channel=SECOND)

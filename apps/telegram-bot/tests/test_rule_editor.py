@@ -168,12 +168,22 @@ class Editor(UIFlow):
         self.assertNotIn('сохранены', self.edits[-1]['text'])
 
     async def test_new_delete_is_highlighted(self):
-        await self.click(f'c:{CHANNEL}:1:edit_rules')
+        self.settings.behavior.deletion_enabled = True
+        await self.click(f'c:{CHANNEL}:1:show')
+        await self.click(self.rule_button('Автоудаление'))
+        self.assertIn('Мат: 1 — Проверить', self.edits[-1]['text'])
+        self.assertIn('Разрешите ручное удаление', self.edits[-1]['text'])
+        self.assertTrue(self.rule_button('Настроить разрешения'))
+        await self.click(self.rule_button('Изменить правила'))
         await self.click(self.rule_button('Мат'))
         await self.click(self.rule_button('1: Удалить'))
         await self.click(self.rule_button('Проверить изменения'))
         self.assertIn('Мат, ур. 1: Проверить → Удалить', self.edits[-1]['text'])
         self.assertIn('Новые основания удаления:</b> Мат, ур. 1', self.edits[-1]['text'])
+        await self.click(self.rule_button('Применить'))
+        await self.click(f'c:{CHANNEL}:2:automation')
+        self.assertIn('Мат: 1 — Удалить', self.edits[-1]['text'])
+        self.assertIsNone(await self.scalar('SELECT auto_comments FROM sources'))
 
     async def test_six_categories_and_actions(self):
         await self.click(f'c:{CHANNEL}:1:edit_rules')

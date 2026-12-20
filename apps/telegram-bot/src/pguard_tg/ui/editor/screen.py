@@ -67,6 +67,14 @@ def changed(draft):
     return draft['actions'] != draft['original'] or draft.get('local') != draft.get('original_local')
 
 
+def action_summary(draft):
+    titles = draft.get('titles', LABELS)
+    for code in draft.get('codes', CODES):
+        levels = ', '.join(f'{level} — {ACTION_TITLES[action]}'
+                           for level, action in enumerate(draft['actions'][code], start=1))
+        yield f'{escape(short(titles[code]))}: {levels}'
+
+
 def screen(source, draft, previous=None, notice=None):
     token = uuid4()
     codes = draft.get('codes', CODES)
@@ -134,10 +142,7 @@ def screen(source, draft, previous=None, notice=None):
         lines += ['<b>Правила · черновик на 5 минут</b>',
                   'Выберите категорию. Для каждого уровня можно пропустить, проверить или удалить сообщение.',
                   '«Удалить» исполняется только при разрешённом автоудалении.']
-        for code in codes:
-            actions = draft['actions'][code]
-            lines.append(f'{escape(titles[code])}: ' + ', '.join(
-                f'{level} — {ACTION_TITLES[action]}' for level, action in enumerate(actions, start=1)))
+        lines.extend(action_summary(draft))
         for i, code in enumerate(codes):
             mark = ' •' if draft['actions'][code] != draft['original'][code] else ''
             rows.append([key(f'{titles[code]}{mark}', f'pick{i}')])
