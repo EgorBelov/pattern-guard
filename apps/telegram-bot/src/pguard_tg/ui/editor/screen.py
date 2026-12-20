@@ -39,24 +39,26 @@ def action(token, op):
     return f'e:{token.hex}:{op}'
 
 
-def valid_actions(actions):
-    return (isinstance(actions, dict) and set(actions) == set(CODES)
-            and all(isinstance(levels, list) and len(levels) == LIMITS[code]
+def valid_actions(actions, limits=LIMITS):
+    return (isinstance(actions, dict) and set(actions) == set(limits)
+            and all(isinstance(levels, list) and len(levels) == limits[code]
                     and all(action in ACTIONS for action in levels)
                     for code, levels in actions.items()))
 
 
-def differences(old, new):
+def differences(old, new, titles=LABELS):
+    if old.keys() != new.keys() or any(len(old[key]) != len(new[key]) for key in old):
+        return ['Состав или шкалы категорий изменились. Откройте правила заново.']
     lines = []
-    for code in CODES:
+    for code in new:
         for level, (before, after) in enumerate(zip(old[code], new[code]), start=1):
             if before != after:
-                lines.append(f'{LABELS[code]}, ур. {level}: {ACTION_TITLES[before]} → {ACTION_TITLES[after]}')
+                lines.append(f'{escape(titles[code])}, ур. {level}: {ACTION_TITLES[before]} → {ACTION_TITLES[after]}')
     return lines
 
 
-def new_deletions(old, new):
-    return [f'{LABELS[code]}, ур. {level}' for code in CODES
+def new_deletions(old, new, titles=LABELS):
+    return [f'{titles[code]}, ур. {level}' for code in new
             for level, (before, after) in enumerate(zip(old[code], new[code]), start=1)
             if after == 'delete' and before != 'delete']
 
@@ -67,6 +69,8 @@ def changed(draft):
 
 def screen(source, draft, previous=None, notice=None):
     token = uuid4()
+    codes = draft.get('codes', CODES)
+    titles = draft.get('titles', LABELS)
 
     def key(title, op):
         return button(title, action(token, op))
@@ -86,8 +90,8 @@ def screen(source, draft, previous=None, notice=None):
         rows.append([key('Применить шаблон', 'apply')])
     elif 'preview' in draft:
         lines += ['<b>Изменения для новых сообщений</b>',
-                  *(differences(draft['original'], draft['actions']) or ['Действия совпадают.'])]
-        additions = new_deletions(draft['original'], draft['actions'])
+                  *(differences(draft['original'], draft['actions'], titles) or ['Действия совпадают.'])]
+        additions = new_deletions(draft['original'], draft['actions'], titles)
         if additions:
             lines.append('<b>Новые основания удаления:</b> ' + escape(', '.join(additions)) + '.')
         lines.append('Старые решения и права удаления не изменятся.')
@@ -107,18 +111,21 @@ def screen(source, draft, previous=None, notice=None):
         rows.append([key('‹ К истории' if 'restore' in draft else '‹ Изменить', 'back')])
     elif 'selected' in draft:
         code = draft['selected']
-        description, notes = OPTIONS[code]
-        lines += [f'<b>{LABELS[code]}</b> · {escape(description)}', 'Действие для каждого уровня:']
+        count = len(draft['actions'][code])
+        description, notes = OPTIONS.get(code, ('', ()))
+        if len(notes) != count:
+            description, notes = 'Шкала категории', [f'Уровень {i + 1}' for i in range(count)]
+        lines += [f'<b>{escape(titles[code])}</b> · {escape(description)}', 'Действие для каждого уровня:']
         for level, note in enumerate(notes, start=1):
             current = draft['actions'][code][level - 1]
             lines.append(f'{escape(note)} — <b>{ACTION_TITLES[current]}</b>')
         lines.append('«Пропустить» не создаёт проверку. «Удалить» сработает только при разрешённом автоудалении.')
-        for level in range(1, LIMITS[code] + 1):
+        for level in range(1, count + 1):
             current = draft['actions'][code][level - 1]
             row = []
             for i, verb in enumerate(ACTIONS):
                 label = f'{level}: {ACTION_TITLES[verb]}' + (' ✓' if current == verb else '')
-                row.append(key(label, f's{CODES.index(code)}{level}{i}'))
+                row.append(key(label, f's{codes.index(code)}{level}{i}'))
             rows.append(row)
         if changed(draft):
             rows.append([key('Проверить изменения', 'check')])
@@ -127,13 +134,13 @@ def screen(source, draft, previous=None, notice=None):
         lines += ['<b>Правила · черновик на 5 минут</b>',
                   'Выберите категорию. Для каждого уровня можно пропустить, проверить или удалить сообщение.',
                   '«Удалить» исполняется только при разрешённом автоудалении.']
-        for code in CODES:
+        for code in codes:
             actions = draft['actions'][code]
-            lines.append(f'{LABELS[code]}: ' + ', '.join(
+            lines.append(f'{escape(titles[code])}: ' + ', '.join(
                 f'{level} — {ACTION_TITLES[action]}' for level, action in enumerate(actions, start=1)))
-        for i, code in enumerate(CODES):
+        for i, code in enumerate(codes):
             mark = ' •' if draft['actions'][code] != draft['original'][code] else ''
-            rows.append([key(f'{LABELS[code]}{mark}', f'pick{i}')])
+            rows.append([key(f'{titles[code]}{mark}', f'pick{i}')])
         rows.append([key('Локальные правила' + (' •' if draft.get('local') != draft.get('original_local') else ''),
                          'local')])
         if changed(draft):

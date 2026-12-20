@@ -38,6 +38,8 @@ class Editor(UIFlow):
         data = json.loads(req.content)
         result = dict(source_key=key, digest='new', profile_id='tg-test', registry_digest='registry')
         if op == 'read':
+            if hasattr(self, 'signals'):
+                result['signals'] = self.signals
             version = data['version_id']
             result.update(request_id=self.created_by.get(version), version_id=version,
                           actions=deepcopy(self.versions[version]), digest='old' if not version else 'new')
@@ -57,6 +59,19 @@ class Editor(UIFlow):
         else:
             self.fail(op)
         return httpx.Response(200, json=result)
+
+    async def test_registry_order_survives_jsonb_and_two_digit_buttons(self):
+        actions = self.versions[None]
+        actions.update({f'extra_{index}': ['skip'] for index in range(5)})
+        self.signals = [dict(code=code, title=f'Категория {index}', max_score=len(levels))
+                        for index, (code, levels) in enumerate(actions.items())]
+        await self.click(f'c:{CHANNEL}:1:edit_rules')
+        await self.click(self.rule_button('Категория 10'))
+        await self.click(self.rule_button('1: Проверить'))
+        await self.click(self.rule_button('Проверить изменения'))
+        self.assertIn('Категория 10, ур. 1: Пропустить → Проверить', self.edits[-1]['text'])
+        await self.click(self.rule_button('Применить'))
+        self.assertEqual(self.requests[-1]['actions'], {**actions, 'extra_4': ['review']})
 
     async def preview(self):
         await self.click(f'c:{CHANNEL}:1:edit_rules')

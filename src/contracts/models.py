@@ -8,7 +8,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from llm.prompts import PROMPT_VERSION
-from registry import Registry, get_registry
+from registry import Registry, get_registry, registry_history
 
 from .quotes import QuoteMismatch, restore_quote
 
@@ -173,10 +173,19 @@ def build_signals_model(
     return signal_model
 
 
-ScoresOnly = create_model(
-    "ScoresOnly", __base__=Contract,
-    **{item.code: (Annotated[int, Field(strict=True, ge=0, le=item.max_score)], ...) for item in REGISTRY.classes},
-)
+class ScoreFields(Contract):
+    """Common marker for strict score-only responses of different registries."""
+
+
+def build_scores_model(registry: Registry):
+    return create_model(
+        "ScoresOnly", __base__=ScoreFields,
+        **{item.code: (Annotated[int, Field(strict=True, ge=0, le=item.max_score)], ...)
+           for item in registry.classes},
+    )
+
+
+ScoresOnly = build_scores_model(REGISTRY)
 Signals = build_signals_model(REGISTRY)
 StoredSignals = build_signals_model(REGISTRY, for_storage=True)
 RoutingSignals = build_signals_model(REGISTRY, track_uncertainty=True)
@@ -279,7 +288,8 @@ class StoredVerdict(VerdictBase):
     @model_validator(mode="after")
     def require_current_scores(self):
         for code, legacy_versions in LEGACY_SIGNAL_SCHEMA_VERSIONS.items():
-            if self.schema_version not in legacy_versions and getattr(self.signals, code, 0) is None:
+            if (code in self.signals._registry.codes and self.schema_version not in legacy_versions
+                    and getattr(self.signals, code, 0) is None):
                 raise ValueError(f"{code} score is required for new verdicts")
         return require_extension_scores(self)
 
@@ -301,6 +311,25 @@ class LocalVerdict(VerdictMetadata):
 
 class Accepted(Contract):
     job_id: UUID
+
+
+def archived_contracts(registry: Registry):
+    # Missing classes are explicitly unevaluated. Never accept their scores under an old digest.
+    absent = {code: (type(None), None) for code in REGISTRY.codes if code not in registry.codes}
+    tag = registry.digest
+    fields = dict(registry_digest=(Literal[tag], ...))
+    stored = create_model(f"StoredSignals_{tag}", __base__=build_signals_model(registry, for_storage=True), **absent)
+    scores = create_model(f"ScoresOnly_{tag}", __base__=build_scores_model(registry), **absent)
+    return (
+        create_model(f"Verdict_{tag}", __base__=StoredVerdict, signals=(stored, ...), **fields),
+        create_model(f"ScoresVerdict_{tag}", __base__=ScoresVerdict, signals=(scores, ...), **fields),
+    )
+
+
+ARCHIVED = {key: archived_contracts(reg) for key, reg in registry_history().items() if key == reg.digest}
+DirectResult = Verdict | LocalVerdict | ScoresVerdict | FilteredVerdict
+for full, short in ARCHIVED.values():
+    DirectResult |= full | short
 
 
 class JobResult(Contract):

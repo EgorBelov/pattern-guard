@@ -4,6 +4,7 @@
 
 | Задача | Материалы |
 |---|---|
+| Границы ядра, клиентов и источников | [Сервис модерации](moderation-boundary.md) |
 | Проверить интеграцию | [Telegram](telegram-bot/README.md), [готовность к пилоту](telegram-readiness.md), [редактор правил](rules-editor.md) |
 | Проверить качество | [Разметка](labeling-guide.md), [первый пилот](pilot-results.md), [сравнение моделей](gigachat-vs-deepseek.md), [GigaChat на 400 примерах](gigachat-400.md) |
 | Измерить нагрузку | [Методика](load-testing.md), [замеры и CSV](performance.md), [задержка по этапам](latency-2026-12-17.md) |

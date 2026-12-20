@@ -9,12 +9,11 @@ from pguard_tg.db.sources import rules as db
 from pguard_tg.db.sources.connections import primary_id, sources
 from pguard_tg.ui.dialog import DENIED, reply
 from pguard_tg.ui.editor import rule_history, rule_lists
-from pguard_tg.ui.render import button, keyboard
+from pguard_tg.ui.render import LABELS, button, keyboard
 
 from .screen import (
     ACTIONS,
     CODES,
-    LIMITS,
     STALE,
     action,
     changed,
@@ -34,11 +33,32 @@ def base(source):
 async def current(source, guard, *, expected_request=None):
     result = await guard.rules(source['profile_source_key'], 'read', base(source))
     actions = result.get('actions')
+    # The read response embeds the same ordered metadata as /capabilities.
+    # Persist the order explicitly because JSONB reorders object keys.
+    metadata = {}
+    if 'signals' in result:
+        signals = result['signals']
+        if not isinstance(signals, list) or not 1 <= len(signals) <= 16:
+            raise ApiError('api_protocol')
+        limits, titles = {}, {}
+        for item in signals:
+            if not isinstance(item, dict):
+                raise ApiError('api_protocol')
+            code, title, maximum = item.get('code'), item.get('title'), item.get('max_score')
+            if (not isinstance(code, str) or not code or code in limits or not isinstance(title, str)
+                    or not title.strip() or type(maximum) is not int or not 1 <= maximum <= 3):
+                raise ApiError('api_protocol')
+            limits[code], titles[code] = maximum, LABELS.get(code, title)
+        metadata = dict(codes=list(limits), titles=titles)
+        valid = valid_actions(actions, limits)
+    else:
+        valid = valid_actions(actions)
     if ((expected_request and result.get('request_id') != str(expected_request))
-            or any(result.get(k) != v for k, v in base(source).items()) or not valid_actions(actions)
+            or any(result.get(k) != v for k, v in base(source).items()) or not valid
             or not all(isinstance(result.get(k), str) and result[k] for k in ('digest', 'registry_digest'))):
         raise ApiError('api_protocol')
-    draft = dict(original=deepcopy(actions), actions=deepcopy(actions),
+    draft = dict(**metadata, projected_digest=result.get('projected_digest', result.get('digest')),
+                 original=deepcopy(actions), actions=deepcopy(actions),
                  base_digest=result['digest'], registry_digest=result['registry_digest'])
     if 'document' in result:
         try:
@@ -105,7 +125,7 @@ async def conflict(source, guard, draft):
     if 'actions' in draft:
         fresh = await current(source, guard)
         lines += ['Сравнение: сейчас → прежний черновик',
-                  *(differences(fresh['actions'], draft['actions']) or ['Действия совпадают.'])]
+                  *(differences(fresh['actions'], draft['actions'], fresh.get('titles', LABELS)) or ['Действия совпадают.'])]
         if 'local' in draft and 'local' in fresh:
             lines += rule_lists.summary(fresh['local'], draft['local'])
     return reply('\n'.join(lines), keyboard([button('Открыть текущие правила', link(source, 'rules'))],
@@ -136,9 +156,11 @@ async def browse(conn, source, guard, draft, token, op):
             raise
         if target['base_digest'] != item['digest'] or 'local' not in target or 'local' not in draft:
             raise ApiError('api_protocol')
+        if target['registry_digest'] != draft['registry_digest']:
+            return reply(STALE)
         draft.pop('history')
         draft.update(restore=ref, restore_number=item['number'], actions=deepcopy(target['actions']),
-                     local=target['local'], preview=item['digest'], cursors=cursors)
+                     local=target['local'], preview=target['projected_digest'], cursors=cursors)
         if item['current'] or draft['base_digest'] == item['digest']:
             draft['blocked'] = 'Совпадает с действующими правилами.'
         elif not item['used']:
@@ -278,19 +300,24 @@ async def prepare(conn, dialog, telegram, settings, guard, now):
         draft['preview'] = result['digest']
     elif 'selected' in draft:
         code = draft['selected']
-        match = re.fullmatch(r's([0-5])([1-3])([0-2])', op)
+        codes = draft.get('codes', CODES)
+        match = re.fullmatch(r's([0-9]{1,2})([1-3])([0-2])', op)
         if not match:
             return reply(DENIED)
         index, level, choice = int(match[1]), int(match[2]), int(match[3])
-        if CODES[index] != code or level > LIMITS[code]:
+        if index >= len(codes) or codes[index] != code or level > len(draft['actions'][code]):
             return reply(DENIED)
         draft['actions'][code][level - 1] = ACTIONS[choice]
     elif op == 'reset':
         if not settings.telegram.configured_operator(dialog.user) and settings.service.profile_id != 'default':
             return reply('Возврат к стандартным правилам недоступен для этого профиля.')
         return await template(source, guard, 'default', token)
-    elif re.fullmatch('pick[0-5]', op):
-        draft['selected'] = CODES[int(op[-1])]
+    elif re.fullmatch('pick[0-9]{1,2}', op):
+        codes = draft.get('codes', CODES)
+        index = int(op[4:])
+        if index >= len(codes):
+            return reply(DENIED)
+        draft['selected'] = codes[index]
     else:
         return reply(DENIED)
     return screen(source, draft, token)

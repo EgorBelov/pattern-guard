@@ -23,7 +23,7 @@ class History:
 
     async def save(self, profile, verdict, calls):
         signals = getattr(verdict, "signals", None)
-        positive = [code for code in REGISTRY.codes if signals and getattr(signals, code) > 0]
+        positive = [code for code in REGISTRY.codes if signals and (getattr(signals, code) or 0) > 0]
         try:
             await record_classification(
                 self.storage, self.tenant, self.integration, self.source, profile,

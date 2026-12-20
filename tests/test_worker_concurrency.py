@@ -86,16 +86,17 @@ class ProviderConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             claimed = asyncio.Event()
             times = []
 
-            async def claim(_lease):
+            async def claim(_lease, _stopping):
                 times.append(time.monotonic())
                 claimed.set()
+                await _stopping.wait()
                 return None
 
             storage = AsyncMock(spec=Storage)
-            storage.claim.side_effect = claim
+            storage.claim_or_wait.side_effect = claim
             async with background_worker(storage, gateway, ProfileStore()):
                 await asyncio.sleep(0.05)
-                storage.claim.assert_not_awaited()
+                storage.claim_or_wait.assert_not_awaited()
                 await asyncio.wait_for(claimed.wait(), timeout=3)
             self.assertGreaterEqual(min(times), deadline)
 
@@ -107,7 +108,7 @@ class ProviderConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             async with asyncio.timeout(1):
                 async with background_worker(storage, gateway, ProfileStore()):
                     await asyncio.sleep(0.02)
-            storage.claim.assert_not_awaited()
+            storage.claim_or_wait.assert_not_awaited()
 
     def test_gateway_limit_defaults_to_worker_limit(self):
         with patch.dict(os.environ, {"PGUARD_WORKER_CONCURRENCY": "7"}, clear=True):
@@ -191,6 +192,16 @@ class WorkerConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(all(result.attempts == 1 for result in results))
                 self.assertLessEqual(self.storage.pool.get_stats()["pool_size"], 2)
         self.assertLess(durations[1], durations[0] * 0.75, durations)
+
+    async def test_local_commit_wakes_one_idle_consumer(self):
+        first, second = asyncio.Event(), asyncio.Event()
+        self.storage._consumers.update((first, second))
+        tenant, jobs = await self.publish_batch(1)
+        self.assertEqual(first.is_set() + second.is_set(), 1)
+        async with httpx.AsyncClient() as client:
+            async with background_worker(self.storage, SlowGateway(client), ProfileStore()):
+                results = await self.storage.wait_results(tenant, "test", jobs, 5)
+                self.assertEqual(results[jobs[0]].status, "completed")
 
     async def test_shutdown_drains_a_claimed_job(self):
         tenant, jobs = await self.publish_batch(1)

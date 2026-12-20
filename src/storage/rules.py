@@ -1,10 +1,10 @@
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
-from pydantic import ValidationError
 
 from contracts.models import REGISTRY, MessageWithContext, ProfileRef
-from moderation.profile import LoadedProfile, Profile, UnknownProfile, digest
+from moderation.profile import LoadedProfile, Profile, UnknownProfile, digest, load_snapshot
+from registry import registry_history
 
 
 async def create_version(conn, tenant: str, integration: str, source_key: UUID, profile_id: str,
@@ -52,20 +52,18 @@ async def load_version(conn, tenant, integration, message: MessageWithContext, v
 
 async def read_private(conn, tenant, integration, source_key, profile_id, version_id):
     cur = await conn.execute('''
-        SELECT document,profile_digest FROM pg_rule_versions
+        SELECT document,profile_digest,registry_digest FROM pg_rule_versions
         WHERE id=%s AND tenant_id=%s AND integration_id=%s AND profile_id=%s
-          AND source_key IS NOT DISTINCT FROM %s AND registry_digest=ANY(%s)
-    ''', (version_id, tenant, integration, profile_id, source_key, list(REGISTRY.compatible_digests)))
+          AND source_key IS NOT DISTINCT FROM %s
+    ''', (version_id, tenant, integration, profile_id, source_key))
     row = await cur.fetchone()
     if not row:
         raise UnknownProfile(profile_id)
-    try:
-        profile = Profile.model_validate(row['document'])
-    except ValidationError:
-        raise UnknownProfile(profile_id) from None
-    if digest(profile) != row['profile_digest']:
+    registry = REGISTRY if row['registry_digest'] in REGISTRY.compatible_digests else registry_history().get(row['registry_digest'])
+    if registry is None:
         raise UnknownProfile(profile_id)
-    return LoadedProfile(profile_id, row['profile_digest'], profile)
+    return load_snapshot(profile_id, row['document'], row['profile_digest'], registry)
+
 
 async def version_request_id(conn, scope, version_id):
     row = await (

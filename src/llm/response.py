@@ -1,6 +1,6 @@
 from pydantic import ValidationError
 
-from contracts.models import ContextMessage, ScoresOnly, Signals, SignalsBase
+from contracts.models import ContextMessage, ScoreFields, Signals, SignalsBase
 
 from .usage import CallMetrics
 
@@ -28,9 +28,9 @@ def completion_content(payload: object, *, gigachat: bool = False) -> str:
 
 
 def parse_signals(
-    payload: object, message: ContextMessage, signal_model: type[SignalsBase] | type[ScoresOnly] = Signals,
+    payload: object, message: ContextMessage, signal_model: type[SignalsBase] | type[ScoreFields] = Signals,
     *, gigachat: bool = False,
-) -> SignalsBase | ScoresOnly:
+) -> SignalsBase | ScoreFields:
     content = completion_content(payload, gigachat=gigachat)
     try:
         return signal_model.model_validate_json(content, context={"message": message})

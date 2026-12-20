@@ -54,7 +54,11 @@ def estimate_cost(settings: LLMSettings, usage: Usage | None, model: str | None 
         cached_price = settings.price_cached_input
     if usage is None or None in prices or usage.prompt_tokens is None or usage.completion_tokens is None:
         return None
-    cached = min(usage.cached_prompt_tokens or 0, usage.prompt_tokens)
+    cached = usage.cached_prompt_tokens or 0
+    if cached > usage.prompt_tokens:
+        # Some responses report cached tokens separately from prompt_tokens.
+        # The inclusive-input pricing formula cannot be applied safely.
+        return None
     input_price, output_price = prices
     if cached_price is None:
         cached_price = input_price

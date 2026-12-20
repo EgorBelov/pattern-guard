@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from contracts.models import ScoresOnly, Signals, VerdictAction, VerdictReason
+from contracts.models import ScoreFields, Signals, VerdictAction, VerdictReason
 from registry import Registry, get_registry
 
 from .profile import LoadedProfile, find_stop_words
@@ -38,7 +38,7 @@ def _review_reason(
 
 
 def _action_decision(
-    signals: Signals | ScoresOnly, actions: dict[str, list[VerdictAction]],
+    signals: Signals | ScoreFields, actions: dict[str, list[VerdictAction]],
     raw: list[str], confidence_known: bool,
 ) -> Decision:
     chosen: VerdictAction = "skip"
@@ -57,7 +57,7 @@ def _action_decision(
 
 
 def decide(
-    signals: Signals | ScoresOnly, text: str, profile: LoadedProfile, *, context_expected: bool = True,
+    signals: Signals | ScoreFields, text: str, profile: LoadedProfile, *, context_expected: bool = True,
     registry: Registry | None = None, possible_prompt_injection: bool = False,
     uncertain: bool = False, unresolved_refinement: bool = False, confidence_known: bool = True,
 ) -> Decision:
@@ -75,7 +75,7 @@ def decide(
             matched.append(item.code)
 
     stop_words = find_stop_words(text, policy.stop_words) if policy.attention.stop_words else []
-    needs_context = not isinstance(signals, ScoresOnly) and signals.needs_context
+    needs_context = not isinstance(signals, ScoreFields) and signals.needs_context
     # Action profiles always require review when the model asks for context.
     reason = _review_reason(
         possible_prompt_injection=possible_prompt_injection,

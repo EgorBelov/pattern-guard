@@ -5,6 +5,8 @@
 !src/llm/prompts/*.md
 !src/llm/prompts/classes/*.md
 !src/registry/classes.json
+!src/registry/archive/*/registry.json
+!src/registry/archive/*/*.md
 !src/storage/schema.sql
 !src/storage/migrations.sha256
 !src/storage/migrations/*.sql

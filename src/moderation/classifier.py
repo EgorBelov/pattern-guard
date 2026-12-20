@@ -5,7 +5,7 @@ from cache.keys import signals_cache_key
 from cache.memo import SignalMemo
 from contracts.models import (
     CASCADE_VERDICT_SCHEMA_VERSION, VERDICT_SCHEMA_VERSION, LocalVerdict, MessageWithContext,
-    FilteredVerdict, ScoresOnly, ScoresVerdict, Signals, SignalsBase, Verdict,
+    ARCHIVED, FilteredVerdict, ScoreFields, ScoresVerdict, SignalsBase, Verdict,
 )
 from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure
 from llm.prompts import GUARDED_SCORES_PROMPT_VERSION, SCORES_PROMPT_VERSION
@@ -33,7 +33,7 @@ async def classify_message(
     prompts = gateway.prompts
     gateway_message = message
 
-    async def fetch() -> SignalsBase | ScoresOnly:
+    async def fetch() -> SignalsBase | ScoreFields:
         if single:
             return await call_model()
         try:
@@ -50,7 +50,7 @@ async def classify_message(
                 raise
             raise InvalidModelOutput("response_filter") from exc
 
-    async def call_model(*, scores_only=False) -> SignalsBase | ScoresOnly:
+    async def call_model(*, scores_only=False) -> SignalsBase | ScoreFields:
         try:
             if scores_only:
                 result = await gateway.classify_scores(gateway_message)
@@ -66,6 +66,8 @@ async def classify_message(
         if message.profile_ref and pinned is None:
             raise UnknownProfile(message.profile_id)
         profile = pinned or profiles.resolve(message.profile_id)
+        if profile.registry is not None:
+            gateway = gateway.for_registry(profile.registry)
         requires_actions = profile.profile.actions is not None
         # Action profiles use the guarded one-pass prompt for real providers:
         # one call, no refinement and a model self-confidence for the action.
@@ -103,12 +105,12 @@ async def classify_message(
         possible_prompt_injection = (single or settings.prompt_injection_guard) and any(
             looks_like_prompt_injection(entry.text) for entry in (message, *message.context)
         )
-        short = isinstance(first, ScoresOnly)
+        short = isinstance(first, ScoreFields)
         classes = () if short or single else refinement_classes(
             gateway, gateway_message, first, possible_prompt_injection=possible_prompt_injection,
         )
         signals = (
-            Signals.model_validate(first.model_dump(exclude={"uncertain_signals"}))
+            gateway.full_model.model_validate(first.model_dump(exclude={"uncertain_signals"}))
             if (gateway.refinement_enabled or single) and not short else first
         )
         refinement = None
@@ -124,7 +126,10 @@ async def classify_message(
             unresolved_refinement=bool(refinement and refinement.status != "resolved"),
             confidence_known=single,
         )
-        verdict_type = ScoresVerdict if short else Verdict
+        full_type, scores_type = ARCHIVED.get(gateway.registry.digest, (Verdict, ScoresVerdict))
+        verdict_type = scores_type if short else full_type
+        if gateway.registry.digest in ARCHIVED:
+            signals = signals.model_dump()
         version = GUARDED_SCORES_PROMPT_VERSION if settings.prompt_injection_guard else SCORES_PROMPT_VERSION
         schema = CASCADE_VERDICT_SCHEMA_VERSION if gateway.refinement_enabled and not single else VERDICT_SCHEMA_VERSION
         return verdict_type(

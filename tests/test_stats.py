@@ -36,6 +36,16 @@ def response(content, usage=None):
 
 
 class StatsTests(unittest.IsolatedAsyncioTestCase):
+    def test_inconsistent_cache_accounting_keeps_usage_but_no_price(self):
+        from llm.config import LLMSettings
+        from llm.usage import estimate_cost, read_usage
+
+        settings = LLMSettings('gigachat', '', 'test', '', 1, price_input=1, price_output=2)
+        usage = read_usage({'usage': {'prompt_tokens': 10, 'completion_tokens': 5,
+                                      'prompt_tokens_details': {'cached_tokens': 20}}}, 'gigachat')
+        self.assertEqual(usage.cached_prompt_tokens, 20)
+        self.assertIsNone(estimate_cost(settings, usage))
+
     async def test_two_attempts_are_accounted_for_and_logs_do_not_contain_text(self):
         attempts = 0
 

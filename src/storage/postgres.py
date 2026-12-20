@@ -46,6 +46,7 @@ class Storage:
     def __init__(self) -> None:
         from psycopg_pool import AsyncConnectionPool
 
+        self._consumers: set[asyncio.Event] = set()
         self._waiters: dict[UUID, set[asyncio.Event]] = {}
         self.limits = {q: env_int(f"PGUARD_MAX_{q.upper()}_QUEUE_SIZE", 0, 0) for q in ("live", "audit")}
         self.pool = AsyncConnectionPool(
@@ -87,7 +88,28 @@ class Storage:
 
     async def accept(self, tenant_id: str, integration_id: str, event: MessageEvent,
                      profiles: ProfileStore | None = None) -> UUID:
-        return await intake.accept(self.pool,self.limits,tenant_id,integration_id,event,profiles)
+        job = await intake.accept(self.pool, self.limits, tenant_id, integration_id, event, profiles)
+        self._wake_consumer()
+        return job
+
+    def _wake_consumer(self) -> None:
+        # A local hint after commit. Other processes still poll PostgreSQL.
+        if self._consumers:
+            self._consumers.pop().set()
+
+    async def claim_or_wait(self, lease_seconds: int, stopping: asyncio.Event):
+        ready = asyncio.Event()
+        self._consumers.add(ready)
+        try:
+            job = await self.claim(lease_seconds)
+            if job is None and not stopping.is_set():
+                try:
+                    await asyncio.wait_for(ready.wait(), timeout=0.25)
+                except TimeoutError:
+                    pass
+            return job
+        finally:
+            self._consumers.discard(ready)
 
     async def result(self, tenant_id: str, integration_id: str, job_id: UUID) -> JobResult | None:
         return (await self.results(tenant_id, integration_id, [job_id])).get(job_id)
@@ -144,7 +166,10 @@ class Storage:
                     del self._waiters[key]
 
     async def retry(self, tenant_id: str, integration_id: str, job_id: UUID, expected: int) -> bool:
-        return await intake.retry(self.pool,self.limits,tenant_id,integration_id,job_id,expected)
+        accepted = await intake.retry(self.pool, self.limits, tenant_id, integration_id, job_id, expected)
+        if accepted:
+            self._wake_consumer()
+        return accepted
 
     async def claim(self, lease_seconds: int):
         return await leases.claim(self.pool,lease_seconds)

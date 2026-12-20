@@ -149,19 +149,20 @@ class AdaptiveTests(unittest.IsolatedAsyncioTestCase):
         reached = asyncio.Event()
         release = asyncio.Event()
 
-        async def claim(_lease):
-            if storage.claim.await_count >= 2:
+        async def claim(_lease, _stopping):
+            if storage.claim_or_wait.await_count >= 2:
                 reached.set()
             await release.wait()
+            await _stopping.wait()
             return None
 
-        storage.claim.side_effect = claim
+        storage.claim_or_wait.side_effect = claim
         with patch.dict(os.environ, {'PGUARD_WORKER_CONCURRENCY': '4'}):
             async with httpx.AsyncClient() as client:
                 async with background_worker(storage, Gateway(SETTINGS, client), ProfileStore()):
                     try:
                         await asyncio.wait_for(reached.wait(), 1)
                         await asyncio.sleep(.02)
-                        self.assertEqual(storage.claim.await_count, 2)
+                        self.assertEqual(storage.claim_or_wait.await_count, 2)
                     finally:
                         release.set()

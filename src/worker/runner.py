@@ -208,17 +208,15 @@ async def _consume(
         if cooldown > 0:
             await wait_or_stop(stopping, cooldown)
             continue
-        delay = 0.25
         try:
-            job = await storage.claim(lease_seconds)
+            job = await storage.claim_or_wait(lease_seconds, stopping)
             if job is not None:
                 with timing.attempt(job["id"], job["attempts"]):
                     await run_leased(storage, gateway, profiles, job, memo, lease_seconds)
                 continue
         except (OperationalError, TimeoutError):
             logger.warning("Database unavailable")
-            delay = 2
-        await wait_or_stop(stopping, delay)
+            await wait_or_stop(stopping, 2)
 
 
 async def wait_or_stop(stopping: asyncio.Event, delay: float) -> None:

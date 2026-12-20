@@ -12,7 +12,10 @@ import httpx
 from contracts.models import (
     ContextMessage,
     MessageWithContext,
+    REGISTRY,
     RoutingSignals,
+    ScoreFields,
+    build_scores_model,
     ScoresOnly,
     Signals,
     SignalsBase,
@@ -42,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ModelResult:
-    signals: SignalsBase | ScoresOnly
+    signals: SignalsBase | ScoreFields
     usage: Usage | None = None
     latency_ms: int | None = None
     calls: int = 1
@@ -112,10 +115,24 @@ class Gateway:
         self.prompts = load_prompts(self.registry, prompt_injection_guard=settings.prompt_injection_guard)
         self.single_prompts = single_pass_prompts(self.registry)
         self.refinement_enabled = settings.refinement_enabled and settings.provider != "mock"
-        self.signal_model = RoutingSignals if self.refinement_enabled else Signals
+        self._archives = {}
+        self.full_model = Signals if self.registry == REGISTRY else build_signals_model(self.registry)
+        self.routing_model = (RoutingSignals if self.registry == REGISTRY
+                              else build_signals_model(self.registry, track_uncertainty=True))
+        self.scores_model = ScoresOnly if self.registry == REGISTRY else build_scores_model(self.registry)
+        self.signal_model = self.routing_model if self.refinement_enabled else self.full_model
         if self.refinement_enabled:
             self.prompts = with_routing(self.prompts, guarded=settings.prompt_injection_guard)
         self.response_format = response_format(settings, self.signal_model)
+
+    def for_registry(self, registry: Registry) -> "Gateway":
+        if registry == self.registry:
+            return self
+        if registry.digest not in self._archives:
+            gateway = Gateway(self.settings, self.client, registry)
+            gateway.stats, gateway.limiter = self.stats, self.limiter
+            self._archives[registry.digest] = gateway
+        return self._archives[registry.digest]
 
     def cooldown_remaining(self) -> float:
         return self.limiter.cooldown_remaining()
@@ -159,7 +176,7 @@ class Gateway:
     async def classify(self, message: MessageWithContext, *, retry_format: bool = False) -> ModelResult:
         settings = self.settings
         if settings.provider == "mock":
-            return ModelResult(Signals(
+            return ModelResult(self.full_model(
                 **dict.fromkeys(self.registry.codes, 0),
                 target=None, evidence=[], needs_context=False,
             ))
@@ -168,7 +185,7 @@ class Gateway:
             async def attempt(_format_retry: bool) -> ModelResult:
                 return await self._classify(
                     message, system=self.single_prompts.for_request(bool(message.context)), model=settings.model,
-                    signal_model=RoutingSignals, format_spec=response_format(settings, RoutingSignals),
+                    signal_model=self.routing_model, format_spec=response_format(settings, self.routing_model),
                 )
             return await self._run_with_retries(attempt, format_retry_on_invalid=False)
 
@@ -184,7 +201,7 @@ class Gateway:
 
         async def attempt(_format_retry: bool) -> ModelResult:
             return await self._classify(message, system=system, model=self.settings.model,
-                                        signal_model=ScoresOnly, format_spec={})
+                                        signal_model=self.scores_model, format_spec={})
         return await self._run_with_retries(attempt)
 
     async def refine(self, message: MessageWithContext, classes: tuple[str, ...]) -> ModelResult:
@@ -202,7 +219,7 @@ class Gateway:
         return self.settings.refinement_model or self.settings.model
 
     async def _classify(
-        self, message: MessageWithContext, *, system: str, model: str, signal_model: type[SignalsBase] | type[ScoresOnly],
+        self, message: MessageWithContext, *, system: str, model: str, signal_model: type[SignalsBase] | type[ScoreFields],
         format_spec: dict, retry_format: bool = False, refinement: bool = False,
     ) -> ModelResult:
         settings = self.settings
@@ -221,11 +238,11 @@ class Gateway:
             ]
         body = completion_body(settings, model, system, data, format_spec)
         payload, metrics = await self._complete(body, retry_format=retry_format, refinement=refinement,
-                                                scores_only=signal_model is ScoresOnly)
+                                                scores_only=signal_model is self.scores_model)
         validating = time.monotonic()
         try:
             signals = parse_signals(payload, local_message, signal_model, gigachat=settings.provider == "gigachat")
-            if isinstance(signals, ScoresOnly):
+            if isinstance(signals, ScoreFields):
                 return ModelResult(signals, metrics.usage, metrics.latency_ms, metrics.calls, metrics.cost)
             for entry in signals.evidence:
                 quote = masked.original_quote(entry.quote, message.text, max_length=300)
@@ -236,7 +253,7 @@ class Gateway:
         except InvalidModelOutput as exc:
             self.stats.invalid_output[exc.reason] += 1
             logger.warning("invalid_model_output reason=%s provider=%s model=%s attempt=%d",
-                           exc.reason, settings.provider, model, 2 if retry_format or signal_model is ScoresOnly else 1)
+                           exc.reason, settings.provider, model, 2 if retry_format or signal_model is self.scores_model else 1)
             exc.metrics = metrics
             raise
         finally:

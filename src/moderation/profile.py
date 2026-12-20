@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Mapping
 
-from pydantic import AfterValidator, ConfigDict, Field, create_model, field_validator, model_validator
+from pydantic import AfterValidator, ConfigDict, Field, ValidationError, create_model, field_validator, model_validator
 
 from contracts.models import Contract, ExternalId, MessageText, SignalName, VerdictAction, nonblank
-from registry import Registry, get_registry
+from registry import Registry, get_registry, registry_history
 from settings import env_text
 from utils.domains import canonical_domain
 
@@ -170,9 +170,9 @@ def match_stop_word(text: str, word: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(pattern)}{suffix}", text) is not None
 
 
-def digest(profile: Profile) -> str:
+def digest(profile: Profile, *, exclude=None) -> str:
     document = json.dumps(
-        profile.model_dump(mode="json", exclude_none=True), ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        profile.model_dump(mode="json", exclude_none=True, exclude=exclude), ensure_ascii=False, sort_keys=True, separators=(",", ":"),
     )
     return hashlib.sha256(document.encode("utf-8")).hexdigest()[:12]
 
@@ -182,6 +182,54 @@ class LoadedProfile:
     id: str
     digest: str
     profile: Profile
+    registry: Registry | None = None
+
+
+def load_snapshot(profile_id: str, document: dict, fingerprint: str, registry: Registry) -> LoadedProfile:
+    """Check the original digest before exposing a projection for editing."""
+    current = get_registry()
+    added = set(current.codes) - set(registry.codes)
+    if added:
+        # Rule snapshots are complete. Only extend a verified predecessor in memory.
+        attention = document.get('attention')
+        actions = document.get('actions')
+        if not isinstance(attention, dict) or set(attention) != {*registry.codes, 'stop_words'}:
+            raise UnknownProfile(profile_id)
+        document = {**document, 'attention': dict(attention)}
+        for item in current.classes:
+            if item.code in added:
+                document['attention'][item.code] = False if item.scale == 'binary' else {
+                    'enabled': False, 'from_level': item.attention_default.from_level,
+                }
+        if actions is not None:
+            if not isinstance(actions, dict) or set(actions) != set(registry.codes):
+                raise UnknownProfile(profile_id)
+            document['actions'] = {**actions, **{
+                item.code: ['skip'] * item.max_score for item in current.classes if item.code in added
+            }}
+    try:
+        profile = Profile.model_validate(document)
+    except ValidationError:
+        raise UnknownProfile(profile_id) from None
+    if digest(profile, exclude={'attention': added, 'actions': added}) != fingerprint:
+        raise UnknownProfile(profile_id)
+    return LoadedProfile(profile_id, fingerprint, profile, registry)
+
+
+def load_template(path: Path) -> Profile:
+    raw = path.read_text(encoding="utf-8")
+    if registry_history():
+        document = json.loads(raw)
+        actions = document.get("actions") if isinstance(document, dict) else None
+        # A file is a template for new jobs. Only complete historical matrices
+        # can be carried forward. The editor and incoming drafts stay strict.
+        if isinstance(actions, dict) and any(
+            set(actions) == set(previous.codes) for previous in registry_history().values()
+        ):
+            for item in get_registry().classes:
+                actions.setdefault(item.code, ["skip"] * item.max_score)
+            return Profile.model_validate(document)
+    return Profile.model_validate_json(raw)
 
 
 class ProfileStore:
@@ -198,7 +246,7 @@ class ProfileStore:
         profiles = {}
         if folder is not None and folder.is_dir():
             for path in sorted(folder.glob("*.json")):
-                profiles[path.stem] = Profile.model_validate_json(path.read_text(encoding="utf-8"))
+                profiles[path.stem] = load_template(path)
         return cls(profiles)
 
     @classmethod

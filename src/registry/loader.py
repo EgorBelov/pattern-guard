@@ -75,7 +75,7 @@ class Registry:
         return tuple(item.code for item in self.classes)
 
 
-def load_registry(path: Path) -> Registry:
+def load_registry(path: Path, *, snapshot: bool = False) -> Registry:
     try:
         raw = json.loads(path.read_text(encoding='utf-8'))
         document = RegistryDocument.model_validate(raw)
@@ -91,7 +91,7 @@ def load_registry(path: Path) -> Registry:
         for item in active:
             local = path.parent / item.prompt_file
             bundled = PROMPTS_ROOT / 'classes' / item.prompt_file
-            fragment = (local if local.is_file() else bundled).read_text(encoding='utf-8').rstrip('\n')
+            fragment = (local if snapshot or local.is_file() else bundled).read_text(encoding='utf-8').rstrip('\n')
             if not fragment:
                 raise ValueError(f'{item.code}: empty prompt fragment')
             fragments.append(fragment)
@@ -108,3 +108,50 @@ def load_registry(path: Path) -> Registry:
 def get_registry() -> Registry:
     custom = env_text('PGUARD_REGISTRY_PATH', '').strip()
     return load_registry(Path(custom) if custom else DEFAULT_REGISTRY_PATH)
+
+
+@lru_cache(maxsize=1)
+def registry_history() -> dict[str, Registry]:
+    """Only trusted, additive predecessors can share the active v1 contracts."""
+    current = get_registry()
+    active = {item.code: item for item in current.classes}
+    bundled = DEFAULT_REGISTRY_PATH.parent / 'archive'
+    paths = sorted(bundled.glob('*/registry.json'))
+    if env_text('PGUARD_REGISTRY_PATH', '').strip():
+        paths.append(DEFAULT_REGISTRY_PATH)
+    archive = env_text('PGUARD_REGISTRY_ARCHIVE', '').strip()
+    if archive:
+        root = Path(archive)
+        if not root.is_dir():
+            raise ValueError('PGUARD_REGISTRY_ARCHIVE must be a directory')
+        archives = sorted(root.glob('*/registry.json'))
+        if not archives:
+            raise ValueError('no */registry.json in PGUARD_REGISTRY_ARCHIVE')
+        paths.extend(archives)
+    history = {}
+    for path in paths:
+        previous = load_registry(path, snapshot=path != DEFAULT_REGISTRY_PATH)
+        if previous.digest == current.digest:
+            if previous.fragments != current.fragments:
+                raise ValueError('change registry version when changing archived fragments')
+            continue
+        compatible = all(
+            item.code in active and
+            (item.scale, item.evidence_from, item.has_target) ==
+            (active[item.code].scale, active[item.code].evidence_from, active[item.code].has_target)
+            for item in previous.classes
+        )
+        if not compatible:
+            if path == DEFAULT_REGISTRY_PATH or bundled in path.parents:
+                continue
+            raise ValueError(f'incompatible registry archive: {path}')
+        if previous.digest in history and history[previous.digest] != previous:
+            raise ValueError(f'ambiguous registry archive: {path}')
+        history[previous.digest] = previous
+    for previous in list(history.values()):
+        if previous.legacy_digest in current.compatible_digests:
+            continue
+        if previous.legacy_digest in history and history[previous.legacy_digest] != previous:
+            raise ValueError('ambiguous legacy registry digest')
+        history[previous.legacy_digest] = previous
+    return history

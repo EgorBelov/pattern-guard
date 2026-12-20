@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from registry import load_registry
 
@@ -73,12 +74,13 @@ from registry import get_registry
 
 async def test():
     registry = get_registry()
-    assert registry.codes == ('profanity', 'negative_intensity', 'spam', 'harassment', 'politics', 'identity_attack', 'off_topic')
+    from registry.loader import DEFAULT_REGISTRY_PATH, load_registry
+    assert registry.codes == (*load_registry(DEFAULT_REGISTRY_PATH).codes, 'off_topic')
     async with httpx.AsyncClient() as client:
         gateway = Gateway(LLMSettings('mock', '', 'mock-v1', '', 1), client, registry)
         system = gateway.prompts.without_context
         assert system.index('- politics:') < system.index('- off_topic:')
-        assert 'identity_attack, off_topic, target' in gateway.prompts.retry
+        assert 'off_topic, target' in gateway.prompts.retry
         assert '## Проверка нового класса' in system
         message = ClassifyRequest(text='Это о другом', message_id='sample', profile_id='strict')
         store = ProfileStore({'strict': Profile(attention=Attention(off_topic=AttentionRule(from_level=2)))})
@@ -156,6 +158,28 @@ asyncio.run(test())
                 self.document["classes"] = copy.deepcopy(classes)
                 with self.assertRaisesRegex(ValueError, error):
                     load_registry(self.write_registry())
+
+    def test_archive_requires_frozen_fragments_and_compatible_scales(self):
+        from registry import registry_history
+
+        folder = self.folder / "older"
+        folder.mkdir()
+        path = folder / "registry.json"
+        self.document["version"] = "previous"
+        self.document["classes"] = self.document["classes"][:1]
+        path.write_text(json.dumps(self.document))
+        self.addCleanup(registry_history.cache_clear)
+        with patch.dict(os.environ, PGUARD_REGISTRY_ARCHIVE=str(self.folder)):
+            registry_history.cache_clear()
+            with self.assertRaisesRegex(ValueError, "profanity.md"):
+                registry_history()
+            (folder / "profanity.md").write_text("Архивное определение")
+            self.assertEqual(registry_history()[load_registry(path).digest].fragments, ("Архивное определение",))
+            registry_history.cache_clear()
+            self.document["classes"][0].update(scale="ordinal_0_3", attention_default=dict(enabled=True, from_level=2))
+            path.write_text(json.dumps(self.document))
+            with self.assertRaisesRegex(ValueError, "incompatible registry"):
+                registry_history()
 
     def test_planned_class_does_not_need_fragment(self):
         self.document["classes"].append({**FIFTH, "status": "planned"})

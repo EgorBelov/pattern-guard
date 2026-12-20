@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 
+from contracts.capabilities import describe_registry
 from contracts.models import REGISTRY
 from contracts.rules import (
     RuleBase,
@@ -71,6 +72,8 @@ async def read(base: RuleBase, profiles, scope: tuple, storage: Storage) -> dict
             version_id=base.version_id,
             digest=loaded.digest,
             registry_digest=REGISTRY.digest,
+            signals=describe_registry().signals,
+            projected_digest=digest(loaded.profile),
             levels=levels(loaded.profile),
             actions=effective_actions(loaded.profile),
             document=loaded.profile,

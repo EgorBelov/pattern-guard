@@ -32,7 +32,7 @@ def merge_refined_signals(
         kept = set(first_quote.values())
         kept.update([i for i in range(len(evidence)) if i not in kept][:limit - len(kept)])
         evidence = [entry for i, entry in enumerate(evidence) if i in kept]
-    return Signals.model_validate({
+    return type(first).model_validate({
         **first.model_dump(),
         **{code: getattr(refined, code) for code in classes},
         "target": refined.target if target_changed else first.target,

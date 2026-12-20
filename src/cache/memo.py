@@ -4,13 +4,13 @@ from collections.abc import Awaitable, Callable
 
 from psycopg import OperationalError
 
-from contracts.models import MessageWithContext, ScoresOnly, Signals, SignalsBase
+from contracts.models import MessageWithContext, ScoreFields, Signals, SignalsBase
 
 from .store import SignalCache
 
 
 logger = logging.getLogger(__name__)
-Prediction = SignalsBase | ScoresOnly
+Prediction = SignalsBase | ScoreFields
 
 
 def bind_sources(signals: SignalsBase, message: MessageWithContext) -> SignalsBase:
@@ -67,7 +67,7 @@ class SignalMemo:
                 if not task.done():
                     self.pending.pop(key, None)
                     task.cancel()
-        if isinstance(signals, ScoresOnly):
+        if isinstance(signals, ScoreFields):
             return signals.model_copy() if shared else signals, shared
         return (bind_sources(signals, message), True) if shared else (signals, cached)
 
@@ -87,7 +87,7 @@ class SignalMemo:
                     logger.warning("invalid_cached_signals")
 
         signals = await compute()
-        if isinstance(signals, ScoresOnly):
+        if isinstance(signals, ScoreFields):
             # A filtered result must never replace a future full pass.
             return signals, False
         document = signals.model_dump(mode="json")
