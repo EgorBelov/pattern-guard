@@ -2,7 +2,7 @@
 
 Срез на 20 декабря 2026 года. [Открыть презентацию](defense-presentation.html) локально в браузере. Стрелки переключают слайды, **N** открывает заметки, **F** — полноэкранный режим. В печать идут все слайды без заметок. Для переходов к исходникам и Markdown сохраните структуру репозитория.
 
-**Короткое выступление:** [пример](defense-presentation.html#why) → [цель](defense-presentation.html#goals) → [схема](defense-presentation.html#architecture) → [запрос](defense-presentation.html#request) → [промпт](defense-presentation.html#prompt) → [отбор](defense-presentation.html#coverage) → [нагрузка](defense-presentation.html#latency) → [тесты](defense-presentation.html#checks) → [выпуск](defense-presentation.html#product) → [команда](defense-presentation.html#team). До выступления заполните пометки на слайдах о выборе провайдера и составе команды.
+**Короткое выступление:** [актуальность](defense-presentation.html#relevance) → [цель и задачи](defense-presentation.html#goals) → [пример](defense-presentation.html#why) → [бот](defense-presentation.html#telegram) → [архитектура](defense-presentation.html#architecture) → [качество отбора](defense-presentation.html#coverage) → [нагрузка](defense-presentation.html#latency) → [команда](defense-presentation.html#team) → [ошибка](defense-presentation.html#mistake) → [общий слой модерации](defense-presentation.html#moderation) → [заключение](defense-presentation.html#conclusion).
 
 ## Один пример от входа до решения
 

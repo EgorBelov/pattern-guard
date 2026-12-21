@@ -147,14 +147,14 @@ def read_release(path: Path = RELEASE) -> dict[str, str]:
         raise DeployError(f"cannot read {path}: {exc}") from None
 
 
-def write_atomic(path: Path, text: str) -> None:
+def write_atomic(path: Path, text: str, *, mode: int = 0o600) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.chmod(tmp_name, 0o600)
+        os.chmod(tmp_name, mode)
         os.replace(tmp_name, path)
     except Exception:
         try:
@@ -392,6 +392,16 @@ def deploy(data: dict[str, str]) -> None:
             pass
 
 
+def publish_guide(commit: str, directory: Path = Path('/srv/pattern-guard-guide')) -> None:
+    if not directory.is_dir():
+        return
+    result = compose(RELEASE, 'exec', '-T', 'api', 'cat', '/app/user-guide.html', capture=True)
+    if result.stdout.count('__PGD_COMMIT__') != 1:
+        raise DeployError('invalid guide in API image')
+    write_atomic(directory / 'index.html', result.stdout.replace('__PGD_COMMIT__', commit), mode=0o644)
+    say(f'published guide for {commit}')
+
+
 def main(argv: list[str]) -> int:
     os.umask(0o077)
     try:
@@ -403,6 +413,10 @@ def main(argv: list[str]) -> int:
             except BlockingIOError:
                 raise DeployError("another deployment is already running") from None
             deploy(data)
+            try:
+                publish_guide(data["PGD_COMMIT"])
+            except (DeployError, OSError) as exc:
+                raise DeployError(f"release active, guide not updated: {exc}") from None
         finally:
             lock.close()
         return 0

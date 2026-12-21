@@ -73,6 +73,9 @@ def test(dc, project, tmp):
     require(sql(pg, 'postgres', "SELECT has_database_privilege('guard','tgbot','connect') OR has_database_privilege('tg','pattern_guard','connect')") == 'f', 'cross-DB access')
     previous(dc, pg, tmp)
     up()
+    guide = sp.check_output([*dc, 'exec', '-T', 'api', 'cat', '/app/user-guide.html'])
+    require(guide == (ROOT / 'docs/user-guide.html').read_bytes() and guide.count(b'__PGD_COMMIT__') == 1,
+            'missing or stale public guide')
     images = {}
     for service in ('api', 'telegram-bot'):
         cid = sp.check_output([*dc, 'ps', '-q', service], text=True).strip()

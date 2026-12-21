@@ -4,6 +4,7 @@
 
 | Задача | Материалы |
 |---|---|
+| Познакомиться с ботом и настроить модерацию | [Публичное руководство](user-guide.html) · [Публикация на VPS](../deploy/server/README.md) |
 | Границы ядра, клиентов и источников | [Сервис модерации](moderation-boundary.md) |
 | Проверить интеграцию | [Telegram](telegram-bot/README.md), [готовность к пилоту](telegram-readiness.md), [редактор правил](rules-editor.md) |
 | Проверить PostgreSQL и GigaChat | [422 теста, реальные запросы и проверка кэша](test-results.md) |

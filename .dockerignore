@@ -1,6 +1,7 @@
 **
 !requirements.lock
 !main.py
+!docs/user-guide.html
 !src/**/*.py
 !src/llm/prompts/*.md
 !src/llm/prompts/classes/*.md
