@@ -12,24 +12,11 @@ from pguard_tg.ui.editor import rules
 from pguard_tg.ui.review import decisions, digest, panels
 from pguard_tg.ui.sources import connections, team
 
-from ..app.diagnostics import require_access
+from ..app.diagnostics import accessible
 from ..clients.common import ApiError
 from ..db import dashboard
 from .dialog import DENIED, parse, reply
 from .render import button, keyboard, short
-
-
-async def accessible(conn, telegram, user):
-    sources = []
-    for source in await db.sources(conn, user=user):
-        if source["state"] == "disconnected":
-            continue
-        try:
-            await require_access(telegram, db.primary_id(source), source["discussion_chat_id"], user)
-        except ApiError:
-            continue
-        sources.append(source)
-    return sources
 
 
 async def status(conn, sources, guard, now, settings, details=False):
@@ -116,16 +103,18 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
         return await connections.manage(conn, dialog, telegram, settings, guard, now)
     sources = await accessible(conn, telegram, user)
     channels = [db.primary_id(p) for p in sources]
+    if view and command.startswith("previous:"):
+        return await panels.previous(conn, dialog, telegram, settings, now, view, channels)
+    if view and command.startswith("bulk"):
+        return panels.bulk(dialog, view, channels)
+    if view and command == "sort":
+        async def sort(conn, now):
+            return await panels.page(conn, channels, 0, now, view["channel"], by_time=not view["by_time"])
+        return sort
     if view and command == "next":
-        screen = await panels.page(conn, channels, view["page_after"], now, view["channel"])
-        if not screen.ids:
-
-            async def empty(conn, now):
-                return screen
-
-            return empty
-        view["page_after"] = screen.after
-        command = f"open:{screen.ids[0]}"
+        async def advance(conn, now):
+            return panels.Advance(view, channels, settings, now)
+        return advance
     if view and command.startswith(("open:", "r:")):
         return await panels.card(conn, dialog, telegram, settings, now, view, command, channels)
     if not setup and not sources and not invitation:
@@ -209,7 +198,8 @@ async def _prepare(conn, dialog, telegram, settings, guard, now):
             if not match[2]:
                 await dashboard.mark_seen(conn, channels, now, user)
             return await panels.page(
-                conn, channels, int(match[1] or 0), now, int(match[2]) if match[2] else None
+                conn, channels, int(match[1] or 0), now, int(match[2]) if match[2] else None,
+                by_time=bool(view and view["by_time"]),
             )
 
         return pending

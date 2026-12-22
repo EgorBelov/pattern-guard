@@ -188,7 +188,7 @@ async def serve(pool, owner, telegram, guard, settings, stop):
                 _repeat(lambda: feedback.finalize_once(pool)), _repeat(lambda: feedback.send_once(pool, guard)),
                 _repeat(lambda: menu.sync(pool, telegram, settings, installed), 5),
                 _repeat(lambda: redact_once(pool, telegram), 5),
-                _repeat(lambda: panels.result_once(pool, telegram), 1),
+                _repeat(lambda: panels.result_once(pool, telegram, settings=settings), 1),
                 _repeat(lambda: panels.cleanup_once(pool, telegram), 1),
                 _repeat(lambda: digest.refresh_once(pool, telegram), 1),
                 _repeat(lambda: stream.refresh_once(pool, telegram, settings)),

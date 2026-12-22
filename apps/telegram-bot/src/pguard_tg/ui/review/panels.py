@@ -9,12 +9,14 @@ from html import escape
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from pguard_tg.app.diagnostics import check_delete, require_access
+from pguard_tg.app.diagnostics import accessible, check_delete, require_access
 from pguard_tg.clients.common import ApiError
+from pguard_tg.config import Settings
 from pguard_tg.db.review import actions, cases
+from pguard_tg.db.sources.connections import primary_id
 from pguard_tg.timing import utcnow
 from pguard_tg.ui import render
-from pguard_tg.ui.dialog import DENIED, reply
+from pguard_tg.ui.dialog import DENIED, Dialog, reply
 from pguard_tg.ui.render import button, keyboard
 
 # One polling process. Never let a delayed expiry edit race the next screen.
@@ -54,6 +56,8 @@ class Screen:
     revision: str = field(default_factory=lambda: secrets.token_hex(10))
 
     pending_delete: bool = False
+    by_time: bool = False
+    skip_ids: list = field(default_factory=list)
 
     async def bind(self, conn, user, mid, now, *, staging=False):
         allowed = ['outcome'] if self.pending_delete else []
@@ -63,30 +67,30 @@ class Screen:
                     allowed.append(key['callback_data'])
                     key['callback_data'] = f'q:{self.revision}:{len(allowed)-1}'
         await conn.execute("""
-            INSERT INTO moderator_panels(user_id,message_id,revision,actions,page_after,channel,visible,expires_at,check_at)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            INSERT INTO moderator_panels(user_id,message_id,revision,actions,page_after,channel,visible,expires_at,check_at,by_time,skip_ids)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT(user_id) DO UPDATE SET message_id=excluded.message_id,revision=excluded.revision,
                 actions=excluded.actions,page_after=excluded.page_after,channel=excluded.channel,
-                visible=excluded.visible,
+                visible=excluded.visible,by_time=excluded.by_time,skip_ids=excluded.skip_ids,
                 expires_at=CASE WHEN %s THEN least(moderator_panels.expires_at,excluded.expires_at)
                                 ELSE excluded.expires_at END,check_at=excluded.check_at
-        """, (user, mid, self.revision, Jsonb(allowed), self.after, self.channel, self.ids, self.deadline, now, staging))
+        """, (user, mid, self.revision, Jsonb(allowed), self.after, self.channel, self.ids, self.deadline, now, self.by_time, self.skip_ids, staging))
 
 
-async def page(conn, channels, after, now, channel=None):
+async def page(conn, channels, after, now, channel=None, *, by_time=False):
     if channel is not None and channel not in channels:
         return Screen(DENIED, keyboard([button('В меню', 'home')]))
     scope = [channel] if channel else channels
-    rows, earlier, has_previous, has_next = await cases.queue_page(conn, scope, now, after, size=5)
+    rows, earlier, has_previous, has_next = await cases.queue_page(conn, scope, now, after, size=5, by_time=by_time)
     if not rows and after:
-        return await page(conn, channels, earlier, now, channel)
+        return await page(conn, channels, 0, now, channel, by_time=by_time)
     lines = [f'<b>На проверке</b> · на {now:%H:%M} UTC' if rows else 'Нет открытых сообщений.']
     numbers, nav = [], []
     ids, deadlines = [], []
-    for i, (cid, kind, title, chat, thread, body, expires, date) in enumerate(rows, 1):
+    for i, (cid, kind, title, chat, thread, body, expires, date, score) in enumerate(rows, 1):
         ids.append(cid)
         deadlines.append(expires)
-        header = f'{i}. {render.KINDS[kind]} · {render.short(title or chat, 36)}{render.topic(thread)}'
+        header = f'{i}. {points(score)} · {render.KINDS[kind]} · {render.short(title or chat, 36)}{render.topic(thread)}'
         preview = render.short(' '.join((body or '—').split()), 85)
         lines.append(f'{escape(header)} · {render.age(date, now)}\n{escape(preview)}')
         numbers.append(button(str(i), f'open:{cid}'))
@@ -96,9 +100,64 @@ async def page(conn, channels, after, now, channel=None):
         nav.append(button('Далее ›', f'page:{ids[-1]}'))
     if not rows:
         nav.append(button('Обновить', 'page:0'))
+    controls = []
+    if rows:
+        controls = [button('По баллам' if by_time else 'По времени', 'sort'),
+                    button('Массовый пропуск', 'bulk')]
+        lines[0] += ' · ' + ('по времени' if by_time else 'по баллам')
     back = [button('‹ Назад', f'source:{channel}')] if channel else []
-    return Screen('\n\n'.join(lines), keyboard(numbers, nav, back + [button('В меню', 'home')]), after,
-                  channel, ids, min(deadlines, default=None))
+    return Screen('\n\n'.join(lines), keyboard(numbers, nav, controls, back + [button('В меню', 'home')]), after,
+                  channel, ids, min(deadlines, default=None), by_time=by_time)
+
+
+def points(score):
+    return 'Без оценки' if score is None else f'🔥 {score}'
+
+
+async def current(conn, user, mid, view, now):
+    return await (await conn.execute("""SELECT 1 FROM moderator_panels WHERE user_id=%s AND message_id=%s
+        AND revision=%s AND (expires_at IS NULL OR expires_at>%s) FOR UPDATE""",
+        (user, mid, view['revision'], now))).fetchone()
+
+
+BULK = {'page': 'Текущая страница', 'day': 'Старше 24 часов', 'week': 'Старше 7 дней', 'all': 'Все сообщения'}
+
+
+def bulk(dialog, view, channels):
+    async def save(conn, now):
+        user = dialog.user
+        if not await current(conn, user, dialog.message_id, view, now):
+            return None
+        channel, after, by_time = view['channel'], view['page_after'], view['by_time']
+        if channel is not None and channel not in channels:
+            return DENIED, None
+        scope = [channel] if channel else channels
+        back = [button('Отмена', f'page:{after}')]
+        title = f'Источник: {channel}' if channel else 'Все доступные источники'
+        mode = dialog.command.partition(':')[2]
+        if not mode:
+            rows = [[button(label, f'bulk:{key}')] for key, label in BULK.items()]
+            return Screen(f'<b>Массовый пропуск</b> · {title}', keyboard(*rows, back), after, channel,
+                          view['visible'], view['expires_at'], by_time=by_time)
+        if mode == 'confirm':
+            count = await cases.skip(conn, scope, user, now, view['skip_ids'])
+            screen = await page(conn, channels, after, now, channel, by_time=by_time)
+            screen.text = f'Пропущено: {count} из {len(view["skip_ids"])}.\n\n' + screen.text
+            return screen
+        days = {'day': 1, 'week': 7}.get(mode)
+        ids = await cases.skip_snapshot(conn, scope, user, now,
+            visible=view['visible'] if mode == 'page' else None, before=now - timedelta(days=days) if days else None)
+        text = f'{title} · {BULK[mode]}\n\n'
+        confirm = []
+        if ids:
+            text += (f'Пропустить сообщений: {len(ids)}? Проверка завершится для всей команды. '
+                     'Оригиналы останутся в чатах. Отзыв модели не отправится.')
+            confirm = [button(f'Да, пропустить ({len(ids)})', 'bulk:confirm')]
+        else:
+            text += 'Нет подходящих сообщений.'
+        return Screen(text, keyboard(confirm, back), after, channel, deadline=now + timedelta(minutes=2),
+                      by_time=by_time, skip_ids=ids)
+    return save
 
 
 async def prepare(conn, dialog, telegram, settings, now):
@@ -116,6 +175,59 @@ async def prepare(conn, dialog, telegram, settings, now):
     if operation == 'outcome':
         return None
     return view, operation
+
+
+@dataclass
+class Advance:
+    view: dict
+    channels: list
+    settings: Settings | None
+    now: datetime
+    previous: dict | None = None
+
+    async def send(self, conn, telegram, user):
+        view = self.view
+        dialog = Dialog(user, 'next', view['message_id'], callback=True)
+        screen = await page(conn, self.channels, view['page_after'], self.now, view['channel'], by_time=view['by_time'])
+        if screen.ids:
+            view['page_after'] = screen.after
+            open_card = await card(conn, dialog, telegram, self.settings, self.now, view,
+                                   f'open:{screen.ids[0]}', self.channels)
+            async with conn.transaction():
+                opened = await open_card(conn, self.now)
+            if opened is None:
+                return
+            if isinstance(opened, Screen):
+                screen = opened
+        if self.previous:
+            row = self.previous
+            screen.text = f'#{row["id"]} · {render.closed(row)}\n\n' + screen.text
+            if row['feedback_due'] and row['feedback_due'] > self.now and row['expires_at'] > self.now:
+                screen.text += f'\n\nПричина для #{row["id"]} (необязательно):'
+                screen.markup['inline_keyboard'].extend(render.question(row, previous=True)['inline_keyboard'])
+        await display(conn, telegram, dialog, screen, self.now)
+
+
+async def previous(conn, dialog, telegram, settings, now, view, channels):
+    _, cid, code = dialog.command.split(':')
+    cid = int(cid)
+    user, mid = dialog.user, dialog.message_id
+    restore = None
+    if view['visible']:
+        restore = await card(conn, dialog, telegram, settings, now, view, f"r:{view['visible'][0]}:return", channels)
+
+    async def save(conn, now):
+        if not await current(conn, user, mid, view, now):
+            return None
+        row = await cases.get(conn, cid, user, now)
+        accepted = (row and row['primary_id'] in channels and
+                    await cases.answer(conn, cid, user, mid, code, now, previous=True))
+        screen = (await restore(conn, now) if restore else
+                  await page(conn, channels, view['page_after'], now, view['channel'], by_time=view['by_time']))
+        if isinstance(screen, Screen):
+            screen.text = ('Спасибо.' if accepted else 'Ответ недоступен.') + '\n\n' + screen.text
+        return screen
+    return save
 
 
 async def card(conn, dialog, telegram, settings, now, view, op, channels):
@@ -145,14 +257,12 @@ async def card(conn, dialog, telegram, settings, now, view, op, channels):
                 deadline = case['expires_at']
                 if case['context_snapshot'] and case['context_expires_at']:
                     deadline = min(deadline, case['context_expires_at'])
-            return Screen(text, markup, after, channel, [cid] if visible else [], deadline)
+            return Screen(text, markup, after, channel, [cid] if visible else [], deadline, by_time=view['by_time'])
 
         def stale():
             return result('Проверка уже завершена или сообщение изменилось.', keyboard([back, home]))
 
-        if not await (await conn.execute("""SELECT 1 FROM moderator_panels WHERE user_id=%s AND message_id=%s
-                AND revision=%s AND (expires_at IS NULL OR expires_at>%s) FOR UPDATE""",
-                (user, mid, view['revision'], now))).fetchone():
+        if not await current(conn, user, mid, view, now):
             return None
         row = await cases.get(conn, cid, user, now)
         if not row:
@@ -170,9 +280,8 @@ async def card(conn, dialog, telegram, settings, now, view, op, channels):
                    asking=false,sent_at=%s,delete_offered=%s,offered_revision=%s WHERE case_id=%s AND moderator_id=%s""",
                    (mid, now, bool(offer), offer and offer['revision'], cid, user))
         elif action == 'c':
-            accepted = await cases.answer(conn, cid, user, mid, parts[3], now)
-            return result('Спасибо.' if accepted else 'Ответ уже получен или время истекло.',
-                          keyboard([button('Следующее', 'next'), home]))
+            await cases.answer(conn, cid, user, mid, parts[3], now)
+            return Advance(view, channels, settings, now)
         elif action not in ('i', 'return'):
             choice = {'k': 'keep', 'a': 'acknowledge', 'p': 'confirm', 'd': 'confirm',
                       'y': 'delete', 'x': 'cancel'}[action]
@@ -191,21 +300,21 @@ async def card(conn, dialog, telegram, settings, now, view, op, channels):
                 await conn.execute("""UPDATE notifications SET confirm_token=NULL,confirm_until=NULL
                                       WHERE moderator_id=%s AND case_id=%s""", (user, cid))
             else:
-                row = await cases.get(conn, cid, user, now)
                 if choice == 'acknowledge':
-                    return result('Проверка завершена. Пост оставлен.', keyboard([button('Следующее', 'next'), home]))
-                markup = render.question(row)
-                markup['inline_keyboard'].append([back, home])
-                question = result(render.closed(row) + '\nУкажите причину или пропустите.', markup)
-                question.pending_delete = choice == 'delete'
-                return question
+                    return Advance(view, channels, settings, now)
+                row = await cases.get(conn, cid, user, now)
+                if choice == 'keep':
+                    return Advance(view, channels, settings, now, row)
+                waiting = result(render.closed(row), keyboard([back, home]))
+                waiting.pending_delete = True
+                return waiting
         if not row['actionable']:
             return stale()
         text, markup = render.card(row, details=action == 'i', delete=bool(offer), now=now)
         if not markup:
             markup = keyboard([button('‹ Назад', f'r:{cid}:return')])
         markup['inline_keyboard'].append([back, home])
-        return result(text, markup, True)
+        return result(points(row['score']) + ' · ' + text, markup, True)
     return save
 
 
@@ -233,7 +342,9 @@ async def display(conn, telegram, dialog, screen, now):
     async with conn.transaction():
         if current and current[0] != mid:
             await retire(conn, user, now)
-        if not any(key.get('callback_data', '').startswith('r:') for row in screen.markup['inline_keyboard'] for key in row):
+        card_visible = any(key.get('callback_data', '').startswith('r:')
+                           for row in screen.markup['inline_keyboard'] for key in row)
+        if not screen.pending_delete and not card_visible:
             await detach(conn, user, mid)
         # If interrupted before Telegram acknowledges the edit, retain the earlier
         # privacy deadline. A stale cleanup task still has to match this revision.
@@ -283,42 +394,30 @@ async def cleanup_once(pool, telegram, clock=utcnow):
     return 1
 
 
-async def result_once(pool, telegram, clock=utcnow):
-    """Refresh a pending deletion only while the matching question is on screen."""
+async def result_once(pool, telegram, clock=utcnow, *, settings=None):
+    """Advance only if the moderator is still waiting for this deletion."""
     async with pool.connection() as conn:
-        item = await (await conn.execute("""
-            SELECT p.user_id,p.message_id,p.revision,p.page_after,p.channel,n.case_id
-            FROM moderator_panels p JOIN notifications n ON n.moderator_id=p.user_id AND n.chat_message_id=p.message_id
-            JOIN moderation_actions a ON a.case_id=n.case_id
-            WHERE n.in_panel AND n.asking AND a.status NOT IN ('pending','sending')
-              AND p.actions->>0='outcome' AND p.check_at<=%s LIMIT 1
-        """, (clock(),))).fetchone()
-        if not item:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute("""
+                SELECT p.*,n.case_id FROM moderator_panels p JOIN notifications n
+                  ON n.moderator_id=p.user_id AND n.chat_message_id=p.message_id
+                JOIN moderation_actions a ON a.case_id=n.case_id
+                WHERE n.in_panel AND n.asking AND a.status NOT IN ('pending','sending')
+                  AND p.actions->>0='outcome' AND p.check_at<=%s LIMIT 1
+            """, (clock(),))
+            view = await cur.fetchone()
+        if not view:
             return 0
-        user, mid, rev, after, channel, cid = item
-        row = await cases.get(conn, cid, user, clock())
-        if row:
-            try:
-                await require_access(telegram, row['channel_id'], row['chat_id'], user)
-            except ApiError:
-                row = None
+        user = view['user_id']
+        channels = [primary_id(s) for s in await accessible(conn, telegram, user)]
         async with lock(user):
-            async with conn.transaction():
-                checked = await conn.execute("""SELECT 1 FROM moderator_panels WHERE user_id=%s AND revision=%s
-                                                FOR UPDATE""", (user, rev))
-                if not await checked.fetchone():
-                    return 1
-                if not row:
-                    await retire(conn, user, clock())
-                    return 1
-                markup = render.question(row)
-                markup['inline_keyboard'].append([button('‹ К очереди', f'page:{after}'), button('В меню', 'home')])
-                screen = Screen(render.closed(row) + '\nУкажите причину или пропустите.', markup, after, channel)
-                await screen.bind(conn, user, mid, clock())
-            try:
-                await telegram.edit(user, mid, screen.text, markup, parse_mode='HTML')
-            except ApiError as exc:
-                await retire(conn, user, clock())
-                if exc.status == 429:
-                    raise
+            now = clock()
+            if not await current(conn, user, view['message_id'], view, now):
+                return 1
+            row = await cases.get(conn, view['case_id'], user, now)
+            if not row or row['primary_id'] not in channels:
+                async with conn.transaction():
+                    await retire(conn, user, now)
+                return 1
+            await Advance(view, channels, settings, now, row).send(conn, telegram, user)
     return 1

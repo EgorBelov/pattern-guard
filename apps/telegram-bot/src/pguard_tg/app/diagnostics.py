@@ -1,6 +1,20 @@
 import asyncio
 
 from ..clients.common import ApiError
+from ..db.sources import connections as db
+
+
+async def accessible(conn, telegram, user):
+    sources = []
+    for source in await db.sources(conn, user=user):
+        if source["state"] == "disconnected":
+            continue
+        try:
+            await require_access(telegram, db.primary_id(source), source["discussion_chat_id"], user)
+        except ApiError:
+            continue
+        sources.append(source)
+    return sources
 
 
 async def check_telegram(telegram, settings):

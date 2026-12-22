@@ -127,8 +127,11 @@ def card(case, *, now=None, details=False, username=None, delete=False):
     lines += [kind + ': ' + short(case['body'], 700), '', *_explain(case, details)]
     # Telegram counts UTF-16 units after entity decoding. Never slice an escaped entity.
     raw = '\n'.join(lines)
-    if len(raw.encode('utf-16-le')) > 7900:
-        raw = raw.encode('utf-16-le')[:7896].decode('utf-16-le', 'ignore') + '…'
+    # The next card may share the panel with the previous outcome and feedback prompt.
+    budget = 7900 if details else 7400
+    encoded = raw.encode('utf-16-le')
+    if len(encoded) > budget:
+        raw = encoded[:budget - 4].decode('utf-16-le', 'ignore') + '…'
     action = button('Завершить проверку', f'r:{cid}:a') if post else button('Оставить', f'r:{cid}:k')
     link = None
     if isinstance(username, str) and re.fullmatch('[a-zA-Z0-9_]{5,32}', username):
@@ -159,14 +162,20 @@ def closed(case):
         if case['outcome'] != 'success' and str(case['chat_id']).startswith('-100'):
             text += f"\nhttps://t.me/c/{str(case['chat_id'])[4:]}/{case['message_id']}"
     else:
-        text = 'Уведомление закрыто.'
+        text = 'Проверка пропущена.' if case['decision'] == 'skip' else 'Уведомление закрыто.'
         if case['decision'] == 'keep':
             text = 'Сообщение оставлено.' if case['kind'] == 'chat_message' else 'Комментарий оставлен.'
     return text + f"\nРешение: модератор {case['decided_by']}."
 
 
-def question(case):
-    buttons = [button(label, f"r:{case['id']}:c:{code}") for code, label in OPTIONS[case['decision']].items()]
+def question(case, *, previous=False):
+    cid = case['id']
+    buttons = []
+    for code, label in OPTIONS[case['decision']].items():
+        if previous:
+            buttons.append(button(f'{label} · #{cid}', f'previous:{cid}:{code}'))
+        else:
+            buttons.append(button(label, f'r:{cid}:c:{code}'))
     return keyboard(*(buttons[i:i + 2] for i in range(0, len(buttons), 2)))
 
 

@@ -75,7 +75,8 @@ async def backfill(conn, now, *, case_id=None, user=None, channels=None):
 async def get(conn, cid, user, now, *, message=None):
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute("""
-            SELECT d.*,s.context_expires_at,c.decided_by,c.feedback_due,a.status AS outcome, (d.current_version AND d.expires_at>%s) AS actionable
+            SELECT d.*,review_score(d.result) AS score,s.context_expires_at,c.decided_by,c.feedback_due,
+                   a.status AS outcome, (d.current_version AND d.expires_at>%s) AS actionable
             FROM case_details d JOIN submissions s ON s.id=d.submission_id
             JOIN review_cases c ON c.id=d.id LEFT JOIN moderation_actions a ON a.case_id=d.id
             JOIN recipients r ON r.user_id=%s AND r.active AND r.private_chat_id=r.user_id
@@ -158,28 +159,34 @@ async def decide(conn, case, user, message, action, now, *, settings=None, token
     await conn.execute("""
         UPDATE review_cases SET status='resolved',decision=%s,decided_by=%s,decided_at=%s,feedback_due=%s WHERE id=%s
     """, (action, user, now, now if action == 'acknowledge' else now + timedelta(minutes=10), cid))
+    await close_notifications(conn, [cid], now)
+    return True
+
+
+async def close_notifications(conn, ids, now):
     await conn.execute("""
         UPDATE notifications SET needs_edit=delivery_status IN ('sent','sending'),next_at=%s,
                confirm_token=NULL,confirm_until=NULL,
                delivery_status=CASE WHEN delivery_status='pending' THEN 'cancelled' ELSE delivery_status END
-        WHERE case_id=%s
-    """, (now, cid))
-    return True
+        WHERE case_id=ANY(%s)
+    """, (now, ids))
 
 
-async def answer(conn, cid, user, mid, code, now):
+async def answer(conn, cid, user, mid, code, now, *, previous=False):
     await conn.execute('SELECT 1 FROM review_cases WHERE id=%s FOR UPDATE', (cid,))
-    row = await get(conn, cid, user, now, message=mid)
+    row = await get(conn, cid, user, now, message=None if previous else mid)
     if not row or code not in OPTIONS.get(row['decision'], {}) or not row['feedback_due']:
+        return False
+    if previous and row['decided_by'] != user:
         return False
     if min(row['feedback_due'], row['expires_at']) <= now:
         return False
     cur = await conn.execute("""
         INSERT INTO case_answers(case_id,question,author_id,answer,answered_at)
         SELECT case_id,%s,moderator_id,%s,%s FROM notifications
-        WHERE case_id=%s AND moderator_id=%s AND chat_message_id=%s AND asking AND NOT needs_edit
+        WHERE case_id=%s AND moderator_id=%s AND (%s OR (chat_message_id=%s AND asking AND NOT needs_edit))
         ON CONFLICT DO NOTHING
-    """, (row['decision'], code, now, cid, user, mid))
+    """, (row['decision'], code, now, cid, user, previous, mid))
     if not cur.rowcount:
         return False
     await conn.execute("UPDATE notifications SET needs_edit=true,next_at=%s WHERE case_id=%s AND delivery_status='sent'",
@@ -187,15 +194,49 @@ async def answer(conn, cid, user, mid, code, now):
     return True
 
 
-async def queue_page(conn, scope, now, after, size):
-    """Fetch one extra case in either direction to determine navigation."""
-    base = """ FROM case_details WHERE primary_id=ANY(%s) AND state='active'
-               AND current_version AND expires_at>%s """
-    prev = await (await conn.execute('SELECT id' + base + 'AND id<=%s ORDER BY id DESC LIMIT %s',
-                                     (scope, now, after, size + 1))).fetchall()
+OPEN = """ FROM case_details WHERE primary_id=ANY(%s) AND state='active'
+           AND current_version AND expires_at>%s """
+
+
+async def queue_page(conn, scope, now, after, size, *, by_time=False):
+    # The anchor may already be resolved by another moderator.
+    rank = '0::bigint' if by_time else 'coalesce(-review_score(result),1)'
+    anchor = 0
+    prev = []
+    if after:
+        if not by_time:
+            row = await (await conn.execute('SELECT review_score(result) FROM case_details WHERE id=%s',
+                                            (after,))).fetchone()
+            anchor = -row[0] if row and row[0] is not None else 1
+        prev = await (await conn.execute('SELECT id' + OPEN + f"""
+            AND ({rank},id)<=(%s,%s) ORDER BY {rank} DESC,id DESC LIMIT %s
+        """, (scope, now, anchor, after, size + 1))).fetchall()
     rows = await (await conn.execute("""
         SELECT id,kind,CASE WHEN kind='post' THEN channel_title ELSE group_title END,
-            chat_id,message_thread_id,body,expires_at,tg_date
-    """ + base + 'AND id>%s ORDER BY id LIMIT %s', (scope, now, after, size + 1))).fetchall()
+            chat_id,message_thread_id,body,expires_at,tg_date,review_score(result)
+    """ + OPEN + f""" AND (%s=0 OR ({rank},id)>(%s,%s)) ORDER BY {rank},id LIMIT %s""",
+        (scope, now, after, anchor, after, size + 1))).fetchall()
     earlier = prev[size][0] if len(prev) > size else 0
     return rows[:size], earlier, bool(prev), len(rows) > size
+
+
+async def skip_snapshot(conn, scope, user, now, *, visible=None, before=None):
+    row = await (await conn.execute('SELECT array_agg(id ORDER BY id)' + OPEN + """
+        AND %s=ANY(moderators) AND (%s::bigint[] IS NULL OR id=ANY(%s))
+        AND (%s::timestamptz IS NULL OR tg_date<%s)
+    """, (scope, now, user, visible, visible, before, before))).fetchone()
+    return row[0] or []
+
+
+async def skip(conn, scope, user, now, ids):
+    # Lock in the same order for overlapping confirmations, then recheck the live scope.
+    await conn.execute("SELECT id FROM review_cases WHERE id=ANY(%s) AND status='open' ORDER BY id FOR UPDATE",
+                       (ids,))
+    rows = await (await conn.execute("""
+        UPDATE review_cases SET status='resolved',decision='skip',decided_by=%s,decided_at=%s
+        WHERE status='open' AND id IN (SELECT id""" + OPEN + """
+            AND %s=ANY(moderators) AND id=ANY(%s)) RETURNING id
+    """, (user, now, scope, now, user, ids))).fetchall()
+    if rows:
+        await close_notifications(conn, [row[0] for row in rows], now)
+    return len(rows)
