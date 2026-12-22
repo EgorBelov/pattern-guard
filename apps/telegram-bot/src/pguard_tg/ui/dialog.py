@@ -66,6 +66,8 @@ def parse(update, *, rule_replies=False):
             and not text.lstrip().startswith(('/start ', '/start@'))):
         return Dialog(actor['id'], 'rule_input', message['message_id'],
                       {'mid': parent['message_id'], 'bot': parent['from'].get('id'), 'text': text})
+    if text == 'Отмена':
+        return Dialog(actor['id'], '/cancel', message['message_id'])
     if not isinstance(text, str) or not text.startswith('/') or len(text) > 256:
         return None
     return Dialog(actor['id'], re.sub(r'^(/\w+)@\w+(?=\s|$)', r'\1', text.strip()), message['message_id'])

@@ -22,11 +22,12 @@ def begin(pair, reviewer):
     request = secrets.randbelow(2**31 - 1) + 1
     pick = {'request_id': request, 'user_is_bot': False, 'max_quantity': 1}
     markup = {'keyboard': [[{'text': 'Выбрать человека', 'request_users': pick}],
-                           [{'text': '/teamlink'}, {'text': '/cancel'}]],
+                           [{'text': '/teamlink'}, {'text': 'Отмена'}]],
               'resize_keyboard': True, 'one_time_keyboard': True}
 
     async def save(conn, now):
-        await conn.execute('DELETE FROM team_requests WHERE owner_id=%s OR expires_at<=%s', (pair['owner_id'], now))
+        await conn.execute('DELETE FROM connection_requests WHERE user_id=%s', (pair['owner_id'],))
+        await conn.execute('DELETE FROM team_requests WHERE owner_id=%s', (pair['owner_id'],))
         await conn.execute("""
             INSERT INTO team_requests(owner_id,source_id,revision,request_id,reviewer,token,stage,expires_at)
             VALUES (%s,%s,%s,%s,%s,%s,'pick',%s)

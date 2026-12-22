@@ -41,13 +41,23 @@ def start_selection(user, pick_chat):
     token = secrets.randbelow(2**31 - 1) + 1
     markup = {'keyboard': [[{'text': f'Выбрать {name}', 'request_chat': {
         'request_id': token, 'chat_is_channel': not pick_chat, 'bot_is_member': True,
-    }}], [{'text': '/cancel'}]], 'resize_keyboard': True, 'one_time_keyboard': True}
+    }}], [{'text': 'Отмена'}]], 'resize_keyboard': True, 'one_time_keyboard': True}
 
     async def save(conn, now):
+        await conn.execute("DELETE FROM team_requests WHERE owner_id=%s AND stage='pick'", (user,))
         await db.begin(conn, user, token, now, pick_chat)
         return ('Назначьте бота администратором источника и связанной группы, если она есть. '
                 f'Выберите {name} в течение 5 минут. До подтверждения новые источники не обрабатываются.', markup)
     return save
+
+
+async def cancel_selection(conn, user):
+    result = await conn.execute("""
+        WITH source AS (DELETE FROM connection_requests WHERE user_id=%s RETURNING profile_id),
+             member AS (DELETE FROM team_requests WHERE owner_id=%s AND stage='pick' RETURNING owner_id)
+        SELECT EXISTS (SELECT FROM source WHERE profile_id IS NULL) OR EXISTS (SELECT FROM member)
+    """, (user, user))
+    return (await result.fetchone())[0]
 
 
 async def selection(conn, dialog, telegram, settings, guard, now):
@@ -58,9 +68,8 @@ async def selection(conn, dialog, telegram, settings, guard, now):
         return start_selection(user, command == 'connect_chat')
     if command == '/cancel':
         async def cancel(conn, now):
-            await conn.execute('DELETE FROM team_requests WHERE owner_id=%s', (user,))
-            await conn.execute('DELETE FROM connection_requests WHERE user_id=%s', (user,))
-            return 'Подключение отменено.', REMOVE
+            await cancel_selection(conn, user)
+            return 'Выбор отменён.', REMOVE
         return cancel
     shared = dialog.shared
     match = re.fullmatch(r'(confirm|cancel):([0-9]{1,10})', command)

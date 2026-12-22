@@ -8,7 +8,7 @@ from pguard_tg.db.sources import connections
 from pguard_tg.ui import audit, commands
 from pguard_tg.ui.editor.rule_lists import Prompt
 from pguard_tg.ui.review import panels
-from pguard_tg.ui.sources.connections import recheck
+from pguard_tg.ui.sources.connections import REMOVE, cancel_selection, recheck
 
 from .. import timing
 from ..clients.common import ApiError
@@ -181,14 +181,22 @@ async def apply_update(conn, settings, update, now, *, advance=False, handler=No
 
 
 async def respond(conn, telegram, user, update, response, now):
+    dialog = parse(update)
+    if dialog:
+        markup = (response[1] or {}) if isinstance(response, tuple) else {}
+        if dialog.command in ('shared', 'users_shared', '/teamlink'):
+            if 'inline_keyboard' in markup:
+                text = 'Источник выбран.' if dialog.command == 'shared' else 'Приглашение подготовлено.'
+                await telegram.send(user, text, REMOVE)
+        elif 'keyboard' not in markup and 'remove_keyboard' not in markup and await cancel_selection(conn, user):
+            await telegram.send(user, 'Выбор отменён.', REMOVE)
     if isinstance(response, panels.Screen):
-        return await panels.display(conn, telegram, parse(update), response, now)
+        return await panels.display(conn, telegram, dialog, response, now)
     if isinstance(response, Prompt):
         return await response.deliver(conn, telegram, user)
     if not isinstance(response, tuple):
         await response.send(conn, telegram, user)
         return
-    dialog = parse(update)
     if dialog:
         text, markup = response
         command = dialog.command.split(' ', 1)[0]
@@ -229,8 +237,6 @@ async def respond(conn, telegram, user, update, response, now):
             await telegram.clear_buttons(user, dialog.message_id)
         except ApiError:
             pass  # The single-use request has already been consumed.
-    if dialog and dialog.command in ('users_shared', '/teamlink') and response[1] and 'inline_keyboard' in response[1]:
-        await telegram.send(user, 'Приглашение подготовлено.', {'remove_keyboard': True})
     mid = await telegram.send(user, *response)
     if dialog and response[1] and 'inline_keyboard' in response[1] and (
             navigation or command in ('/start', 'home') or command.startswith(('q:', 'source:'))):

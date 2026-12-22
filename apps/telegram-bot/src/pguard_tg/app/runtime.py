@@ -168,7 +168,8 @@ async def serve(pool, owner, telegram, guard, settings, stop):
         await asyncio.sleep(60)
         async with pool.connection() as conn:
             await conn.execute('DELETE FROM rule_drafts WHERE expires_at<=now()')
-            await conn.execute('DELETE FROM team_requests WHERE expires_at<=now()')
+            # Telegram keeps the picker after expiry; its row has no candidate and marks the keyboard to remove.
+            await conn.execute("DELETE FROM team_requests WHERE expires_at<=now() AND stage<>'pick'")
         await recheck(pool, telegram, settings)
 
     async def notify():

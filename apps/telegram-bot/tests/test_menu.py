@@ -3,7 +3,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from pguard_tg.clients.common import ApiError
-from pguard_tg.ui import menu
+from pguard_tg.ui import menu, stream
 from pguard_tg.ui.review import cards
 from pguard_tg.ui.sources.connections import recheck
 from ui_support import CHANNEL, OWNER, UIFlow
@@ -13,6 +13,42 @@ class TestMenu(UIFlow):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         await self.connect()
+
+    async def test_leave_picker_by_menu_command_or_cancel(self):
+        await self.say('/start')
+        mid = len(self.sent)
+        await self.click('connect', mid=mid)
+        keys = self.sent[-1]['reply_markup']['keyboard']
+        self.assertEqual(keys[-1][0]['text'], 'Отмена')
+        await self.click('more', mid=mid)
+        self.assertEqual(self.sent[-1]['reply_markup'], {'remove_keyboard': True})
+        self.assertEqual(self.edits[-1]['message_id'], mid)
+        self.assertFalse(await self.rows('SELECT 1 FROM connection_requests'))
+        await self.click('connect_chat', mid=mid)
+        await self.say('Отмена')
+        self.assertEqual(self.sent[-1]['reply_markup'], {'remove_keyboard': True})
+        self.assertFalse(await self.rows('SELECT 1 FROM connection_requests'))
+        await self.click(f'c:{CHANNEL}:1:add_mod', mid=mid)
+        self.assertIn('Отмена', str(self.sent[-1]['reply_markup']['keyboard']))
+        self.now += timedelta(minutes=6)
+        await self.say('/pending')
+        self.assertEqual(self.sent[-2]['reply_markup'], {'remove_keyboard': True})
+        self.assertFalse(await self.rows('SELECT 1 FROM team_requests'))
+
+    async def test_pending_after_stream_opens_below_it(self):
+        await self.say('/help')
+        old = len(self.sent)
+        await self.click('/stream', mid=old)
+        await stream.refresh_once(self.pool, self.telegram, self.settings, self.clock)
+        feed = len(self.sent)
+        self.assertGreater(feed, old)
+        await self.say('/pending')
+        mid = self.edits[-1]['message_id']
+        self.assertGreater(mid, feed)
+        self.assertIn((old,), await self.rows('SELECT message_id FROM private_redactions'))
+        await self.click(self.rule_button('Обновить'), mid=mid)
+        self.assertEqual(self.edits[-1]['message_id'], mid)
+        self.assertEqual(len(self.sent), mid)
 
     async def test_native_commands_are_private_and_role_specific(self):
         reviewer = 444444444

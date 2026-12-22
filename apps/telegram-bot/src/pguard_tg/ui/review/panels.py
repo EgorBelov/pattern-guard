@@ -224,13 +224,15 @@ async def display(conn, telegram, dialog, screen, now):
     user = dialog.user
     current = await (await conn.execute('SELECT message_id FROM moderator_panels WHERE user_id=%s',
                                         (user,))).fetchone()
-    mid = current[0] if current else None
+    mid = current[0] if current and dialog.callback else None
     if dialog.command == 'digest' and dialog.message_id != mid:
         await conn.execute('''INSERT INTO private_redactions(user_id,message_id,next_at)
                               VALUES (%s,%s,%s) ON CONFLICT DO NOTHING''', (user, dialog.message_id, now))
     if mid is None:
         mid = await telegram.send(user, 'Загружаю очередь…')
     async with conn.transaction():
+        if current and current[0] != mid:
+            await retire(conn, user, now)
         if not any(key.get('callback_data', '').startswith('r:') for row in screen.markup['inline_keyboard'] for key in row):
             await detach(conn, user, mid)
         # If interrupted before Telegram acknowledges the edit, retain the earlier
