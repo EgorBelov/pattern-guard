@@ -9,7 +9,7 @@ __pycache__/
 .ruff_cache/
 build/
 dist/
-/graphify-out/
+/.codebase-memory/
 
 # Environment
 .env

@@ -1,0 +1,19 @@
+# Keep project guides, not prompt fragments, archives or raw data.
+*.md
+!/AGENTS.md
+!README.md
+!/docs/*.md
+!/docs/telegram-bot/*.md
+**/archive/
+/data/
+*.html
+*.csv
+*.xlsx
+*.jsonl
+*.txt
+*.pdf
+*.mdx
+*.markdown
+*.qmd
+.env.*
+!deploy/
