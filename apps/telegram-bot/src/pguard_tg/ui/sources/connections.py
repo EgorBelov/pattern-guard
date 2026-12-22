@@ -168,7 +168,12 @@ def switches(source):
         yield 'delete_chat', 'Удаление сообщений чата'
 
 
-AUTO = {'auto_comments': 'Автоудаление комментариев', 'auto_chat': 'Автоудаление переписки'}
+AUTO = {'auto_posts': 'Автоудаление постов',
+        'auto_comments': 'Автоудаление комментариев', 'auto_chat': 'Автоудаление переписки'}
+
+
+def supports_auto(pair, code):
+    return code.replace('auto_', 'delete_') in dict(switches(pair))
 
 
 def automation_blocker(pair, settings, code):
@@ -176,6 +181,8 @@ def automation_blocker(pair, settings, code):
         return 'Удаление выключено в конфигурации бота.'
     if pair['state'] != 'active':
         return 'Возобновите работу источника.'
+    if code == 'auto_posts' and not settings.behavior.moderate_channel_posts:
+        return 'Проверка постов выключена в конфигурации бота.'
     if code == 'auto_comments' and not settings.behavior.moderate_comments:
         return 'Проверка комментариев выключена в конфигурации бота.'
     if not pair[code.replace('auto_', 'moderate_')]:
@@ -215,17 +222,15 @@ def panel(pair, settings, notice=None, section="show", summary=()):
         return button(title, prefix + op)
 
     rows = []
-    supports_auto = pair['source_kind'] != 'channel'
     if section == 'show':
         rows = [[key('Что проверять', 'scope'), key('Правила', 'rules')],
                 [key('Команда', 'team'), key('Удаление', 'deletion')],
-                [key('Управление', 'manage')], [button('‹ К источнику', f'source:{cid}')]]
-        if supports_auto:
-            rows.insert(2, [key('Автоудаление', 'automation')])
+                [key('Автоудаление', 'automation')], [key('Управление', 'manage')],
+                [button('‹ К источнику', f'source:{cid}')]]
     elif section == 'automation':
         lines.append('\n<b>Автоудаление</b>')
         for code, title in AUTO.items():
-            if code == 'auto_comments' and not pair['discussion_chat_id']:
+            if not supports_auto(pair, code):
                 continue
             blocker = automation_blocker(pair, settings, code)
             if blocker:
@@ -235,7 +240,7 @@ def panel(pair, settings, notice=None, section="show", summary=()):
                 rows.append([key(f'{title}: {state}', code)])
         lines.extend(['\n<b>Правила по уровням</b>', *summary,
                       '«Удалить» действует только для новых сообщений при включённом автоудалении. '
-                      'При сомнении модели нужна ручная проверка. Посты не удаляются автоматически.'])
+                      'При сомнении модели нужна ручная проверка.'])
         rows.extend([[key('Изменить правила', 'edit_rules')], [key('Настроить разрешения', 'deletion')],
                      [key('Что проверять', 'scope')]])
     elif section == 'manage':
@@ -247,8 +252,7 @@ def panel(pair, settings, notice=None, section="show", summary=()):
                 rows.append([key(f"{title}: {'✅ вкл' if pair[code] else '◻ выкл'}", code)])
     if section == 'deletion':
         lines.append('Ручное удаление требует подтверждения.')
-        if supports_auto:
-            rows.append([key('Автоудаление', 'automation')])
+        rows.append([key('Автоудаление', 'automation')])
     if section != 'show':
         rows.append([key('‹ Настройки', 'show')])
     return '\n'.join(lines), keyboard(*rows)
@@ -286,7 +290,7 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
     if op in ('show', 'scope', 'deletion', 'manage'):
         return reply(*panel(pair, settings, section=op))
     if op == 'automation' or op in AUTO:
-        if pair['source_kind'] == 'channel' or (op == 'auto_comments' and not pair['discussion_chat_id']):
+        if op in AUTO and not supports_auto(pair, op):
             return reply(DENIED)
         summary = await automation_rules(pair, guard)
         if op == 'automation' or (grant and pair[op]):
@@ -348,7 +352,8 @@ async def manage(conn, dialog, telegram, settings, guard, now=None):
                                   'Изменения правил также будут действовать автоматически. Модель может ошибиться.'])
                 return reply(text, keyboard([button('Да, включить автоудаление', rules.link(pair, 'grant_' + op))],
                                             [button('‹ Автоудаление', rules.link(pair, 'automation'))]))
-            await inspect_saved(telegram, settings, pair, user, comments=True)
+            await inspect_saved(telegram, settings, pair, user, posts=op == 'auto_posts',
+                                comments=op != 'auto_posts')
         fields = {op: None if pair[op] else now}
     elif op in ('pause', 'resume', 'off'):
         fields = {'state': {'pause': 'paused', 'resume': 'active', 'off': 'disconnected'}[op],

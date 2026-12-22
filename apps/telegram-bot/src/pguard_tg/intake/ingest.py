@@ -93,7 +93,8 @@ async def _ingest(conn, scope, message, update_id, now, stamp):
             skip = 'disabled'
     elif (root and not scope.comments) or (message.kind == 'chat_message' and not scope.chat):
         skip = skip or 'disabled'
-    since = {'chat_message': scope.auto_chat, 'comment': scope.auto_comments}.get(message.kind)
+    since = {'post': scope.auto_posts, 'comment': scope.auto_comments,
+             'chat_message': scope.auto_chat}.get(message.kind)
     auto = scope.auto_revision if since and message.date > since else None
     row = await inbox.insert_message(conn, message, version + 1, f'{chat}:{update_id}', message.parent,
                                      root, skip, now, scope.retention_days, pending_chat=pending and scope.chat,

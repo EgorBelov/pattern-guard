@@ -81,7 +81,7 @@ class TestMigrations(DatabaseCase):
         await migrate(self.url, previous)
         await self.conn.execute("INSERT INTO connections(channel_id,discussion_chat_id,state) VALUES(-1,-2,'legacy')")
         await migrate(self.url)
-        self.assertEqual(await self.rows('SELECT auto_chat,auto_comments FROM sources'), [(None, None)])
+        self.assertEqual(await self.rows('SELECT auto_chat,auto_comments,auto_posts FROM sources'), [(None, None, None)])
 
     async def test_scores_only_upgrade_matches_card_and_executor(self):
         previous = Path(self.enterContext(tempfile.TemporaryDirectory()))

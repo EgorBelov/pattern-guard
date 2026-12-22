@@ -5,13 +5,49 @@ from pguard_tg.db.review import actions, automatic
 from pydantic import SecretStr
 from pguard_tg.queue import feedback
 from test_delete import DeleteFlow
-from ui_support import CHANNEL, SCORES_ONLY
+from ui_support import CHANNEL, GROUP, OWNER, SCORES_ONLY, SECOND
 
 CERTAIN = dict(schema_version='7', prompt_version='26', model='GigaChat/GigaChat-4-708B-A41', provider='gigachat', model_calls=1,
                reason='moderation_signal', recommendation='review', confidence='certain',
                matched_signals=['spam'], signals=dict(SCORES_ONLY['signals'], needs_context=False,
                evidence=[dict(signal='spam', quote='тест')]))
 ACTION_DELETE = dict(CERTAIN, action='delete')
+
+
+class PostAutomationTests(DeleteFlow):
+    async def enable_posts(self, channel):
+        await self.click(f'c:{channel}:1:delete_posts')
+        await self.click(self.rule_button('Да, разрешить'))
+        await self.click(self.rule_button('Автоудаление'))
+        await self.click(self.rule_button('Автоудаление постов'))
+        self.assertFalse(await self.rows('SELECT 1 FROM sources WHERE auto_posts IS NOT NULL'))
+        await self.click(self.rule_button('Да, включить автоудаление'))
+        self.assertEqual(await self.rows('SELECT channel_id FROM sources WHERE auto_posts IS NOT NULL'), [(channel,)])
+
+    async def test_standalone_channel(self):
+        self.links[SECOND] = None
+        await self.connect(SECOND)
+        self.settings.behavior.moderate_comments = False
+        await self.enable_posts(SECOND)
+        await self.review(post=True, channel=SECOND, verdict=ACTION_DELETE)
+        self.assertFalse(await self.execute())
+        await self.conn.execute("UPDATE sources SET auto_posts=auto_posts-interval '1 hour'")
+        await self.review(post=True, channel=SECOND, mid=43, verdict=ACTION_DELETE)
+        self.job = await self.scalar('SELECT result FROM submissions WHERE message_id=43')
+        await self.execute()
+        self.assertEqual(self.deletes, [{'chat_id': SECOND, 'message_id': 43}])
+
+    async def test_pair_revoke_before_execution(self):
+        self.denied.add((GROUP, OWNER))
+        await self.enable_posts(CHANNEL)
+        await self.conn.execute("UPDATE sources SET auto_posts=auto_posts-interval '1 hour'")
+        await self.review(post=True, verdict=ACTION_DELETE)
+        self.assertTrue(await self.scalar("SELECT automatic FROM moderation_actions WHERE status='pending'"))
+        await self.click(f'c:{CHANNEL}:3:moderate_posts')
+        self.assertIsNone(await self.scalar('SELECT auto_posts FROM sources'))
+        await self.execute()
+        self.assertFalse(self.deletes)
+        self.assertEqual(await self.scalar('SELECT status FROM review_cases'), 'open')
 
 
 class AutomaticTests(DeleteFlow):

@@ -17,15 +17,18 @@ async def recover(conn, now):
                           WHERE delete_offered AND delivery_status='sent'""")
 
 
+def _enabled(row, behavior):
+    return {'post': behavior.moderate_channel_posts, 'comment': behavior.moderate_comments,
+            'chat_message': True}[row['kind']]
+
+
 async def target(conn, cid, now, settings, *, user=None, pending=False):
     if not settings or not settings.behavior.deletion_enabled:
         return None
     if pending and await (await conn.execute(
             "SELECT 1 FROM moderation_actions WHERE case_id=%s AND automatic", (cid,))).fetchone():
         row = await automatic.target(conn, cid, now, pending=True)
-        if row and (row['kind'] == 'chat_message' or settings.behavior.moderate_comments):
-            return row
-        return None
+        return row if row and _enabled(row, settings.behavior) else None
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute('''
             SELECT t.* FROM moderation_targets t
@@ -41,9 +44,7 @@ async def target(conn, cid, now, settings, *, user=None, pending=False):
         row = await cur.fetchone()
     if not row or (row['decided_by'] if pending else user) not in row['allowed']:
         return None
-    enabled = {'post': settings.behavior.moderate_channel_posts, 'comment': settings.behavior.moderate_comments,
-               'chat_message': True}[row['kind']]
-    return row if enabled else None
+    return row if _enabled(row, settings.behavior) else None
 
 
 async def finish(conn, cid, status, now, error=None):

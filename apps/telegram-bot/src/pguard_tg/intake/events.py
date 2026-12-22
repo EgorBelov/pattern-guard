@@ -23,6 +23,7 @@ class IntakeScope:
     auto_revision: int | None = None
     auto_comments: datetime | None = None
     auto_chat: datetime | None = None
+    auto_posts: datetime | None = None
 
 
 @dataclass(frozen=True)

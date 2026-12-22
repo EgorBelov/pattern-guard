@@ -52,7 +52,7 @@ async def scoped_settings(conn, settings, chat):
         role=source['role'], chat_type=source['chat_type'], profile_id=source['profile_id'],
         profile_source_key=source['profile_source_key'], profile_version_id=source['profile_version_id'],
         auto_revision=source["revision"] if behavior.deletion_enabled else None,
-        auto_comments=source["auto_comments"], auto_chat=source["auto_chat"],
+        auto_posts=source["auto_posts"], auto_comments=source["auto_comments"], auto_chat=source["auto_chat"],
         retention_days=behavior.retention_days, chat=source['moderate_chat'],
         posts=behavior.moderate_channel_posts and source['moderate_posts'],
         comments=behavior.moderate_comments and source['moderate_comments'],

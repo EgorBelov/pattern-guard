@@ -206,7 +206,10 @@ class TestSourceModeration(DeleteFlow):
         self.links[SECOND] = None
         await self.connect(SECOND)
         await self.click(f'c:{SECOND}:1:show')
-        self.assertNotIn('Автоудаление', str(self.edits[-1]))
+        await self.click(self.rule_button('Автоудаление'))
+        self.assertIn('Автоудаление постов', self.edits[-1]['text'])
+        self.assertNotIn('Автоудаление комментариев', str(self.edits[-1]))
+        self.assertNotIn('Автоудаление переписки', str(self.edits[-1]))
         await self.click(f'c:{SECOND}:1:delete_posts')
         await self.click(self.rule_button('Да, разрешить'))
         await self.card(post=True, channel=SECOND)
