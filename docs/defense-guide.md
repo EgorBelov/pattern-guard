@@ -1,8 +1,12 @@
 # Pattern Guard: памятка к защите
 
-Срез на 20 декабря 2026 года. [Открыть презентацию](defense-presentation.html) локально в браузере. Стрелки переключают слайды, **N** открывает заметки, **F** — полноэкранный режим. В печать идут все слайды без заметок. Для переходов к исходникам и Markdown сохраните структуру репозитория.
+[Показ](defense-presentation.html): стрелки переключают 11 основных слайдов, **F** включает полный экран. В меню «Слайды» есть дополнительный раздел. Кнопка «К выступлению» возвращает на последний основной слайд. В печать идёт основной маршрут.
 
-**Короткое выступление:** [актуальность](defense-presentation.html#relevance) → [цель и задачи](defense-presentation.html#goals) → [пример](defense-presentation.html#why) → [бот](defense-presentation.html#telegram) → [архитектура](defense-presentation.html#architecture) → [качество отбора](defense-presentation.html#coverage) → [нагрузка](defense-presentation.html#latency) → [команда](defense-presentation.html#team) → [ошибка](defense-presentation.html#mistake) → [общий слой модерации](defense-presentation.html#moderation) → [заключение](defense-presentation.html#conclusion).
+[Подготовка](defense-presentation.html?prepare): все 22 слайда, **N** открывает заметки. Печать — все слайды без заметок. [Вопросы к преподавателю](defense-questions.html).
+
+**Основной маршрут:** титул → актуальность → цель и задачи → [пример](defense-presentation.html#why) → [архитектура](defense-presentation.html#architecture) → [качество отбора](defense-presentation.html#coverage) → нагрузка → команда → архитектурная ошибка и решение → заключение → благодарность.
+
+**Почему GigaChat?** У DeepSeek было 63 попадания против 56 у GigaChat B. Архив ответов позволяет сравнить отбор, но не проверить текущую обработку отказов и нагрузку. Для этих испытаний использовали живой API GigaChat. Это выбор стенда, не вывод о лучшем провайдере. Результат 56/79 относится к лимиту 1 500 токенов; 376/400 при 2 500 — покрытие, не точность.
 
 ## Один пример от входа до решения
 
