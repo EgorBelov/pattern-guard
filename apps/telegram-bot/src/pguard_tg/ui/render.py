@@ -51,6 +51,7 @@ def _label(code):
 
 
 CHECK_ERRORS = {
+    'provider_connect_timeout': 'Не удалось вовремя установить соединение с сервисом модели.',
     'provider_timeout': 'Ответ от модели не получен вовремя.',
     'provider_connection': 'Не удалось подключиться к сервису модели.',
     'provider_http_429': 'Сервис модели временно ограничил число запросов.',
@@ -82,9 +83,11 @@ def _explain(case, details):
             rule = _mapping(rule)
             lines.append(f"{RULES.get(short(rule.get('kind')), 'Правило')}: {short(rule.get('value'), 120)}")
     else:
-        if schema == '9':
+        if schema in ('9', '13'):
             lines.append('GigaChat вернул только оценки, без цитат.')
         signals = _mapping(verdict.get('signals'))
+        if schema == '11' and verdict.get('prompt_version') == 'none':
+            lines.append('Все классы выключены. Модель не вызывалась.')
         lines.append(REASONS.get(short(verdict.get('reason')), 'Нужна ручная проверка'))
         matched = _items(verdict.get('matched_signals'))
         codes = list(LABELS) + [k for k, v in signals.items() if k not in LABELS and type(v) is int][:6]
@@ -96,7 +99,7 @@ def _explain(case, details):
         if words:
             lines.append('Стоп-слова: ' + ', '.join(short(w, 42) for w in words[:6]))
         refinement = _mapping(verdict.get('refinement'))
-        if schema == '8' and refinement:
+        if schema in ('8', '12') and refinement:
             labels = ', '.join(map(_label, _items(refinement.get('classes'))[:6]))
             status = {'resolved': 'завершено', 'unresolved': 'остались сомнения', 'failed': 'ошибка'}
             lines.append(f"Уточнение ({labels}): {status.get(short(refinement.get('status')), 'неизвестно')}")
@@ -142,7 +145,6 @@ def card(case, *, now=None, details=False, username=None, delete=False):
     lines += [kind + ': ' + short(case['body'], 700), '', *_explain(case, details)]
     # Telegram counts UTF-16 units after entity decoding. Never slice an escaped entity.
     raw = '\n'.join(lines)
-    # The next card may share the panel with the previous outcome and feedback prompt.
     budget = 7900 if details else 7400
     encoded = raw.encode('utf-16-le')
     if len(encoded) > budget:
@@ -183,14 +185,11 @@ def closed(case):
     return text + f"\nРешение: модератор {case['decided_by']}."
 
 
-def question(case, *, previous=False):
+def question(case):
     cid = case['id']
     buttons = []
     for code, label in OPTIONS[case['decision']].items():
-        if previous:
-            buttons.append(button(f'{label} · #{cid}', f'previous:{cid}:{code}'))
-        else:
-            buttons.append(button(label, f'r:{cid}:c:{code}'))
+        buttons.append(button(label, f'r:{cid}:c:{code}'))
     return keyboard(*(buttons[i:i + 2] for i in range(0, len(buttons), 2)))
 
 

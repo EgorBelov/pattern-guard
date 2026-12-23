@@ -20,6 +20,23 @@ KEY = 'synthetic-only-' * 3
 
 
 class Boundaries(unittest.TestCase):
+    def test_partial_preview_requires_scores_for_both_policies(self):
+        from moderation.preview import estimate
+        from test_stats import PARTIAL
+        from test_politics import annotated
+
+        profiles = ProfileStore({'topic': Profile(attention={'politics': {'enabled': True}})})
+        base, topic = profiles.resolve('default'), profiles.resolve('topic')
+        verdict = dict(schema_version='11', registry_digest=REGISTRY.digest, signals=PARTIAL, provider='mock',
+                       model='mock', reason='no_violation_signal', profile_id=base.id, profile_digest=base.digest,
+                       recommendation='allow')
+        rows = [dict(text='выборы', context_expected=True, verdict=verdict)]
+        self.assertEqual(estimate(rows, base, base)['eligible'], 1)
+        self.assertEqual(estimate(rows, base, topic)['excluded'], 1)
+        self.assertEqual(estimate(rows, topic, base)['excluded'], 1)
+        verdict.update(schema_version='7', signals=dict(annotated(1, 'выборы'), needs_context=True))
+        self.assertEqual(estimate(rows, topic, base)['removed'], 1)
+
     def test_all_thresholds(self):
         base = ProfileStore().resolve('default')
         for item in REGISTRY.classes:
@@ -111,7 +128,7 @@ class Management(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         verdict = response.json()
         self.assertEqual((verdict.get('action'), verdict.get('confidence'), verdict.get('prompt_version')),
-                         ('skip', None, '18'))
+                         ('skip', None, '34'))
 
         def sample(signals, confidence=None):
             payload = dict(schema_version='7', registry_digest=REGISTRY.digest, signals=signals,
@@ -219,6 +236,6 @@ class Management(unittest.IsolatedAsyncioTestCase):
             result = await self.call('preview', data)
         self.assertEqual(result['eligible'], 6, 'invalid preview sample included')
         self.assertEqual(result['excluded'], 6)
-        self.assertEqual((result['before'], result['after'], result['added'], result['removed']), (3, 4, 2, 1))
+        self.assertEqual((result['before'], result['after'], result['added'], result['removed']), (2, 3, 2, 1))
         self.assertFalse((await self.call('history', {}))['versions'])
         await self.call('preview', dict(data, samples=[{}]*101), 422)

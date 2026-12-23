@@ -7,13 +7,19 @@ from psycopg.rows import dict_row
 def eligible(verdict):
     if not isinstance(verdict, dict):
         return False
+    if verdict.get('schema_version') == '11':
+        scores = verdict.get('signals')
+        matched = verdict.get('matched_signals')
+        if not (isinstance(scores, dict) and isinstance(matched, list) and matched
+                and all(isinstance(code, str) and type(scores.get(code)) is int and scores[code] > 0 for code in matched)):
+            return False
     if verdict.get('action') is not None:
         # New profiles carry the owner's per-level decision. The one-pass
         # verdict must still prove certainty and enough context; configured
         # LLM retries may make model_calls larger than one.
         scores = verdict.get('signals')
         return (
-            verdict.get('schema_version') == '7'
+            verdict.get('schema_version') in ('7', '11')
             and verdict.get('action') == 'delete'
             and verdict.get('provider') != 'mock'
             and verdict.get('recommendation') == 'review'
@@ -25,7 +31,7 @@ def eligible(verdict):
             and scores.get('needs_context') is False
         )
     if not (
-        verdict.get('schema_version') == '7' and verdict.get('prompt_version') in ('26', '27')
+        verdict.get('schema_version') in ('7', '11') and verdict.get('prompt_version') in ('26', '27', '42')
         and verdict.get('model') == 'GigaChat/GigaChat-4-708B-A41'
         and verdict.get('provider') == 'gigachat' and verdict.get('confidence') == 'certain'
         and verdict.get('reason') == 'moderation_signal' and verdict.get('recommendation') == 'review'

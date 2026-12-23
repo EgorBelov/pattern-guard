@@ -1,6 +1,6 @@
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -64,6 +64,17 @@ class Registry:
     classes: tuple[ClassDefinition, ...]
     fragments: tuple[str, ...]
     legacy_digest: str
+
+    def select(self, codes: tuple[str, ...]) -> "Registry":
+        """Keep the source snapshot identity and canonical order for a request subset."""
+        if codes == self.codes:
+            return self
+        selected = set(codes)
+        if not selected or not selected.issubset(self.codes):
+            raise ValueError('invalid class selection')
+        classes, fragments = zip(*((item, text) for item, text in zip(self.classes, self.fragments, strict=True)
+                                   if item.code in selected))
+        return replace(self, classes=classes, fragments=fragments)
 
     @property
     def compatible_digests(self) -> tuple[str, str]:

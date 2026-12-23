@@ -77,6 +77,8 @@ async def load_estimate(conn, source, draft, guard, body, hours, now, settings):
         raise ApiError('api_protocol')
     lines = [f'<b>Оценка за {hours} ч</b> · ' + ('последние 100' if len(samples) > 100 else f"выборка: {result['total']}"),
              f"Пригодно: {result['eligible']}, исключено: {result['excluded']}."]
+    if result['excluded']:
+        lines.append('Если класс раньше не проверялся, его оценка неизвестна. Такие записи для новых правил не учитываются.')
     if result['eligible']:
         names = {'skip': 'Пропуск', 'review': 'Проверка', 'delete': 'Удаление'}
         lines.append('; '.join(f"{names[k]}: {counts['before_actions'][k]} → {counts['after_actions'][k]}"

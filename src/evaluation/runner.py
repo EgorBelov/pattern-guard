@@ -63,7 +63,7 @@ async def run(
         for message in requests:
             await asyncio.sleep(gateway.limiter.cooldown_remaining())
             try:
-                verdict = await classify_message(gateway, message, profiles)
+                verdict = await classify_message(gateway, message, profiles, all_classes=True)
             except InvalidModelOutput:
                 outcomes.append(Outcome({}, error="invalid_model_output"))
             except ProviderFailure as exc:

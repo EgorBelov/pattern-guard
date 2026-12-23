@@ -59,7 +59,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_gigachat_filters_persist_and_do_not_repeat(self):
         calls = []
-        scores = dict(profanity=1, negative_intensity=0, spam=0, harassment=0, politics=0, identity_attack=0)
+        scores = dict(profanity=1, spam=0, harassment=0)
 
         def handle(request):
             calls.append(1)
@@ -91,8 +91,9 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(len(calls), 1)
                         else:
                             self.assertEqual(job['status'], 'completed')
-                            self.assertEqual(job['verdict']['schema_version'], '9')
-                            self.assertEqual(job['verdict']['signals'], scores)
+                            self.assertEqual(job['verdict']['schema_version'], '13')
+                            self.assertEqual(job['verdict']['signals'], dict(scores, negative_intensity=None,
+                                                                             politics=None, identity_attack=None))
                             self.assertEqual(job['verdict']['recommendation'], 'review')
                         repeated = await client.post('/v1/messages', headers=AUTHORIZATION, json=event)
                         self.assertEqual(repeated.json(), accepted.json())
@@ -141,8 +142,9 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
                         break
                     await asyncio.sleep(0.1)
             verdict = job["verdict"]
-            self.assertEqual(verdict["signals"].pop("politics"), 0)
-            self.assertEqual(verdict["signals"].pop("identity_attack"), 0)
+            self.assertIsNone(verdict["signals"].pop("politics"))
+            self.assertIsNone(verdict["signals"].pop("identity_attack"))
+            verdict["signals"]["negative_intensity"] = 0
             verdict.update(schema_version="3", prompt_version="2")
             async with app.state.storage.pool.connection() as conn:
                 await conn.execute("UPDATE pg_jobs SET verdict = %s WHERE id = %s", (Jsonb(verdict), UUID(job_id)))

@@ -9,7 +9,7 @@ from llm.config import LLMSettings
 from llm.gateway import Gateway
 from moderation.profile import ProfileStore
 from storage.postgres import Storage
-from test_stats import AUTH, SIGNALS, response, with_provider
+from test_stats import AUTH, DEFAULT_SIGNALS, response, with_provider
 from utils.masking import mask_texts
 from worker.runner import process_job
 
@@ -66,7 +66,7 @@ class MaskingGatewayTests(unittest.IsolatedAsyncioTestCase):
             data = json.loads(json.loads(request.content)["messages"][1]["content"])
             sent.append(data)
             return response(json.dumps({
-                **SIGNALS, "spam": 1,
+                **DEFAULT_SIGNALS, "spam": 1,
                 "evidence": [dict(signal="spam", source_id="message",
                                   quote="PHONE_1" if len(sent) == 1 else "звони  <PHONE_1>")],
             }))
@@ -95,7 +95,7 @@ class MaskingGatewayTests(unittest.IsolatedAsyncioTestCase):
             data = json.loads(json.loads(request.content)["messages"][1]["content"])
             self.assertEqual(data, {"message": {"message_id": "message", "text": "<PERSON_1>, ты идиот."}})
             return response(json.dumps({
-                **SIGNALS, "harassment": 1,
+                **DEFAULT_SIGNALS, "harassment": 1,
                 "evidence": [dict(signal="harassment", source_id="message", quote="<PERSON_1>, ты идиот")],
             }))
 

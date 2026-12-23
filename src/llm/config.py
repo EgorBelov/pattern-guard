@@ -86,6 +86,7 @@ class LLMSettings:
     max_rps: int | None = None
     max_retries: int = 2
     retry_delay: float = 1.0
+    connect_timeout: int | None = None
 
     @property
     def max_calls_per_message(self) -> int:
@@ -96,7 +97,7 @@ class LLMSettings:
 
     @property
     def message_lease_seconds(self) -> float:
-        return self.max_calls_per_message * (self.timeout + self.retry_delay) + 10
+        return self.max_calls_per_message * (self.timeout + (self.connect_timeout or 0) + self.retry_delay) + 10
 
     @classmethod
     def from_env(cls, *, model_override: str | None = None):
@@ -157,7 +158,8 @@ class LLMSettings:
             adaptive_concurrency=adaptive,
             max_rps=env_int("LLM_MAX_RPS", None, 1),
             max_retries=env_int("LLM_MAX_RETRIES", 2, 0, 10),
-            retry_delay=bounded_seconds("LLM_RETRY_DELAY_SECONDS", 1.0, 300.0),
+            retry_delay=bounded_seconds("LLM_RETRY_DELAY_SECONDS", 3.0 if provider == "gigachat" else 1.0, 300.0),
+            connect_timeout=env_int("LLM_CONNECT_TIMEOUT_SECONDS", 10 if provider == "gigachat" else None, 1, 120),
             prompt_injection_guard=env_switch("PGUARD_PROMPT_INJECTION_GUARD"),
             refinement_enabled=refinement, refinement_model=refinement_model,
         )

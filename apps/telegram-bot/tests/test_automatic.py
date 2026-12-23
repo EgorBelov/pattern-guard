@@ -16,8 +16,16 @@ ACTION_DELETE = dict(CERTAIN, action='delete')
 
 
 class LegacyPromptTests(unittest.TestCase):
+    def test_partial_delete_requires_evaluated_matches(self):
+        partial = dict(ACTION_DELETE, schema_version='11', prompt_version='42',
+                       signals=dict(spam=1, politics=None, needs_context=False))
+        self.assertTrue(automatic.eligible(partial))
+        for change in (dict(matched_signals=[]), dict(matched_signals=['politics']), dict(model_calls=0),
+                       dict(provider='mock'), dict(schema_version='12'), dict(schema_version='13')):
+            self.assertFalse(automatic.eligible({**partial, **change}))
+
     def test_only_known_single_pass_prompts(self):
-        for version in ('26', '27'):
+        for version in ('26', '27', '42'):
             self.assertTrue(automatic.eligible(dict(CERTAIN, prompt_version=version)))
             self.assertFalse(automatic.eligible(dict(CERTAIN, prompt_version=version, confidence='uncertain')))
         self.assertFalse(automatic.eligible(dict(CERTAIN, prompt_version='unknown')))

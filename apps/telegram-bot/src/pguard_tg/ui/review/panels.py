@@ -188,6 +188,13 @@ class Advance:
     async def send(self, conn, telegram, user):
         view = self.view
         dialog = Dialog(user, 'next', view['message_id'], callback=True)
+        row = self.previous
+        if row and row['feedback_due'] and min(row['feedback_due'], row['expires_at']) > self.now:
+            text = f'#{row["id"]} · {render.closed(row)}\n\nУкажите причину решения или нажмите «Пропустить».'
+            screen = Screen(text, render.question(row), view['page_after'], view['channel'],
+                            deadline=min(row['feedback_due'], row['expires_at']), by_time=view['by_time'])
+            await display(conn, telegram, dialog, screen, self.now)
+            return
         screen = await page(conn, self.channels, view['page_after'], self.now, view['channel'], by_time=view['by_time'])
         if screen.ids:
             view['page_after'] = screen.after
@@ -199,16 +206,13 @@ class Advance:
                 return
             if isinstance(opened, Screen):
                 screen = opened
-        if self.previous:
-            row = self.previous
+        if row:
             screen.text = f'#{row["id"]} · {render.closed(row)}\n\n' + screen.text
-            if row['feedback_due'] and row['feedback_due'] > self.now and row['expires_at'] > self.now:
-                screen.text += f'\n\nПричина для #{row["id"]} (необязательно):'
-                screen.markup['inline_keyboard'].extend(render.question(row, previous=True)['inline_keyboard'])
         await display(conn, telegram, dialog, screen, self.now)
 
 
 async def previous(conn, dialog, telegram, settings, now, view, channels):
+    # Panels issued before the separate feedback screen still carry previous: callbacks.
     _, cid, code = dialog.command.split(':')
     cid = int(cid)
     user, mid = dialog.user, dialog.message_id

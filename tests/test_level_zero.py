@@ -10,7 +10,7 @@ from moderation.level_zero import match_local_rules
 from moderation.profile import Profile, ProfileStore
 from storage.postgres import Storage
 from storage.queue.codec import decode_job_result
-from test_stats import AUTH, SIGNALS, response, with_provider
+from test_stats import AUTH, DEFAULT_SIGNALS, PARTIAL, response, with_provider
 from worker.runner import process_job
 
 
@@ -140,7 +140,7 @@ class LevelZeroTests(unittest.IsolatedAsyncioTestCase):
             ("legacy", "Наш промокод активен", "stop_word"),
             ("no-stop-words", "Наш промокод активен", "no_violation_signal"),
         )
-        async with with_provider(lambda _: response(json.dumps(SIGNALS))) as client:
+        async with with_provider(lambda _: response(json.dumps(DEFAULT_SIGNALS))) as client:
             for profile_id, text, reason in cases:
                 with self.subTest(profile=profile_id):
                     message = {
@@ -151,9 +151,9 @@ class LevelZeroTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result.status_code, 200, result.text)
                     verdict = result.json()
                     self.assertEqual(verdict["reason"], reason)
-                    self.assertEqual(verdict["signals"], SIGNALS)
+                    self.assertEqual(verdict["signals"], PARTIAL)
                     self.assertEqual(verdict["model_calls"], 1)
-                    self.assertEqual(verdict["schema_version"], "7")
+                    self.assertEqual(verdict["schema_version"], "11")
                     storage = AsyncMock(spec=Storage)
                     await process_job(storage, app.state.gateway, self.profiles, {
                         "id": uuid4(), "attempts": 1, "payload": {**message, "version": 1},

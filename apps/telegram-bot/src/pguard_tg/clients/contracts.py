@@ -11,7 +11,7 @@ from pydantic import (
 )
 
 # Keep in sync with is_actionable_review() in the bot database.
-REVIEW_SCHEMAS = frozenset({'5', '7', '8', '9'})
+REVIEW_SCHEMAS = frozenset({'5', '7', '8', '9', '11', '12', '13'})
 
 
 class Response(BaseModel):

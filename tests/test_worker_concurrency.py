@@ -14,7 +14,7 @@ from llm.config import LLMSettings
 from llm.gateway import Gateway, ProviderFailure
 from moderation.profile import ProfileStore
 from storage.postgres import Storage
-from test_stats import SIGNALS, response
+from test_stats import DEFAULT_SIGNALS, SIGNALS, response
 from worker.runner import background_worker, process_job, run_leased
 
 
@@ -119,7 +119,9 @@ class ProviderConcurrencyTests(unittest.IsolatedAsyncioTestCase):
 
 class SlowGateway(Gateway):
     def __init__(self, client):
-        super().__init__(LLMSettings("mock", "", "mock-v1", "", 1), client)
+        from registry import get_registry
+        super().__init__(LLMSettings("mock", "", "mock-v1", "", 1), client,
+                         get_registry().select(("profanity", "spam", "harassment")))
         self.handled = Counter()
         self.started = asyncio.Event()
 
@@ -161,7 +163,7 @@ class WorkerConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             if not sent.is_set():
                 sent.set()
                 return httpx.Response(429, headers={"Retry-After": "1"})
-            return response(json.dumps(SIGNALS))
+            return response(json.dumps(DEFAULT_SIGNALS))
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             gateway = Gateway(replace(SETTINGS, max_retries=1), client)

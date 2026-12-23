@@ -32,7 +32,7 @@ class SixReviewTests(unittest.IsolatedAsyncioTestCase):
         outcomes, stats = await classify_rows(rows, settings, transport=httpx.MockTransport(provider))
         self.assertEqual(sent[:1], [{'message': {'message_id': 'message', 'text': '<PERSON_1>, спасибо!'}}])
         self.assertEqual(sent[1:], [{'message': {'message_id': 'message', 'text': 'Вторая реплика'}}] * 3)
-        self.assertEqual(outcomes[rows[0].id]['verdict']['prompt_version'], '18')
+        self.assertEqual(outcomes[rows[0].id]['verdict']['prompt_version'], '34')
         self.assertEqual(outcomes[rows[0].id]['verdict']['signals']['identity_attack'], 0)
         self.assertEqual(outcomes[rows[1].id], {'state': 'provider_timeout_httpx'})
         self.assertEqual(stats['model_calls'], 4)

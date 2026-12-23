@@ -10,7 +10,7 @@ from llm.prompts import load_prompts
 from main import app
 from moderation.profile import Profile, ProfileStore
 from storage.postgres import Storage
-from test_stats import AUTH, SIGNALS, response, with_provider
+from test_stats import AUTH, DEFAULT_SIGNALS, SIGNALS, response, with_provider
 from worker.runner import process_job
 
 
@@ -37,14 +37,14 @@ class PoliticsTests(unittest.IsolatedAsyncioTestCase):
             Profile.model_validate({"attention": {"politics": {"enabled": True, "from_level": 3}}})
 
     def test_politics_is_described_in_both_prompt_variants_and_retries(self):
-        for guard, version in ((False, "18"), (True, "19")):
+        for guard, version in ((False, "34"), (True, "35")):
             prompts = load_prompts(prompt_injection_guard=guard)
             self.assertEqual(prompts.version, version)
             for has_context in (False, True):
                 system = prompts.system(has_context)
                 self.assertIn("## Политическая тематика (politics)", system)
                 self.assertIn("- politics: целое 0–2", system)
-                self.assertIn("ненулевого profanity, spam, harassment, politics и identity_attack", system)
+                self.assertIn("politics: цитата обязательна при оценке от 1", system)
                 self.assertIn("harassment, politics, identity_attack, target", prompts.retry)
 
     async def test_direct_and_worker_keep_topic_separate_from_profile_decision(self):
@@ -59,12 +59,14 @@ class PoliticsTests(unittest.IsolatedAsyncioTestCase):
                 payload = annotated(1, "обсуждения выборов")
             else:
                 payload = annotated(2, MAIN)
-            return response(json.dumps(payload))
+            selected = '- politics:' in json.loads(request.content)['messages'][0]['content']
+            return response(json.dumps(dict(DEFAULT_SIGNALS, politics=payload['politics'], evidence=payload['evidence'])
+                                       if selected else DEFAULT_SIGNALS))
 
         self.enterContext(patch("main.ProfileStore.from_env", return_value=profiles))
         async with with_provider(provider) as client:
             for text, level, profile_id, expected in (
-                (MAIN, 2, "default", "allow"),
+                (MAIN, None, "default", "allow"),
                 (MAIN, 2, "main-topic", "review"),
                 (PASSING, 1, "main-topic", "allow"),
                 (PASSING, 1, "any-topic", "review"),
@@ -75,8 +77,8 @@ class PoliticsTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result.status_code, 200, result.text)
                     verdict = result.json()
                     self.assertEqual(verdict["signals"]["politics"], level)
-                    self.assertEqual(verdict["signals"]["negative_intensity"], 0)
-                    self.assertEqual(verdict["signals"]["evidence"][0]["source_id"], "synthetic")
+                    self.assertIsNone(verdict["signals"]["negative_intensity"])
+                    self.assertEqual([e["source_id"] for e in verdict["signals"]["evidence"]], ["synthetic"] if level else [])
                     self.assertEqual(verdict["recommendation"], expected)
                     self.assertEqual(verdict["matched_signals"], ["politics"] if expected == "review" else [])
                     storage = AsyncMock(spec=Storage)
@@ -94,11 +96,13 @@ class PoliticsTests(unittest.IsolatedAsyncioTestCase):
         def provider(_):
             nonlocal calls
             calls += 1
-            return response(json.dumps(annotated(2, MAIN, "context-1")))
+            return response(json.dumps(dict(DEFAULT_SIGNALS, politics=2, evidence=annotated(2, MAIN, "context-1")["evidence"])))
 
+        profiles = ProfileStore({"topic": Profile(attention={"politics": {"enabled": True}})})
+        self.enterContext(patch("main.ProfileStore.from_env", return_value=profiles))
         async with with_provider(provider, LLM_RETRY_DELAY_SECONDS='0') as client:
             result = await client.post("/v1/classify", headers=AUTH, json={
-                "text": "Большое спасибо!", "context": [{"message_id": "parent", "text": MAIN}],
+                "profile_id": "topic", "text": "Большое спасибо!", "context": [{"message_id": "parent", "text": MAIN}],
             })
         self.assertEqual(result.status_code, 502)
         self.assertEqual(result.json()["detail"], "invalid_model_output")

@@ -159,7 +159,7 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_direct_classification_reports_an_invalid_model_answer(self):
         async with api_client() as client:
-            with patch.object(app.state.gateway, "classify", side_effect=InvalidModelOutput) as classify:
+            with patch.object(type(app.state.gateway), "classify", side_effect=InvalidModelOutput) as classify:
                 result = await client.post(
                     "/v1/classify", json={"text": "Спасибо!"}, headers=AUTHORIZATION,
                 )
@@ -171,7 +171,7 @@ class ClassifyTests(unittest.IsolatedAsyncioTestCase):
     async def test_direct_classification_passes_through_retry_after(self):
         failure = ProviderFailure("provider_http_429", temporary=True, retry_after=12)
         async with api_client() as client:
-            with patch.object(app.state.gateway, "classify", side_effect=failure):
+            with patch.object(type(app.state.gateway), "classify", side_effect=failure):
                 result = await client.post(
                     "/v1/classify", json={"text": "Спасибо!"}, headers=AUTHORIZATION,
                 )

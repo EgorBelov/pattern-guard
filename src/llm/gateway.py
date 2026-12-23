@@ -1,7 +1,8 @@
 import asyncio
 import logging
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from collections import OrderedDict
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
@@ -29,13 +30,7 @@ from utils.masking import mask_texts
 
 from .config import LLMSettings
 from .limiter import RequestLimiter
-from .prompts import (
-    Prompts,
-    load_prompts,
-    scores_prompt,
-    single_pass_prompts,
-    with_routing,
-)
+from .prompts import Prompts, load_prompts
 from .request import completion_body, response_format
 from .response import InvalidModelOutput, parse_signals
 from .usage import CallMetrics, combine_metrics, estimate_cost, read_usage
@@ -88,13 +83,9 @@ def retry_after_seconds(header: str | None) -> float:
 def refinement_contract(
     registry: Registry, codes: tuple[str, ...], guarded: bool,
 ) -> tuple[Prompts, type[SignalsBase]]:
-    selected = set(codes)
-    sections = [(item, fragment) for item, fragment in zip(registry.classes, registry.fragments, strict=True)
-                if item.code in selected]
-    classes, fragments = zip(*sections)
-    subset = replace(registry, classes=classes, fragments=fragments)
-    base = load_prompts(subset, prompt_injection_guard=guarded)
-    return with_routing(base, guarded=guarded, refinement=True), build_signals_model(subset, track_uncertainty=True)
+    subset = registry.select(codes)
+    prompts = load_prompts(subset, prompt_injection_guard=guarded, mode='refinement')
+    return prompts, build_signals_model(subset, track_uncertainty=True)
 
 
 def warn_provider_data(settings: LLMSettings) -> None:
@@ -112,27 +103,34 @@ class Gateway:
         self.registry = registry or get_registry()
         self.stats = Stats()
         self.limiter = RequestLimiter(settings)
-        self.prompts = load_prompts(self.registry, prompt_injection_guard=settings.prompt_injection_guard)
-        self.single_prompts = single_pass_prompts(self.registry)
         self.refinement_enabled = settings.refinement_enabled and settings.provider != "mock"
-        self._archives = {}
-        self.full_model = Signals if self.registry == REGISTRY else build_signals_model(self.registry)
-        self.routing_model = (RoutingSignals if self.registry == REGISTRY
+        self.prompts = load_prompts(self.registry, prompt_injection_guard=settings.prompt_injection_guard,
+                                    mode='routing' if self.refinement_enabled else 'standard')
+        self.single_prompts = load_prompts(self.registry, mode='single-pass')
+        self.scores_prompts = load_prompts(self.registry, prompt_injection_guard=settings.prompt_injection_guard,
+                                           mode='scores')
+        self._variants = OrderedDict()
+        same_contract = self.registry.codes == REGISTRY.codes
+        self.full_model = Signals if same_contract else build_signals_model(self.registry)
+        self.routing_model = (RoutingSignals if same_contract
                               else build_signals_model(self.registry, track_uncertainty=True))
-        self.scores_model = ScoresOnly if self.registry == REGISTRY else build_scores_model(self.registry)
+        self.scores_model = ScoresOnly if same_contract else build_scores_model(self.registry)
         self.signal_model = self.routing_model if self.refinement_enabled else self.full_model
-        if self.refinement_enabled:
-            self.prompts = with_routing(self.prompts, guarded=settings.prompt_injection_guard)
         self.response_format = response_format(settings, self.signal_model)
 
     def for_registry(self, registry: Registry) -> "Gateway":
         if registry == self.registry:
             return self
-        if registry.digest not in self._archives:
-            gateway = Gateway(self.settings, self.client, registry)
-            gateway.stats, gateway.limiter = self.stats, self.limiter
-            self._archives[registry.digest] = gateway
-        return self._archives[registry.digest]
+        key = (registry.digest, registry.codes)
+        if key in self._variants:
+            self._variants.move_to_end(key)
+            return self._variants[key]
+        gateway = Gateway(self.settings, self.client, registry)
+        gateway.stats, gateway.limiter = self.stats, self.limiter
+        self._variants[key] = gateway
+        if len(self._variants) > 32:
+            self._variants.popitem(last=False)
+        return gateway
 
     def prompts_for(self, single_pass: bool) -> Prompts:
         return self.single_prompts if single_pass else self.prompts
@@ -195,7 +193,7 @@ class Gateway:
                                             format_retry_on_invalid=not single)
 
     async def classify_scores(self, message: MessageWithContext) -> ModelResult:
-        system = scores_prompt(self.registry, self.settings.prompt_injection_guard)
+        system = self.scores_prompts.system(bool(message.context))
 
         async def attempt(_format_retry: bool) -> ModelResult:
             return await self._classify(message, system=system, model=self.settings.model,
@@ -267,9 +265,14 @@ class Gateway:
         usage = None
         waiting = time.monotonic()
         try:
-            async with asyncio.timeout(settings.timeout):
+            async with asyncio.timeout(settings.timeout) as deadline:
                 async with self.limiter.slot() as generation:
                     timing.elapsed("limiter_ms", waiting)
+                    timeout = self.client.timeout
+                    if settings.connect_timeout is not None:
+                        # Keep the existing slot deadline; reserve extra time only once a slot is held.
+                        deadline.reschedule(deadline.when() + settings.connect_timeout)
+                        timeout = httpx.Timeout(settings.timeout, connect=settings.connect_timeout)
                     timing.record("calls")
                     if retry_format:
                         self.stats.format_retries += 1
@@ -277,11 +280,13 @@ class Gateway:
                     try:
                         response = await self.client.post(
                             f"{settings.base_url}/chat/completions",
-                            json=body,
+                            json=body, timeout=timeout,
                             headers={"Authorization": f"Bearer {settings.key}"},
                         )
                     finally:
                         latency_ms = round((time.monotonic() - started) * 1000)
+        except httpx.ConnectTimeout:
+            failure = ProviderFailure("provider_connect_timeout", temporary=True)
         except httpx.TimeoutException:
             failure = ProviderFailure("provider_timeout", temporary=True, timeout_source="httpx")
         except TimeoutError:

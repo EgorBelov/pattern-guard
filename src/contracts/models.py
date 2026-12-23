@@ -159,12 +159,14 @@ def build_signals_model(
         score = Annotated[int, Field(strict=True, ge=0, le=item.max_score)]
         # Only stored verdicts from before the class was introduced may report it as unevaluated.
         fields[item.code] = (score | None if for_storage and (item.code in LEGACY_SIGNAL_SCHEMA_VERSIONS or item.code not in BASE_SCORES) else score, ...)
+    if not any(item.has_target for item in registry.classes):
+        fields["target"] = (type(None), ...)
+    classes = Literal[*registry.codes]
+    if registry.codes != REGISTRY.codes:
+        selected_evidence = create_model("RefinementEvidence", __base__=Evidence, signal=(classes, ...))
+        fields["evidence"] = (list[selected_evidence], Field(max_length=max(8, len(registry.classes))))
     if track_uncertainty:
-        classes = Literal[*registry.codes]
         fields["uncertain_signals"] = (list[classes], Field(max_length=len(registry.codes)))
-        if registry.codes != REGISTRY.codes:
-            selected_evidence = create_model("RefinementEvidence", __base__=Evidence, signal=(classes, ...))
-            fields["evidence"] = (list[selected_evidence], Field(max_length=max(8, len(registry.classes))))
         signal_model = create_model("RoutingSignals", __base__=RoutingSignalsBase, **fields)
     else:
         name = "StoredSignals" if for_storage else "Signals"
@@ -250,6 +252,22 @@ class ScoresVerdict(VerdictBase):
     fallback: Literal["response_filter"] = "response_filter"
 
 
+# Only the public result can contain nulls. The provider and cache use strict subset models.
+_nullable_scores = {code: (ScoresOnly.model_fields[code].rebuild_annotation() | None, ...) for code in REGISTRY.codes}
+PartialSignals = create_model("PartialSignals", __base__=Signals, **_nullable_scores)
+PartialScores = create_model("PartialScores", __base__=ScoresOnly, **_nullable_scores)
+
+
+class PartialVerdict(Verdict):
+    schema_version: Literal["11", "12"]
+    signals: PartialSignals
+
+
+class PartialScoresVerdict(ScoresVerdict):
+    schema_version: Literal["13"]
+    signals: PartialScores
+
+
 class FilteredVerdict(VerdictBase):
     schema_version: Literal["10"] = "10"
     provider: Literal["gigachat"] = "gigachat"
@@ -326,8 +344,10 @@ def archived_contracts(registry: Registry):
     )
 
 
-ARCHIVED = {key: archived_contracts(reg) for key, reg in registry_history().items() if key == reg.digest}
-DirectResult = Verdict | LocalVerdict | ScoresVerdict | FilteredVerdict
+# A wording-only registry update keeps the exact same wire contract.
+ARCHIVED = {key: archived_contracts(reg) for key, reg in registry_history().items()
+            if key == reg.digest and reg.codes != REGISTRY.codes}
+DirectResult = PartialVerdict | PartialScoresVerdict | Verdict | LocalVerdict | ScoresVerdict | FilteredVerdict
 for full, short in ARCHIVED.values():
     DirectResult |= full | short
 
@@ -339,7 +359,7 @@ class JobResult(Contract):
     is_current: bool
     status: JobStatus
     attempts: int
-    verdict: StoredVerdict | StoredScoresVerdict | LocalVerdict | None
+    verdict: PartialVerdict | PartialScoresVerdict | StoredVerdict | StoredScoresVerdict | LocalVerdict | None
     error: str | None
     created_at: datetime | None = None
     started_at: datetime | None = None

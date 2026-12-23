@@ -5,14 +5,13 @@ from cache.keys import signals_cache_key
 from cache.memo import SignalMemo
 from contracts.models import (
     CASCADE_VERDICT_SCHEMA_VERSION, VERDICT_SCHEMA_VERSION, LocalVerdict, MessageWithContext,
-    ARCHIVED, FilteredVerdict, ScoreFields, ScoresVerdict, SignalsBase, Verdict,
+    ARCHIVED, REGISTRY, FilteredVerdict, PartialSignals, PartialVerdict, PartialScoresVerdict, ScoreFields, ScoresVerdict, SignalsBase, Verdict,
 )
 from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure
-from llm.prompts import GUARDED_SCORES_PROMPT_VERSION, SCORES_PROMPT_VERSION
 from llm.usage import CallMetrics, combine_metrics
 from moderation.attention import decide
 from moderation.level_zero import match_local_rules
-from moderation.profile import LoadedProfile, ProfileStore, UnknownProfile
+from moderation.profile import LoadedProfile, ProfileStore, UnknownProfile, active_codes
 from moderation.refinement import refine_signals, refinement_classes
 from utils.prompt_injection import looks_like_prompt_injection
 
@@ -23,7 +22,7 @@ logger = logging.getLogger("uvicorn.error.pattern_guard.classifier")
 
 async def classify_message(
     gateway: Gateway, message: MessageWithContext, profiles: ProfileStore, *,
-    job_id: UUID | None = None, memo: SignalMemo | None = None, pinned: LoadedProfile | None = None,
+    all_classes: bool = False, job_id: UUID | None = None, memo: SignalMemo | None = None, pinned: LoadedProfile | None = None,
 ) -> Verdict | LocalVerdict | ScoresVerdict | FilteredVerdict:
     calls: list[CallMetrics] = []
     settings = gateway.settings
@@ -65,20 +64,18 @@ async def classify_message(
         if message.profile_ref and pinned is None:
             raise UnknownProfile(message.profile_id)
         profile = pinned or profiles.resolve(message.profile_id)
-        if profile.registry is not None:
-            gateway = gateway.for_registry(profile.registry)
+        registry = profile.registry or gateway.registry
         requires_actions = profile.profile.actions is not None
         # Action profiles use the guarded one-pass prompt for real providers:
         # no refinement and a model self-confidence for the action.
         # The mock provider never claims model confidence.
         single = (message.single_pass or requires_actions) and settings.provider != "mock"
-        prompts = gateway.prompts_for(single)
         if single and not message.single_pass:
             gateway_message = message.model_copy(update={"single_pass": True})
         gateway.stats.economics.classifications += 1
         metadata = dict(
             profile_id=profile.id, profile_digest=profile.digest,
-            registry_version=gateway.registry.version, registry_digest=gateway.registry.digest,
+            registry_version=registry.version, registry_digest=registry.digest,
         )
         matched_rules = match_local_rules(message.text, profile.profile)
         if matched_rules:
@@ -89,6 +86,23 @@ async def classify_message(
                 **metadata,
             )
 
+        possible_prompt_injection = (single or settings.prompt_injection_guard) and any(
+            looks_like_prompt_injection(entry.text) for entry in (message, *message.context)
+        )
+        codes = registry.codes if all_classes else active_codes(profile.profile, registry)
+        if not codes:
+            signals = dict.fromkeys(REGISTRY.codes)
+            signals.update(target=None, evidence=[], needs_context=False)
+            decision = decide(PartialSignals.model_validate(signals),
+                              message.text, profile, registry=registry, possible_prompt_injection=possible_prompt_injection,
+                              confidence_known=False)
+            return PartialVerdict(signals=signals, schema_version='11', provider=settings.provider, model=settings.model,
+                                  model_calls=0, prompt_version='none', recommendation=decision.recommendation,
+                                  action=decision.action, reason=decision.reason, matched_stop_words=decision.matched_stop_words,
+                                  **metadata)
+
+        gateway = gateway.for_registry(registry.select(codes))
+        prompts = gateway.prompts_for(single)
         if not single and memo is not None and memo.store is not None and settings.provider != "mock":
             cache_hit = False
             try:
@@ -101,9 +115,6 @@ async def classify_message(
         else:
             first = await fetch()
         uncertain = single and bool(getattr(first, "uncertain_signals", False))
-        possible_prompt_injection = (single or settings.prompt_injection_guard) and any(
-            looks_like_prompt_injection(entry.text) for entry in (message, *message.context)
-        )
         short = isinstance(first, ScoreFields)
         classes = () if short or single else refinement_classes(
             gateway, gateway_message, first, possible_prompt_injection=possible_prompt_injection,
@@ -127,10 +138,14 @@ async def classify_message(
         )
         full_type, scores_type = ARCHIVED.get(gateway.registry.digest, (Verdict, ScoresVerdict))
         verdict_type = scores_type if short else full_type
-        if gateway.registry.digest in ARCHIVED:
-            signals = signals.model_dump()
-        version = GUARDED_SCORES_PROMPT_VERSION if settings.prompt_injection_guard else SCORES_PROMPT_VERSION
         schema = CASCADE_VERDICT_SCHEMA_VERSION if gateway.refinement_enabled and not single else VERDICT_SCHEMA_VERSION
+        schema = "9" if short else schema
+        if codes != registry.codes:
+            verdict_type = PartialScoresVerdict if short else PartialVerdict
+            schema = {"7": "11", "8": "12", "9": "13"}[schema]
+            signals = {**dict.fromkeys(REGISTRY.codes), **signals.model_dump()}
+        elif registry.digest in ARCHIVED:
+            signals = signals.model_dump()
         return verdict_type(
             signals=signals,
             recommendation=decision.recommendation,
@@ -140,8 +155,8 @@ async def classify_message(
             matched_stop_words=decision.matched_stop_words,
             provider=settings.provider,
             model=settings.model,
-            schema_version="9" if short else schema,
-            prompt_version=version if short else prompts.version,
+            schema_version=schema,
+            prompt_version=gateway.scores_prompts.version if short else prompts.version,
             confidence=("uncertain" if uncertain else "certain") if single else None,
             usage=metrics.usage,
             latency_ms=metrics.latency_ms,

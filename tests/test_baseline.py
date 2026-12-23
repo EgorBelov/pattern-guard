@@ -7,7 +7,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from contracts.models import MessageEvent
-from llm.prompts import load_prompts, render_system
+from llm.prompts.archive.v33.builder import render_system
 from main import app
 from moderation.profile import Profile, ProfileStore
 from registry import get_registry
@@ -30,16 +30,14 @@ class BaselineTests(unittest.TestCase):
     def test_v2_prompts(self):
         registry = get_registry()
         v2_codes = {"profanity", "negative_intensity", "spam", "harassment"}
-        classes, fragments = zip(*(
-            (item, fragment) for item, fragment in zip(registry.classes, registry.fragments, strict=True)
-            if item.code in v2_codes
-        ))
-        original = replace(registry, classes=classes, fragments=fragments)
+        classes = tuple(item for item in registry.classes if item.code in v2_codes)
         folder = FIXTURES.parents[1] / "src" / "llm" / "prompts" / "archive" / "v2"
 
         def read(name):
             return (folder / name).read_text(encoding="utf-8").rstrip("\n")
 
+        fragments = tuple(read('classes/' + item.prompt_file) for item in classes)
+        original = replace(registry, classes=classes, fragments=fragments)
         base = render_system(read("system.md"), original)
         for variant in ("with_context", "without_context"):
             with self.subTest(variant=variant):
@@ -47,29 +45,6 @@ class BaselineTests(unittest.TestCase):
                 self.assertEqual(prompt.encode("utf-8"), (FIXTURES / f"prompt_{variant}.txt").read_bytes())
         retry = base + "\n\n" + read("without-context.md") + "\n" + read("format-retry.md")
         self.assertEqual(retry.encode("utf-8"), (FIXTURES / "prompt_retry.txt").read_bytes())
-
-    def test_active_v18_and_v19_keep_previous_fragments_and_add_identity_attack(self):
-        root = FIXTURES.parents[1] / "src" / "llm" / "prompts" / "archive"
-        registry = get_registry()
-
-        def read(name):
-            return (root / name).read_text(encoding="utf-8").rstrip("\n")
-
-        fragments = tuple(
-            (root.parent / 'classes' / item.prompt_file).read_text(encoding='utf-8').rstrip('\n')
-            if item.code == 'identity_attack' else read(f"{'v4' if item.code == 'politics' else 'v2'}/classes/{item.prompt_file}")
-            for item in registry.classes
-        )
-        archived = replace(registry, fragments=fragments)
-        system = render_system(read("v2/system.md"), archived)
-        retry = render_system(read("v4/format-retry.md"), archived)
-        for guarded, version in ((False, "18"), (True, "19")):
-            prompts = load_prompts(prompt_injection_guard=guarded)
-            self.assertEqual(prompts.version, version)
-            base = f"{system}\n\n{read('v5/injection-guard.md')}" if guarded else system
-            for has_context, variant in ((True, "with-context"), (False, "without-context")):
-                self.assertEqual(prompts.for_request(has_context, True),
-                                 f"{base}\n\n{read(f'v2/{variant}.md')}\n{retry}")
 
     def test_public_openapi_baseline(self):
         baseline = json.loads((FIXTURES / "openapi_before.json").read_text(encoding="utf-8"))
@@ -147,8 +122,16 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(filtered["signals"]["type"], "null")
         local_ref = {"$ref": "#/components/schemas/LocalVerdict"}
         classify_schema = actual["paths"]["/v1/classify"]["post"]["responses"]["200"]["content"]["application/json"]
+        partial_refs = []
+        for name, fields in (("PartialVerdict", "PartialSignals"), ("PartialScoresVerdict", "PartialScores")):
+            partial_refs.append({"$ref": f"#/components/schemas/{name}"})
+            self.assertEqual(schemas.pop(name)["properties"]["signals"]["$ref"], f"#/components/schemas/{fields}")
+            partial = schemas.pop(fields)
+            for code in scores["properties"]:
+                self.assertIn(code, partial["required"])
+                self.assertIn({"type": "null"}, partial["properties"][code]["anyOf"])
         self.assertCountEqual(classify_schema["schema"]["anyOf"], [
-            {"$ref": "#/components/schemas/Verdict"}, local_ref, scores_ref, filtered_ref,
+            {"$ref": "#/components/schemas/Verdict"}, local_ref, scores_ref, filtered_ref, *partial_refs,
         ])
         classify_schema["schema"] = {"$ref": "#/components/schemas/Verdict"}
         for name in ("created_at", "started_at", "finished_at", "updated_at"):
@@ -156,6 +139,8 @@ class BaselineTests(unittest.TestCase):
             self.assertIn({"type": "string", "format": "date-time"}, field["anyOf"])
             self.assertIn({"type": "null"}, field["anyOf"])
         job_verdict = schemas["JobResult"]["properties"]["verdict"]
+        for ref in partial_refs:
+            job_verdict["anyOf"].remove(ref)
         job_verdict["anyOf"].remove(local_ref)
         job_verdict["anyOf"].remove(scores_ref)
         self.assertEqual(job_verdict.pop("title"), "Verdict")
@@ -225,7 +210,7 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(verdict["properties"]["matched_signals"]["maxItems"], 6)
         verdict["properties"]["matched_signals"]["maxItems"] = 4
         prompt_version = verdict["properties"]["prompt_version"]
-        self.assertEqual(prompt_version["default"], "18")
+        self.assertEqual(prompt_version["default"], "34")
         prompt_version["default"] = "2"
         schema_version = verdict["properties"]["schema_version"]
         self.assertEqual(schema_version["default"], "7")

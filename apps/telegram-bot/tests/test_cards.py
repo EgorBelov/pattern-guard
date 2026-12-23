@@ -43,6 +43,12 @@ class Rendering(unittest.TestCase):
         self.assertIn('Уточнение (Спам): остались сомнения', text)
         self.assertIn('неопределённость', text)
 
+    def test_partial_scores(self):
+        text = self.render(dict(schema_version='11', prompt_version='none', signals={'spam': None}))
+        self.assertIn('Модель не вызывалась', text)
+        self.assertIn('Спам: нет оценки', text)
+        self.assertIn('без цитат', self.render(dict(schema_version='13', signals={'spam': 1})))
+
     def test_gigachat_scores_and_filter(self):
         text = self.render(dict(schema_version='9', signals={'spam': 1}, reason='moderation_signal'))
         self.assertIn('Спам: 1', text)
@@ -52,7 +58,8 @@ class Rendering(unittest.TestCase):
             self.assertIn('фильтрации', render._explain({'result': {'error': error}}, False)[0])
 
     def test_manual_check_reasons(self):
-        for error, phrase in [('provider_timeout', 'не получен вовремя'), ('provider_http_429', 'ограничил'),
+        for error, phrase in [('provider_connect_timeout', 'установить соединение'),
+                              ('provider_timeout', 'не получен вовремя'), ('provider_http_429', 'ограничил'),
                               ('provider_http_503', 'вернул ошибку'), ('provider_connection', 'подключиться'),
                               ('invalid_model_output', 'прочитать'), ('single_pass_interrupted', 'прервалась'),
                               ('private-internal-error', 'Нет достоверной оценки')]:

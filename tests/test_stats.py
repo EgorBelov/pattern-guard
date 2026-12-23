@@ -11,6 +11,8 @@ from observability.stats import Stats
 
 
 AUTH = {"Authorization": "Bearer stats-key"}
+DEFAULT_SIGNALS = dict(profanity=0, spam=0, harassment=0, target=None, evidence=[], needs_context=False)
+PARTIAL = dict(DEFAULT_SIGNALS, negative_intensity=None, politics=None, identity_attack=None)
 SIGNALS = dict(profanity=0, negative_intensity=0, spam=0, harassment=0, politics=0, identity_attack=0,
                target=None, evidence=[], needs_context=False)
 
@@ -53,7 +55,7 @@ class StatsTests(unittest.IsolatedAsyncioTestCase):
             nonlocal attempts
             attempts += 1
             return response(
-                "not json" if attempts == 1 else json.dumps(SIGNALS),
+                "not json" if attempts == 1 else json.dumps(DEFAULT_SIGNALS),
                 dict(prompt_tokens=20, completion_tokens=10, total_tokens=30, prompt_cache_hit_tokens=5),
             )
 
@@ -84,7 +86,7 @@ class StatsTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("fake-provider-key", logs.output[0])
 
     async def test_partial_retry_usage_is_not_a_total_price(self):
-        replies = iter([response("bad format"), response(json.dumps(SIGNALS), dict(prompt_tokens=5, completion_tokens=2))])
+        replies = iter([response("bad format"), response(json.dumps(DEFAULT_SIGNALS), dict(prompt_tokens=5, completion_tokens=2))])
         async with with_provider(lambda _: next(replies), LLM_PRICE_INPUT_PER_1M="1",
                                  LLM_PRICE_OUTPUT_PER_1M="2", LLM_RETRY_DELAY_SECONDS="0") as client:
             verdict = (await client.post("/v1/classify", json={"text": "test"}, headers=AUTH)).json()
@@ -97,7 +99,7 @@ class StatsTests(unittest.IsolatedAsyncioTestCase):
                               prompt_tokens_details={"cached_tokens": 1})]
         for usage in options:
             with self.subTest(usage=usage):
-                async with with_provider(lambda _: response(json.dumps(SIGNALS), usage), "groq") as client:
+                async with with_provider(lambda _: response(json.dumps(DEFAULT_SIGNALS), usage), "groq") as client:
                     result = await client.post("/v1/classify", json={"text": "sample"}, headers=AUTH)
                 verdict = result.json()
                 self.assertIsNone(verdict["estimated_cost_usd"])
@@ -137,7 +139,7 @@ class EconomicsTests(unittest.IsolatedAsyncioTestCase):
     async def test_partial_cache_usage_and_cached_classification(self):
         replies = iter([
             response("bad format", dict(prompt_tokens=20, completion_tokens=5, prompt_cache_hit_tokens=10)),
-            response(json.dumps(SIGNALS), dict(prompt_tokens=20, completion_tokens=5)),
+            response(json.dumps(DEFAULT_SIGNALS), dict(prompt_tokens=20, completion_tokens=5)),
         ])
         async with with_provider(
             lambda _: next(replies), LLM_PRICE_INPUT_PER_1M="1", LLM_PRICE_OUTPUT_PER_1M="2",

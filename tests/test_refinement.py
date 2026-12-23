@@ -10,7 +10,7 @@ from llm.config import LLMSettings
 from main import app
 from storage.postgres import Storage
 from storage.queue.codec import decode_job_result
-from test_stats import AUTH, SIGNALS, response, with_provider
+from test_stats import AUTH, DEFAULT_SIGNALS, PARTIAL, response, with_provider
 from worker.runner import process_job
 
 
@@ -20,7 +20,7 @@ USAGE = dict(prompt_tokens=20, completion_tokens=5, total_tokens=25)
 
 
 def first(*classes, needs_context=False, **scores):
-    return {**SIGNALS, **scores, 'uncertain_signals': list(classes), 'needs_context': needs_context}
+    return {**DEFAULT_SIGNALS, **scores, 'uncertain_signals': list(classes), 'needs_context': needs_context}
 
 
 def focused(**fields):
@@ -50,7 +50,7 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
             v = await self.direct(client, single_pass=True)
         self.assertEqual((v['confidence'], v['reason'], v['recommendation'], v['model_calls']),
                          ('uncertain', 'uncertain_signals', 'review', 2))
-        self.assertEqual(v['prompt_version'], '27')
+        self.assertEqual(v['prompt_version'], '42')
         self.assertIsNone(v['refinement'])
         self.assertEqual(calls, 2)
 
@@ -128,9 +128,9 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
             stats = (await client.get('/v1/stats', headers=AUTH)).json()
         self.assertEqual(len(calls), 4)
         self.assertEqual(verdict['model_calls'], 2)
-        self.assertEqual(verdict['schema_version'], '8')
-        self.assertEqual(verdict['prompt_version'], '21')
-        self.assertEqual(verdict['refinement']['prompt_version'], '23')
+        self.assertEqual(verdict['schema_version'], '12')
+        self.assertEqual(verdict['prompt_version'], '37')
+        self.assertEqual(verdict['refinement']['prompt_version'], '39')
         self.assertEqual(verdict['refinement']['status'], 'resolved')
         self.assertEqual(verdict['refinement']['classes'], ['harassment'])
         self.assertEqual(verdict['usage']['total_tokens'], 50)
@@ -150,9 +150,12 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_second_call_by_default_or_when_no_actionable_uncertainty(self):
         for mode, payload, context_expected, expected in (
-            ('off', SIGNALS, True, 'no_violation_signal'),
+            ('off', DEFAULT_SIGNALS, True, 'no_violation_signal'),
             ('on', first(), True, 'no_violation_signal'),
-            ('on', first('harassment', needs_context=True), True, 'missing_context'),
+            ('on', first('harassment', needs_context=True), True, 'context_unavailable'),
+            ('on', first('harassment', needs_context=True, spam=1,
+                         evidence=[dict(signal='spam', source_id='message', quote='реклама')]),
+             True, 'missing_context'),
             ('on', first('harassment', needs_context=True), False, 'context_unavailable'),
         ):
             with self.subTest(mode=mode, expected=expected):
@@ -161,7 +164,7 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(verdict['reason'], expected)
                 self.assertEqual(verdict['model_calls'], 1)
                 self.assertIsNone(verdict['refinement'])
-                self.assertEqual(verdict['prompt_version'], {'on': '20', 'off': '18'}[mode])
+                self.assertEqual(verdict['prompt_version'], {'on': '36', 'off': '34'}[mode])
                 self.assertNotIn('uncertain_signals', verdict['signals'])
 
     async def test_first_pass_retries_and_failed_refinement_keeps_first_and_requests_review(self):
@@ -185,7 +188,7 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
                         return second()
                     if 'в том числе uncertain_signals' in system:
                         return complete(first('harassment'))
-                    return complete(SIGNALS)  # Missing required uncertainty field.
+                    return complete(DEFAULT_SIGNALS)  # Missing required uncertainty field.
 
                 async with with_provider(provider, PGUARD_REFINEMENT='on', LLM_MAX_RETRIES='1',
                                          LLM_RETRY_DELAY_SECONDS='0') as client:
@@ -204,7 +207,7 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
                     stats = (await client.get('/v1/stats', headers=AUTH)).json()
                 refinement_attempts = 1 if status == 'unresolved' else 2
                 self.assertEqual(calls, 2 * (2 + refinement_attempts))
-                self.assertEqual(verdict['signals'], SIGNALS)
+                self.assertEqual(verdict['signals'], PARTIAL)
                 self.assertEqual(verdict['recommendation'], 'review')
                 self.assertEqual(verdict['reason'], 'unresolved_refinement')
                 self.assertEqual(verdict['refinement']['status'], status)
@@ -235,7 +238,7 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
             stored = storage.finish.await_args.kwargs['verdict']
         self.assertEqual(calls, 3)
         self.assertTrue(stored.cache_hit)
-        self.assertEqual(stored.refinement.prompt_version, '22')
+        self.assertEqual(stored.refinement.prompt_version, '38')
         self.assertEqual(stored.reason, 'no_violation_signal')
         self.assertEqual(stored.model_calls, 1)
 

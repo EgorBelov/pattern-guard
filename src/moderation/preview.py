@@ -2,11 +2,12 @@
 from pydantic import StrictBool, ValidationError
 
 from contracts.models import (
-    CASCADE_VERDICT_SCHEMA_VERSION, REGISTRY, VERDICT_SCHEMA_VERSION, Contract, MessageText, ScoresVerdict, Verdict,
+    CASCADE_VERDICT_SCHEMA_VERSION, REGISTRY, VERDICT_SCHEMA_VERSION, Contract, MessageText, PartialScoresVerdict,
+    PartialVerdict, ScoresVerdict, Verdict,
 )
 from .attention import decide
 from .level_zero import match_local_rules
-from .profile import LoadedProfile, Profile, digest, effective_actions
+from .profile import LoadedProfile, Profile, active_codes, digest, effective_actions
 
 ACTION_NAMES = ("skip", "review", "delete")
 
@@ -14,16 +15,17 @@ ACTION_NAMES = ("skip", "review", "delete")
 class Sample(Contract):
     text: MessageText
     context_expected: StrictBool
-    verdict: Verdict | ScoresVerdict
+    verdict: PartialVerdict | PartialScoresVerdict | Verdict | ScoresVerdict
 
 
 def decision(sample: Sample, profile: LoadedProfile):
     verdict = sample.verdict
+    enabled = bool(active_codes(profile.profile, REGISTRY))
     return decide(
         verdict.signals, sample.text, profile, context_expected=sample.context_expected,
-        uncertain=verdict.confidence == "uncertain",
+        uncertain=enabled and verdict.confidence == "uncertain",
         possible_prompt_injection=verdict.reason == 'possible_prompt_injection',
-        unresolved_refinement=bool(verdict.reason == 'unresolved_refinement' or
+        unresolved_refinement=enabled and bool(verdict.reason == 'unresolved_refinement' or
                                    (verdict.refinement and verdict.refinement.status != 'resolved')),
         confidence_known=verdict.confidence is not None,
     )
@@ -59,6 +61,7 @@ def estimate(rows, before, after):
     action_after = action_profile(after)
     before_actions = dict.fromkeys(ACTION_NAMES, 0)
     after_actions = dict.fromkeys(ACTION_NAMES, 0)
+    required = set(active_codes(before.profile, REGISTRY)) | set(active_codes(after.profile, REGISTRY))
     for row in rows:
         try:
             sample = Sample.model_validate(row)
@@ -66,7 +69,9 @@ def estimate(rows, before, after):
             continue
         v = sample.verdict
         if ('schema_version' not in v.model_fields_set or v.registry_digest != REGISTRY.digest
-                or v.schema_version not in (VERDICT_SCHEMA_VERSION, CASCADE_VERDICT_SCHEMA_VERSION, "9")):
+                or v.schema_version not in (VERDICT_SCHEMA_VERSION, CASCADE_VERDICT_SCHEMA_VERSION, "9", "11", "12", "13")
+                or (v.schema_version == "13" and not isinstance(v, PartialScoresVerdict))
+                or any(getattr(v.signals, code) is None for code in required)):
             continue
         a, b = review(sample, before), review(sample, after)
         eligible += 1

@@ -103,18 +103,23 @@ class Panels(DeleteFlow):
         await self.click(stale, mid=self.edits[-1]['message_id'])
         self.assertEqual(await self.rows('SELECT decision FROM review_cases ORDER BY id'), [(None,), ('skip',), (None,)])
 
-    async def test_keep_advances_and_feedback_targets_previous(self):
+    async def test_keep_waits_for_feedback_before_advancing(self):
         first = await self.review()
         second = await self.review(mid=90)
         await self.say('/pending')
         await self.press('1')
         await self.press('Оставить')
-        self.assertEqual(await self.scalar('SELECT visible FROM moderator_panels'), [second])
+        self.assertIn(f'#{first} · Комментарий оставлен', self.edits[-1]['text'])
+        self.assertNotIn(f'#{second} ·', self.edits[-1]['text'])
+        self.assertFalse(await self.scalar('SELECT visible FROM moderator_panels'))
+        await panels.cleanup_once(self.pool, self.telegram, self.clock)
         await self.press('Ошибка модели')
+        self.assertEqual(await self.scalar('SELECT visible FROM moderator_panels'), [second])
         self.assertEqual(await self.rows('SELECT case_id,answer FROM case_answers'), [(first, 'mistake')])
         await self.press('Оставить')
-        self.assertIn('Нет открытых сообщений', self.edits[-1]['text'])
+        self.assertIn(f'#{second} · Комментарий оставлен', self.edits[-1]['text'])
         await self.press('Пропустить')
+        self.assertIn('Нет открытых сообщений', self.edits[-1]['text'])
         self.assertEqual(await self.scalar("SELECT case_id FROM case_answers WHERE answer='skip'"), second)
 
     async def test_delete_waits_then_advances_to_another_case(self):
@@ -131,8 +136,10 @@ class Panels(DeleteFlow):
         self.assertFalse(await panels.result_once(self.pool, self.telegram, self.clock, settings=self.settings))
         await self.execute()
         await panels.result_once(self.pool, self.telegram, self.clock, settings=self.settings)
-        self.assertEqual(await self.scalar('SELECT visible FROM moderator_panels'), [post])
+        self.assertIn(f'#{cid} · Комментарий удалён', self.edits[-1]['text'])
+        self.assertNotIn(f'#{post} ·', self.edits[-1]['text'])
         await self.press('Спам')
+        self.assertEqual(await self.scalar('SELECT visible FROM moderator_panels'), [post])
         self.assertEqual(await self.rows('SELECT case_id,answer FROM case_answers'), [(cid, 'spam')])
         await self.press('Завершить проверку')
         self.assertIn('Нет открытых сообщений', self.edits[-1]['text'])

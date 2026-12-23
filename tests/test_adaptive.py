@@ -13,7 +13,7 @@ from llm.config import LLMSettings
 from llm.gateway import Gateway, ProviderFailure
 from moderation.profile import ProfileStore
 from storage.postgres import Storage
-from test_stats import AUTH, SIGNALS, response, with_provider
+from test_stats import AUTH, DEFAULT_SIGNALS, SIGNALS, response, with_provider
 from worker.runner import background_worker
 
 
@@ -43,7 +43,7 @@ class AdaptiveTests(unittest.IsolatedAsyncioTestCase):
             peak = max(peak, active)
             await asyncio.sleep(.02)
             active -= 1
-            return response(json.dumps(SIGNALS))
+            return response(json.dumps(DEFAULT_SIGNALS))
 
         async with with_provider(handler, LLM_ADAPTIVE_CONCURRENCY='on', LLM_INITIAL_CONCURRENCY='2',
                                  LLM_MAX_CONCURRENCY='4') as client:

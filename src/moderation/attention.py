@@ -4,7 +4,7 @@ from typing import Literal
 from contracts.models import ScoreFields, Signals, VerdictAction, VerdictReason
 from registry import Registry, get_registry
 
-from .profile import LoadedProfile, find_stop_words
+from .profile import LoadedProfile, active_codes, find_stop_words
 
 Recommendation = Literal["allow", "review"]
 ACTION_ORDER = {"skip": 0, "review": 1, "delete": 2}
@@ -67,6 +67,8 @@ def decide(
     registry = registry or get_registry()
     for item in registry.classes:
         score = getattr(signals, item.code)
+        if score is None:
+            continue
         if actions is not None:
             enabled = score > 0
         else:
@@ -77,10 +79,8 @@ def decide(
 
     stop_words = find_stop_words(text, policy.stop_words) if policy.attention.stop_words else []
     needs_context = not isinstance(signals, ScoreFields) and signals.needs_context
-    # A one-pass context request always carries uncertainty, even when every score is zero.
-    context_only = needs_context and confidence_known and all(
-        getattr(signals, code) == 0 for code in registry.codes
-    )
+    # Historical verdicts may include scores for classes now disabled in the preview.
+    context_only = needs_context and not any(getattr(signals, code) for code in active_codes(policy, registry))
     reason = _review_reason(
         possible_prompt_injection=possible_prompt_injection,
         unresolved_refinement=unresolved_refinement,

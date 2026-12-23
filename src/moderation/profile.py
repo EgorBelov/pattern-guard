@@ -151,6 +151,11 @@ def effective_actions(profile: Profile) -> dict[str, list[str]]:
     return legacy_actions(profile)
 
 
+def active_codes(profile: Profile, registry: Registry) -> tuple[str, ...]:
+    actions = effective_actions(profile)
+    return tuple(code for code in registry.codes if any(level != "skip" for level in actions[code]))
+
+
 def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).casefold().translate(ZERO_WIDTH)
     return " ".join(text.replace("ё", "е").split())

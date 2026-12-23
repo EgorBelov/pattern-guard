@@ -75,7 +75,8 @@ class RequestLimiter:
         if error:
             self._successes = 0
             self._saturated = False
-            if error in ("provider_http_429", "provider_timeout", "provider_http_408", "provider_http_504"):
+            if error in ("provider_http_429", "provider_timeout", "provider_connect_timeout",
+                         "provider_http_408", "provider_http_504"):
                 # A burst of failures from the same window should halve the limit only once.
                 self._generation += 1
                 new_limit = max(self.minimum, self.limit // 2)

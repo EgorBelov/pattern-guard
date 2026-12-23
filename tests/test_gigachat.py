@@ -12,7 +12,7 @@ from llm.gateway import Gateway
 from moderation.classifier import classify_message
 from moderation.profile import Attention, Profile, ProfileStore
 from llm.config import LLMSettings
-from test_stats import AUTH, SIGNALS, response, with_provider
+from test_stats import AUTH, DEFAULT_SIGNALS, response, with_provider
 
 
 class CloudTests(unittest.IsolatedAsyncioTestCase):
@@ -47,7 +47,7 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(body, dict(model="GigaChat/GigaChat-4-708B-A41", max_tokens=2500,
                                         temperature=0.5, top_p=0.95, provider={"sort": "price"},
                                         presence_penalty=0))
-            return response(json.dumps(SIGNALS))
+            return response(json.dumps(DEFAULT_SIGNALS))
 
         async with with_provider(handler, "gigachat", GIGACHAT_API_KEY="cloud-test") as client:
             result = await client.post("/v1/classify", headers=AUTH, json={"text": "test"})
@@ -63,7 +63,7 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
                     calls += 1
                     # Even a complete, schema-valid body cannot override the finish reason.
                     return httpx.Response(200, json={"choices": [{"finish_reason": reason,
-                        "message": {"content": json.dumps(SIGNALS)}}]})
+                        "message": {"content": json.dumps(DEFAULT_SIGNALS)}}]})
 
                 async with with_provider(handler, "gigachat", GIGACHAT_API_KEY="cloud-test",
                                          LLM_MAX_RETRIES="0") as client:
@@ -80,7 +80,7 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_response_filter_scores_only_with_masking_and_context(self):
         requests = []
-        scores = dict(profanity=0, negative_intensity=2, spam=1, harassment=0, politics=0, identity_attack=0)
+        scores = dict(profanity=0, spam=1, harassment=0)
 
         def handler(request):
             requests.append(json.loads(request.content)['messages'])
@@ -95,8 +95,8 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
                 'context': [{'message_id': 'parent-id', 'text': 'Нужна доставка'}]})
             stats = (await client.get('/v1/stats', headers=AUTH)).json()
         v = result.json()
-        self.assertEqual((v['schema_version'], v['prompt_version'], v['model_calls']), ('9', '24', 2))
-        self.assertEqual((v['signals'], v['recommendation'], v['matched_signals']), (scores, 'review', ['spam']))
+        self.assertEqual((v['schema_version'], v['prompt_version'], v['model_calls']), ('13', '40', 2))
+        self.assertEqual((v['signals'], v['recommendation'], v['matched_signals']), (dict(scores, negative_intensity=None, politics=None, identity_attack=None), 'review', ['spam']))
         self.assertEqual(v['fallback'], 'response_filter')
         self.assertEqual(len(requests), 2)
         self.assertEqual(requests[0][1], requests[1][1])
@@ -106,7 +106,7 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stats['economics']['by_stage']['scores_only']['calls'], 1)
 
     async def test_invalid_fallback_goes_to_moderator_once(self):
-        scores = dict(profanity=0, negative_intensity=0, spam=0, harassment=0, politics=0, identity_attack=0)
+        scores = dict(profanity=0, spam=0, harassment=0)
         for bad in ({}, {**scores, 'spam': True}, {**scores, 'politics': 3}, {**scores, 'extra': 1}):
             calls = []
 
@@ -133,14 +133,14 @@ class CloudTests(unittest.IsolatedAsyncioTestCase):
             if len(calls) == 1:
                 return httpx.Response(200, json={'choices': [{'finish_reason': 'response_filter'}]})
             if len(calls) == 2:
-                return response(json.dumps(dict(profanity=0, negative_intensity=0, spam=1,
-                                                harassment=0, politics=0, identity_attack=0)))
-            return response(json.dumps({**SIGNALS, 'uncertain_signals': []}))
+                return response(json.dumps(dict(profanity=0, harassment=0)))
+            return response(json.dumps(dict(profanity=0, harassment=0, target=None, evidence=[], needs_context=False,
+                                            uncertain_signals=[])))
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client, SignalMemo(MemorySignalCache(4)) as memo:
             g = Gateway(settings, client)
             msg = ClassifyRequest(text='Пример', profile_id='quiet')
             a = await classify_message(g, msg, profiles, memo=memo)
             b = await classify_message(g, msg, profiles, memo=memo)
-            self.assertEqual((a.recommendation, a.prompt_version, a.refinement), ('allow', '25', None))
-            self.assertEqual((len(calls), b.schema_version, b.cache_hit), (3, '8', False))
+            self.assertEqual((a.recommendation, a.prompt_version, a.refinement), ('allow', '41', None))
+            self.assertEqual((len(calls), b.schema_version, b.cache_hit), (3, '12', False))

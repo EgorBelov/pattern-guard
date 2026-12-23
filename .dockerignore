@@ -3,8 +3,12 @@
 !main.py
 !docs/user-guide.html
 !src/**/*.py
+src/llm/prompts/archive/**
 !src/llm/prompts/*.md
 !src/llm/prompts/classes/*.md
+!src/llm/prompts/context/*.md
+!src/llm/prompts/modes/*.md
+!src/llm/prompts/output/*.md
 !src/registry/classes.json
 !src/registry/archive/*/registry.json
 !src/registry/archive/*/*.md

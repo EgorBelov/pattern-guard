@@ -17,7 +17,8 @@ from settings import load_config
 from contracts.models import ClassifyRequest, Verdict
 from llm.config import LLMSettings
 from llm.gateway import Gateway, InvalidModelOutput, ProviderFailure
-from llm.prompts import load_prompts
+from llm.prompts import Prompts
+from llm.prompts.archive.v33.builder import render_system
 from moderation.classifier import classify_message
 from moderation.profile import ProfileStore, normalize
 
@@ -110,6 +111,17 @@ def with_examples(variant: Gateway, base: Gateway, seed: str, version: str) -> G
     return variant
 
 
+def archived_prompts(registry, version):
+    archive = ROOT / 'src/llm/prompts/archive'
+    def read(name):
+        return (archive / name).read_text(encoding='utf-8').rstrip('\n')
+
+    system = render_system(read('v2/system.md'), registry)
+    return Prompts(with_context=system + '\n\n' + read('v2/with-context.md'),
+                   without_context=system + '\n\n' + read('v2/without-context.md'),
+                   retry=render_system(read('v4/format-retry.md'), registry), version=version)
+
+
 def gateways(
     settings: LLMSettings, client: httpx.AsyncClient, seed: str, *, icl_version: str = ICL_VERSION,
     revised_politics: str | None = None, politics_version: str = '14',
@@ -118,14 +130,14 @@ def gateways(
     if (settings.prompt_injection_guard or settings.refinement_enabled
             or base.registry.version != '2' or tuple(base.registry.codes) != tuple(SCORES)):
         raise ValueError('Для старого эксперимента задайте PGUARD_REGISTRY_PATH=src/llm/prompts/archive/v4/registry.json')
-    base.prompts = replace(base.prompts, version=FIVE_CLASS_PROMPT_VERSION)
+    base.prompts = archived_prompts(base.registry, FIVE_CLASS_PROMPT_VERSION)
     if revised_politics is not None:
         if icl_version != POLITICS_ICL_VERSION:
             raise ValueError('Уточнённая инструкция рассчитана на набор примеров v13')
         fragments = tuple(revised_politics if item.code == 'politics' else fragment for item, fragment in
                           zip(base.registry.classes, base.registry.fragments, strict=True))
         experimental_registry = replace(base.registry, fragments=fragments)
-        base.prompts = replace(load_prompts(experimental_registry), version=politics_version)
+        base.prompts = archived_prompts(experimental_registry, politics_version)
         icl_version = REVISED_POLITICS_VERSIONS[politics_version]
     return base, with_examples(icl, base, seed, icl_version)
 
@@ -145,7 +157,7 @@ async def collect(rows: list[PilotRow], variants: tuple[Gateway, ...], concurren
             if stop.is_set():
                 break
             try:
-                verdict = await classify_message(variants[variant], message, profiles)
+                verdict = await classify_message(variants[variant], message, profiles, all_classes=True)
             except InvalidModelOutput:
                 outcomes[variant] = Outcome('invalid_model_output')
             except ProviderFailure as exc:

@@ -7,11 +7,11 @@ import httpx
 
 from contracts.quotes import locate_quote
 from llm.config import LLMSettings
-from test_stats import AUTH, SIGNALS, response, with_provider
+from test_stats import AUTH, DEFAULT_SIGNALS, response, with_provider
 
 
 def annotated(quote, source="message"):
-    return json.dumps({**SIGNALS, "spam": 1, "evidence": [dict(signal="spam", source_id=source, quote=quote)]})
+    return json.dumps({**DEFAULT_SIGNALS, "spam": 1, "evidence": [dict(signal="spam", source_id=source, quote=quote)]})
 
 
 class ModelOutputTests(unittest.IsolatedAsyncioTestCase):
@@ -65,12 +65,12 @@ class ModelOutputTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(fmt["type"], "json_schema")
             self.assertTrue(fmt["json_schema"]["strict"])
             schema = fmt["json_schema"]["schema"]
-            for obj in (schema, schema["$defs"]["Evidence"]):
+            for obj in (schema, schema["$defs"]["RefinementEvidence"]):
                 self.assertFalse(obj["additionalProperties"])
                 self.assertCountEqual(obj["required"], obj["properties"])
-            self.assertEqual(schema["properties"]["politics"]["maximum"], 2)
-            self.assertIn("politics", schema["$defs"]["Evidence"]["properties"]["signal"]["enum"])
-            return response(json.dumps(SIGNALS))
+            self.assertEqual(set(schema["properties"]), set(DEFAULT_SIGNALS))
+            self.assertNotIn("politics", schema["$defs"]["RefinementEvidence"]["properties"]["signal"]["enum"])
+            return response(json.dumps(DEFAULT_SIGNALS))
 
         async with with_provider(handler, "groq", LLM_STRUCTURED_OUTPUT="json_schema", LLM_MAX_TOKENS="512") as client:
             result = await client.post("/v1/classify", headers=AUTH, json={"text": "sample"})

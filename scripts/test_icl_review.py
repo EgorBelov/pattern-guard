@@ -15,7 +15,7 @@ from icl_workbook import SCORES, WORKBOOK, PilotRow, append_sheets, load_pilot, 
 from llm.config import LLMSettings
 from llm.prompts import load_prompts
 from registry import get_registry
-from run_icl_review import DETAIL, SUMMARY, run_comparison, select_small_pilot, tables
+from run_icl_review import DETAIL, SUMMARY, archived_prompts, run_comparison, select_small_pilot, tables
 
 
 FIVE_CLASS = tuple(get_registry().codes) == tuple(SCORES)
@@ -157,7 +157,9 @@ class PilotTests(unittest.IsolatedAsyncioTestCase):
         settings = LLMSettings('deepseek', 'https://provider.test', 'test-model', 'fake-key', 30)
         registry = get_registry()
         original = registry.fragments[registry.codes.index('politics')]
-        baseline = load_prompts(registry).without_context
+        baseline = archived_prompts(registry, '4').without_context
+        active = load_prompts(registry).without_context
+        self.assertNotEqual(baseline, active)
         self.assertEqual(baseline.count(original), 1)
         for control, icl in (('14', '15'), ('16', '17')):
             with self.subTest(control=control):
@@ -169,7 +171,7 @@ class PilotTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(seen[1][0], seen[0][0] + '\n\n' + seed)
                 self.assertEqual(seen[0][1:], seen[1][1:])
                 self.assertEqual([arm.verdict.prompt_version for arm in results[row.id]], [control, icl])
-                self.assertEqual(load_prompts().without_context, baseline)
+                self.assertEqual(load_prompts().without_context, active)
 
     async def test_politics_summary_separates_levels_on_complete_labelled_pairs(self):
         rows = [PilotRow('a', 'Синтетическая реплика A', {'politics': 1}),

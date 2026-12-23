@@ -12,7 +12,7 @@ from llm.gateway import Gateway, ProviderFailure
 from moderation.classifier import classify_message
 from moderation.profile import Profile, ProfileStore, effective_actions
 from storage.postgres import Storage
-from test_stats import SIGNALS, response
+from test_stats import AUTH, DEFAULT_SIGNALS, SIGNALS, response, with_provider
 from worker.runner import process_job
 
 
@@ -27,8 +27,18 @@ class RetrySettingsTests(unittest.TestCase):
             settings = LLMSettings.from_env()
         self.assertEqual((settings.max_retries, settings.retry_delay), (4, 0.25))
 
+    def test_gigachat_timeouts_and_delay(self):
+        env = {"LLM_PROVIDER": "gigachat", "GIGACHAT_API_KEY": "test", "LLM_TIMEOUT_SECONDS": "90"}
+        with patch.dict(os.environ, env, clear=True):
+            settings = LLMSettings.from_env()
+            self.assertEqual((settings.connect_timeout, settings.timeout, settings.retry_delay), (10, 90, 3))
+            self.assertEqual(settings.message_lease_seconds, 6 * 103 + 10)
+            os.environ["LLM_CONNECT_TIMEOUT_SECONDS"] = "4"
+            self.assertEqual(LLMSettings.from_env().connect_timeout, 4)
+
     def test_invalid_retry_values_are_rejected(self):
-        for name, value in (("LLM_MAX_RETRIES", "-1"), ("LLM_MAX_RETRIES", "11"),
+        for name, value in (("LLM_CONNECT_TIMEOUT_SECONDS", "0"), ("LLM_CONNECT_TIMEOUT_SECONDS", "121"),
+                            ("LLM_MAX_RETRIES", "-1"), ("LLM_MAX_RETRIES", "11"),
                             ("LLM_MAX_RETRIES", "x"), ("LLM_RETRY_DELAY_SECONDS", "-0.1"),
                             ("LLM_RETRY_DELAY_SECONDS", "301"), ("LLM_RETRY_DELAY_SECONDS", "x")):
             with self.subTest(name=name, value=value), patch.dict(os.environ, {
@@ -52,6 +62,22 @@ class RetrySettingsTests(unittest.TestCase):
 
 
 class RetryGatewayTests(unittest.IsolatedAsyncioTestCase):
+    async def test_gigachat_connection_and_response_timeouts(self):
+        for failure, code in [(httpx.ConnectTimeout, 'provider_connect_timeout'),
+                              (httpx.ReadTimeout, 'provider_timeout')]:
+            def handler(request):
+                timeout = request.extensions['timeout']
+                self.assertEqual((timeout['connect'], timeout['read']), (10, 90))
+                raise failure('private network detail')
+
+            async with with_provider(handler, 'gigachat', GIGACHAT_API_KEY='test', LLM_TIMEOUT_SECONDS='90',
+                                     LLM_MAX_RETRIES='1') as client:
+                with patch('llm.gateway.asyncio.sleep', new=AsyncMock()) as sleep:
+                    result = await client.post('/v1/classify', headers=AUTH, json={'text': 'test'})
+                self.assertEqual(result.status_code, 504)
+                self.assertEqual(result.json()['error']['code'], code)
+                sleep.assert_awaited_once_with(3.0)
+
     async def test_provider_error_retries_with_configured_delay(self):
         calls = []
 
@@ -95,7 +121,7 @@ class RetryGatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_action_profile_retries_provider_error_and_keeps_action(self):
         calls = []
         signals = {
-            **SIGNALS, "profanity": 1, "uncertain_signals": [],
+            **DEFAULT_SIGNALS, "profanity": 1, "uncertain_signals": [],
             "evidence": [{"signal": "profanity", "source_id": "message", "quote": "мат"}],
         }
 

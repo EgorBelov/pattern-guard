@@ -16,7 +16,7 @@ from worker.runner import process_job
 
 
 MESSAGE = MessageVersion(
-    message_id="comment-1",
+    message_id="comment-1", profile_id="full",
     version=1,
     text="Ð­Ñ‚Ð¾ ÑƒÐ¶Ð°ÑÐ½Ñ‹Ð¹ Ñ€ÐµÐ´Ð°ÐºÑ‚Ð¾Ñ€.",
     author_ref="internal-author",
@@ -35,7 +35,9 @@ SIGNALS = {
     "evidence": [{"signal": "negative_intensity", "source_id": "message", "quote": "ÑƒÐ¶Ð°ÑÐ½Ñ‹Ð¹"}],
     "needs_context": False,
 }
-PROFILES = ProfileStore()
+PROFILES = ProfileStore({"full": Profile(attention=Attention(
+    negative_intensity=AttentionRule(from_level=3), politics={"enabled": True}, identity_attack=AttentionRule(),
+))})
 
 
 def completion(signals):
@@ -145,7 +147,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         storage.finish.assert_awaited_once_with(job_id, 1, "needs_review", error="invalid_model_output")
 
     async def test_standalone_message_uses_prompt_without_context(self):
-        message = MessageVersion(message_id="post-1", version=1, text="Ð¡ÐµÑ€Ð²Ð¸Ñ Ð½Ðµ Ð¾Ñ‚Ð²ÐµÑ‡Ð°ÐµÑ‚ Ñ‚Ñ€ÐµÑ‚Ð¸Ð¹ Ð´ÐµÐ½ÑŒ.")
+        message = MessageVersion(message_id="post-1", profile_id="full", version=1, text="Ð¡ÐµÑ€Ð²Ð¸Ñ Ð½Ðµ Ð¾Ñ‚Ð²ÐµÑ‡Ð°ÐµÑ‚ Ñ‚Ñ€ÐµÑ‚Ð¸Ð¹ Ð´ÐµÐ½ÑŒ.")
         captured = {}
 
         def handler(request):
@@ -169,16 +171,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         storage.finish.assert_awaited_once()
         self.assertEqual(storage.finish.await_args.kwargs["verdict"].recommendation, "allow")
 
-    async def test_attention_turns_off_profanity_without_hiding_the_signal(self):
+    async def test_attention_omits_disabled_profanity(self):
         message = MessageVersion(
             message_id="post-2", version=1, text="Это оху*нно круто работает!", profile_id="blog",
         )
-        signals = {
-            "profanity": 1, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0, "identity_attack": 0,
-            "target": None,
-            "evidence": [{"signal": "profanity", "source_id": "message", "quote": "оху*нно"}],
-            "needs_context": False,
-        }
+        signals = dict(spam=0, harassment=0, target=None, evidence=[], needs_context=False)
         store = ProfileStore({"blog": Profile(attention=Attention(profanity=False))})
         settings = LLMSettings("deepseek", "https://api.deepseek.com", "test-model", "test-key", 1)
         async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: completion(signals))) as client:
@@ -187,7 +184,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 "id": uuid4(), "attempts": 1, "payload": message.model_dump(),
             })
         verdict = storage.finish.await_args.kwargs["verdict"]
-        self.assertEqual(verdict.signals.profanity, 1)
+        self.assertIsNone(verdict.signals.profanity)
         self.assertEqual(verdict.recommendation, "allow")
         self.assertEqual(verdict.matched_signals, [])
         self.assertEqual(verdict.profile_id, "blog")
@@ -197,7 +194,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             message_id="post-3", version=1, text="Наш КОНКУРЕНТ снова демпингует", profile_id="blog",
         )
         signals = {
-            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0, "identity_attack": 0,
+            "profanity": 0, "spam": 0, "harassment": 0,
             "target": None, "evidence": [], "needs_context": False,
         }
         store = ProfileStore({"blog": Profile(stop_words=["конкурент"])})
@@ -223,7 +220,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         for level, expected in ((1, "allow"), (2, "review")):
             with self.subTest(level=level):
                 signals = {
-                    "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": level, "politics": 0, "identity_attack": 0,
+                    "profanity": 0, "spam": 0, "harassment": level,
                     "target": None,
                     "evidence": [{
                         "signal": "harassment", "source_id": "message", "quote": "не разбираешься",
@@ -241,7 +238,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                     storage.finish.await_args.kwargs["verdict"].recommendation, expected,
                 )
 
-    async def test_missing_context_is_reviewed_even_with_everything_off(self):
+    async def test_context_request_without_signals_does_not_open_a_case(self):
         message = MessageVersion(
             message_id="post-5", version=1, text="+1, согласен", profile_id="quiet",
         )
@@ -250,20 +247,19 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             harassment=AttentionRule(enabled=False),
             negative_intensity=AttentionRule(enabled=False),
         )
-        signals = {
-            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0, "identity_attack": 0,
-            "target": None, "evidence": [], "needs_context": True,
-        }
         store = ProfileStore({"quiet": Profile(attention=every_off)})
         settings = LLMSettings("deepseek", "https://api.deepseek.com", "test-model", "test-key", 1)
-        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: completion(signals))) as client:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: self.fail("unexpected model call"))) as client:
             storage = AsyncMock(spec=Storage)
             await process_job(storage, Gateway(settings, client), store, {
                 "id": uuid4(), "attempts": 1, "payload": message.model_dump(),
             })
         verdict = storage.finish.await_args.kwargs["verdict"]
-        self.assertEqual(verdict.recommendation, "review")
-        self.assertEqual(verdict.reason, "missing_context")
+        self.assertFalse(verdict.signals.needs_context)
+        self.assertEqual(verdict.model_calls, 0)
+        self.assertIsNone(verdict.signals.spam)
+        self.assertEqual(verdict.recommendation, "allow")
+        self.assertEqual(verdict.reason, "no_violation_signal")
 
     async def test_unknown_profile_fails_the_job_without_calling_the_model(self):
         message = MessageVersion(
@@ -291,7 +287,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             context_expected=False,
         )
         signals = {
-            "profanity": 0, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0, "identity_attack": 0,
+            "profanity": 0, "spam": 0, "harassment": 0,
             "target": None, "evidence": [], "needs_context": True,
         }
         settings = LLMSettings("deepseek", "https://api.deepseek.com", "test-model", "test-key", 1)
@@ -310,7 +306,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             message_id="post-8", version=1, text="Ты тупой", context_expected=False,
         )
         signals = {
-            "profanity": 1, "negative_intensity": 0, "spam": 0, "harassment": 0, "politics": 0, "identity_attack": 0,
+            "profanity": 1, "spam": 0, "harassment": 0,
             "target": None,
             "evidence": [{"signal": "profanity", "source_id": "message", "quote": "Ты тупой"}],
             "needs_context": True,

@@ -86,6 +86,8 @@ async def test():
         store = ProfileStore({'strict': Profile(attention=Attention(off_topic=AttentionRule(from_level=2)))})
         verdict = await classify_message(gateway, message, store)
         assert verdict.registry_digest == registry.digest
+        assert verdict.signals.off_topic == 0 and verdict.signals.politics is None
+        verdict = await classify_message(gateway, message, store, all_classes=True)
         assert all(getattr(verdict.signals, code) == 0 for code in registry.codes)
         from storage.queue.codec import decode_job_result
         from uuid import uuid4

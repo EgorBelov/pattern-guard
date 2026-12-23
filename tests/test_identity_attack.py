@@ -9,7 +9,7 @@ from contracts.models import ContextMessage, Signals
 from main import app
 from moderation.profile import Profile, ProfileStore
 from storage.postgres import Storage
-from test_stats import AUTH, SIGNALS, response, with_provider
+from test_stats import AUTH, DEFAULT_SIGNALS, SIGNALS, response, with_provider
 from worker.runner import process_job
 
 
@@ -37,18 +37,25 @@ class IdentityAttackTests(unittest.IsolatedAsyncioTestCase):
             'attention': {'identity_attack': {'enabled': True, 'from_level': 2}},
         })})
         self.enterContext(patch('main.ProfileStore.from_env', return_value=profiles))
-        async with with_provider(lambda _: response(json.dumps(grades(2)))) as client:
+
+        def provider(request):
+            selected = '- identity_attack:' in json.loads(request.content)['messages'][0]['content']
+            return response(json.dumps(dict(DEFAULT_SIGNALS, identity_attack=2, evidence=grades(2)['evidence'])
+                                       if selected else DEFAULT_SIGNALS))
+
+        async with with_provider(provider) as client:
             for profile_id, decision in (('default', 'allow'), ('groups', 'review')):
                 message = {'message_id': 'synthetic', 'text': TEXT, 'profile_id': profile_id}
                 result = await client.post('/v1/classify', headers=AUTH, json=message)
                 self.assertEqual(result.status_code, 200)
                 verdict = result.json()
-                self.assertEqual(verdict['signals']['identity_attack'], 2)
+                self.assertEqual(verdict['signals']['identity_attack'], 2 if profile_id == 'groups' else None)
                 self.assertEqual(verdict['signals']['harassment'], 0)
-                self.assertEqual(verdict['signals']['politics'], 0)
+                self.assertIsNone(verdict['signals']['politics'])
                 self.assertEqual(verdict['recommendation'], decision)
                 self.assertEqual(verdict['matched_signals'], ['identity_attack'] if decision == 'review' else [])
-                self.assertEqual(verdict['signals']['evidence'][0]['source_id'], 'synthetic')
+                self.assertEqual([e['source_id'] for e in verdict['signals']['evidence']],
+                                 ['synthetic'] if profile_id == 'groups' else [])
                 storage = AsyncMock(spec=Storage)
                 await process_job(storage, app.state.gateway, profiles, {
                     'id': uuid4(), 'attempts': 1, 'payload': {**message, 'version': 1},

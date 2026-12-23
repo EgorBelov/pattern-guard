@@ -17,12 +17,12 @@ from llm.gateway import Gateway, InvalidModelOutput
 from moderation.classifier import classify_message
 from moderation.profile import Attention, Profile, ProfileStore
 from storage.postgres import Storage
-from test_stats import SIGNALS, response
+from test_stats import DEFAULT_SIGNALS, response
 
 
 SETTINGS = LLMSettings("deepseek", "https://example.test", "test-model", "key", 1,
                        max_retries=1, retry_delay=0)
-PROFILES = ProfileStore({"quiet": Profile(attention=Attention(spam=False))})
+PROFILES = ProfileStore({"quiet": Profile(attention=Attention(harassment={"from_level": 2}))})
 
 
 def message(message_id="first", profile_id="default"):
@@ -32,7 +32,7 @@ def message(message_id="first", profile_id="default"):
 def with_evidence(request):
     body = json.loads(request.content)
     source = json.loads(body["messages"][1]["content"])["message"]["message_id"]
-    signals = {**SIGNALS, "spam": 1, "evidence": [dict(signal="spam", source_id=source, quote="Example")]}
+    signals = {**DEFAULT_SIGNALS, "harassment": 1, "evidence": [dict(signal="harassment", source_id=source, quote="Example")]}
     return response(json.dumps(signals))
 
 
@@ -59,6 +59,24 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(two.usage)
         self.assertEqual(one.signals.evidence[0].source_id, "first")
         self.assertEqual(two.signals.evidence[0].source_id, "second")
+
+    async def test_disabled_class_separates_cache_entries(self):
+        profiles = ProfileStore({"quiet": Profile(attention=Attention(spam=False))})
+
+        def handler(request):
+            data = DEFAULT_SIGNALS.copy()
+            if '- spam:' not in json.loads(request.content)['messages'][0]['content']:
+                del data['spam']
+            return response(json.dumps(data))
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            gateway = Gateway(SETTINGS, client)
+            async with SignalMemo(MemorySignalCache(5)) as memo:
+                a = await classify_message(gateway, message(), profiles, memo=memo)
+                b = await classify_message(gateway, message("second", "quiet"), profiles, memo=memo)
+                c = await classify_message(gateway, message(), profiles, memo=memo)
+        self.assertEqual((a.cache_hit, b.cache_hit, c.cache_hit), (False, False, True))
+        self.assertEqual((a.signals.spam, b.signals.spam), (0, None))
 
     async def test_cache_key_respects_settings_and_ordered_context_text(self):
         async with httpx.AsyncClient() as client:
@@ -118,8 +136,9 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.MockTransport(with_evidence)) as client:
             gateway = Gateway(SETTINGS, client)
             async with SignalMemo(store) as memo:
-                await store.put(signals_cache_key(message(), gateway), {
-                    **SIGNALS, "spam": 1, "evidence": [dict(signal="spam", quote="missing", source_id="message")],
+                scoped = gateway.for_registry(gateway.registry.select(("profanity", "spam", "harassment")))
+                await store.put(signals_cache_key(message(), scoped), {
+                    **DEFAULT_SIGNALS, "harassment": 1, "evidence": [dict(signal="harassment", quote="missing", source_id="message")],
                 })
                 verdict = await classify_message(gateway, message(), PROFILES, memo=memo)
                 self.assertFalse(verdict.cache_hit)
@@ -163,9 +182,9 @@ class PostgresCacheTests(unittest.IsolatedAsyncioTestCase):
         await storage.open()
         await storage.initialize()
         key = uuid4().hex
-        await PostgresSignalCache(storage, 0).put(key, SIGNALS)
+        await PostgresSignalCache(storage, 0).put(key, DEFAULT_SIGNALS)
         expiring = PostgresSignalCache(storage, 10)
-        self.assertEqual(await expiring.get(key), SIGNALS)
+        self.assertEqual(await expiring.get(key), DEFAULT_SIGNALS)
         async with storage.pool.connection() as conn:
             await conn.execute("UPDATE pg_signal_cache SET created_at = now() - interval '1 minute' WHERE key = %s", (key,))
         self.assertIsNone(await expiring.get(key))

@@ -69,7 +69,7 @@ async def api_error(request: Request, exc: Exception) -> JSONResponse:
             return failure(422, "unknown_profile", "Unknown profile")
         case InvalidModelOutput():
             return failure(502, "invalid_model_output", "invalid_model_output")
-        case ProviderFailure(code="provider_timeout"):
+        case ProviderFailure(code="provider_timeout" | "provider_connect_timeout"):
             return failure(504, exc.code, exc.code)
         case ProviderFailure(temporary=True):
             headers = {"Retry-After": str(ceil(exc.retry_after))} if exc.retry_after else None

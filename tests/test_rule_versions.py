@@ -111,7 +111,7 @@ class RuleVersionTests(unittest.IsolatedAsyncioTestCase):
         self.source = uuid4()
         independent = await self.create(threshold(1))
         result = ModelResult(Signals.model_validate(annotated(1, 'обсуждения выборов', 'post')))
-        with patch.object(app.state.gateway, 'classify', return_value=result):
+        with patch.object(type(app.state.gateway), 'classify', return_value=result):
             for ref, expected in ((changed, 'allow'), (independent, 'review')):
                 request = dict(message_id='post', text=PASSING, profile_ref=ref.model_dump(mode='json'))
                 self.assertEqual((await self.post('classify', request)).json()['recommendation'], expected)
