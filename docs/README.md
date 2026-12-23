@@ -11,7 +11,7 @@
 | Проверить качество | [Разметка](labeling-guide.md), [первый пилот](pilot-results.md), [сравнение моделей](gigachat-vs-deepseek.md), [GigaChat на 400 примерах](gigachat-400.md) |
 | Измерить нагрузку | [Методика](load-testing.md), [замеры и CSV](performance.md), [очередь P4](p4-load.md), [расширение реестра](registry-load.md), [задержка по этапам](latency-2026-12-17.md) |
 | Подготовить выпуск | [Схема выпуска и риски](deployment.md), [дорожная карта](ROADMAP.md) |
-| Подготовить защиту | [Презентация](defense-presentation.html), [памятка](defense-guide.md), [вопросы](defense-questions.html), [исследования модерации](moderation-research.md) |
+| Подготовить защиту | [Презентация](defense/defense-presentation.html), [речь по ролям](defense/speech.md), [отчёт](defense/Отчет_Pattern_Guard.docx), [памятка](defense/defense-guide.md), [вопросы](defense-questions.html), [исследования модерации](moderation-research.md) |
 | Оценить варианты развития | [Агент и RAG](agent-and-rag.md), [варианты очереди](queue-options.md) |
 
 Замеры относятся к датам и конфигурациям конкретных экспериментов. Статус ручной приёмки ведётся [отдельно](telegram-bot/b10-acceptance.md).

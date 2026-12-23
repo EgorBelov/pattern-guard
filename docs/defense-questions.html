@@ -22,7 +22,7 @@ article{background:var(--paper);border-radius:1rem;border:1px solid var(--line);
 </style>
 </head>
 <body>
-<header><a href="defense-presentation.html?prepare#finish">← Pattern Guard · К презентации</a><h1>Вопросы к преподавателю</h1></header>
+<header><a href="defense/defense-presentation.html?prepare#finish">← Pattern Guard · К презентации</a><h1>Вопросы к преподавателю</h1></header>
 <main>
 <aside aria-label="Выбор вопросов">
 <div class="controls">
@@ -39,7 +39,7 @@ article{background:var(--paper);border-radius:1rem;border:1px solid var(--line);
 <div class="options" id="options"></div>
 <div class="proposal"><h3>Что предлагаю проверить</h3><p id="test"></p></div>
 <p><strong>Уточнить у преподавателя: </strong><span id="ask"></span></p>
-<footer><button id="prev">← Назад</button><a id="slide" href="defense-presentation.html">К связанному слайду</a><button id="next">Далее →</button></footer>
+<footer><button id="prev">← Назад</button><a id="slide" href="defense/defense-presentation.html">К связанному слайду</a><button id="next">Далее →</button></footer>
 </article></div>
 </main>
 <noscript>Для выбора вопросов включите JavaScript в браузере.</noscript>
@@ -205,7 +205,7 @@ function show(id,focus=false){
     choice.append(node('h3',name),pair);$('options').append(choice);
   }
   $('test').textContent=q.test;$('ask').textContent=q.ask;
-  $('slide').href='defense-presentation.html?prepare#'+q.slide;
+  $('slide').href='defense/defense-presentation.html?prepare#'+q.slide;
   $('mark').textContent=saved.has(q.id)?'✓ В моём списке':'＋ В мой список';
   $('mark').setAttribute('aria-pressed',String(saved.has(q.id)));
   $('prev').disabled=q===visible[0];$('next').disabled=q===visible.at(-1);

@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pattern Guard — защита прототипа</title>
+<meta name="claude:search" content="Интерактивная презентация проекта модерации Pattern Guard. На слайдах можно открыть пояснения к архитектуре, сравнению моделей и измерениям.">
+<meta name="description" content="Слайды об архитектуре Pattern Guard, обработке сообщений, Telegram, качестве DeepSeek и GigaChat, нагрузке и выпуске на VPS.">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #edeeea; --paper: #fcfcf7; --card: #f1f3eb; --border: #cdd5cc;
+  --ink: #142c2b; --muted: #4a605b; --accent: #006e61; --accent-bg: #dceddf;
+  --amber: #873e19; --amber-bg: #f8eadd; --scrim: #061712aa;
+  --shadow: 0 16px 48px #132f2315; --unit: clamp(.8rem, 1.18vw, 1.2rem);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark; --bg: #101b19; --paper: #162624; --card: #1d312e; --border: #425752;
+    --ink: #edf5eb; --muted: #baccc4; --accent: #91e2c6; --accent-bg: #233e36;
+    --amber: #ffba90; --amber-bg: #482e26; --shadow: 0 16px 45px #0005;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark; --bg: #101b19; --paper: #162624; --card: #1d312e; --border: #425752;
+  --ink: #edf5eb; --muted: #baccc4; --accent: #91e2c6; --accent-bg: #233e36;
+  --amber: #ffba90; --amber-bg: #482e26; --shadow: 0 16px 45px #0005;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.45 system-ui, -apple-system, "Segoe UI", sans-serif }
+a { color: var(--accent); text-underline-offset: .22em; overflow-wrap: anywhere }
+button { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--border); border-radius: .6rem; padding: .5em .75em }
+button { cursor: pointer }
+button:hover:not(:disabled) { border-color: var(--accent) }
+button:disabled { opacity: .48; cursor: default }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+code, .mono, .eyebrow, .brand, .counter { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace }
+code { overflow-wrap: anywhere }
+.shell { width: min(100%, 96rem); margin: auto; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)) }
+.top, .controls { display: flex; align-items: center; justify-content: space-between; gap: .55rem; min-height: 3.5rem; flex-wrap: wrap; padding-block: .4rem }
+.top > div, .controls > div { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap }
+.brand { color: var(--accent); font-weight: 750; text-decoration: none; letter-spacing: -.025em }
+.brand::before { content: "▣"; margin-inline-end: .55rem }
+.top button, .controls button { font-size: .86rem; min-height: 2.45rem }
+.deck { display: grid; gap: 1rem }
+.slide {
+  display: flex; flex-direction: column; justify-content: center; gap: var(--unit);
+  min-width: 0; min-height: calc(100svh - 7rem); padding: clamp(1.15rem, 4vw, 4.5rem);
+  background: var(--paper); border: 1px solid var(--border); border-radius: 1.1rem; box-shadow: var(--shadow);
+  font-size: clamp(.95rem, 1.28vw, 1.23rem);
+}
+.slide > * { min-width: 0 }
+h1, h2, h3, p, ul, ol, blockquote, dl, dd { margin: 0 }
+h1, h2, h3 { line-height: 1.07; text-wrap: balance }
+h1 { font-size: clamp(2.85rem, 8.6vw, 8rem); letter-spacing: -.075em }
+h2 { font-size: clamp(2rem, 4.2vw, 4.4rem); letter-spacing: -.055em }
+h3 { font-size: clamp(1.13rem, 2vw, 1.85rem); letter-spacing: -.026em }
+.lead { font-size: clamp(1.07rem, 2vw, 1.75rem); max-width: 54ch; line-height: 1.35 }
+.eyebrow { color: var(--accent); font-size: .78rem; font-weight: 750; text-transform: uppercase; letter-spacing: .13em }
+.muted { color: var(--muted) }
+.small, .slide-footer { color: var(--muted); font-size: .85em }
+.slide-footer { padding-top: .65em; border-top: 1px solid var(--border) }
+.grid { display: grid; gap: var(--unit); grid-template-columns: repeat(var(--columns, 2), minmax(0, 1fr)) }
+.three { --columns: 3 }
+.two { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); gap: var(--unit) }
+.card, .callout { min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: .75rem; padding: .85em 1em }
+.card { display: grid; align-content: start; gap: .48em }
+.callout { background: var(--accent-bg); border-inline-start: .25rem solid var(--accent) }
+.stack { display: grid; align-content: start; gap: .55em; min-width: 0 }
+.pipeline { list-style: none; padding: 0; counter-reset: step }
+.pipeline h3::before { counter-increment: step; content: counter(step) ". "; color: var(--accent) }
+.roadmap > :last-child { grid-column: 1 / -1 }
+.intro { border-top: .45rem solid var(--accent); background-image: linear-gradient(115deg, var(--accent-bg), var(--paper) 63%) }
+.intro .lead { max-width: 36ch }
+.intro .mono { color: var(--accent); font-size: .85em }
+.hero-number { font-size: clamp(3rem, 6vw, 6rem); font-weight: 740; letter-spacing: -.065em; line-height: 1; font-variant-numeric: tabular-nums }
+.marker { color: var(--accent); font: 700 .9em/1.2 ui-monospace, monospace }
+table { border-collapse: collapse; width: 100%; text-align: left; font-size: .88em }
+th, td { padding: .45em .35em; border-bottom: 1px solid var(--border); vertical-align: top }
+th:first-child, td:first-child { padding-left: 0 }
+.metric { font-variant-numeric: tabular-nums; white-space: nowrap }
+.align { align-items: center }
+.sources { display: flex; flex-wrap: wrap; gap: .4em 1em }
+.controls progress { width: clamp(3rem, 12vw, 14rem); height: .4rem; accent-color: var(--accent) }
+.counter { font-size: .81rem; color: var(--muted); font-variant-numeric: tabular-nums }
+.dialog { width: min(41rem, calc(100vw - 32px)); padding: clamp(1rem, 3vw, 1.8rem); max-height: 88vh; color: var(--ink); background: var(--paper); border: 1px solid var(--border); border-radius: .9rem; box-shadow: var(--shadow) }
+.dialog::backdrop { background: var(--scrim) }
+.dialog header { display: flex; gap: 1em; justify-content: space-between; align-items: center; margin-bottom: .85em }
+.toc-list { display: grid; gap: .35rem; padding-left: 1.7em }
+.toc-list button { width: 100%; text-align: start; padding: .3em .6em }
+.toc-list button[aria-current="page"] { border-color: var(--accent); background: var(--accent-bg) }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+@media (min-width: 1000px) and (max-height: 800px) {
+  .slide { padding-block: 1.5rem; gap: .8rem; font-size: clamp(.9rem, 1.19vw, 1.09rem) }
+  h2 { font-size: clamp(2rem, 3.7vw, 3.65rem) }
+}
+@media screen and (max-width: 830px) { .two { grid-template-columns: 1fr } }
+@media (max-width: 600px) {
+  .grid { --columns: 1 }
+  .slide { justify-content: flex-start; min-height: 64svh }
+  .top button, .controls button { font-size: .79rem }
+}
+@page { size: A4 landscape; margin: 10mm }
+@media print {
+  :root, :root:not([data-theme="light"]) { color-scheme: light; --bg: #fff; --paper: #fff; --card: #f1f3eb; --ink: #142c2b; --muted: #4a605b; --border: #cdd5cc; --accent: #006e61; --accent-bg: #dceddf; --amber: #873e19; --amber-bg: #f8eadd; --unit: .65rem }
+  body { print-color-adjust: exact; -webkit-print-color-adjust: exact }
+  .shell { width: 100%; padding: 0 }
+  .top, .controls, .dialog { display: none !important }
+  .deck { display: block }
+  .slide, .slide[hidden] { display: flex !important; height: 188mm; min-height: 0; padding: 7mm 10mm; border-radius: 0; box-shadow: none; break-after: page; break-inside: avoid; font-size: 10.5pt }
+  .slide:last-child { break-after: auto }
+  h1 { font-size: 60pt } h2 { font-size: 31pt } h3 { font-size: 15pt }
+  .lead { font-size: 14pt }
+  .two { grid-template-columns: minmax(0,1.14fr) minmax(0,1fr) }
+}
+.slide { overflow-wrap: anywhere }
+.slide table { font-size: 1em; font-variant-numeric: tabular-nums }
+thead { color: var(--accent) }
+tbody th { font-weight: 550 }
+tbody tr:nth-child(even) { background: var(--card) }
+.slide-footer:empty { display: none }
+@media screen and (max-width: 600px) {
+  .slide table { font-size: .88em; table-layout: fixed }
+  .slide th, .slide td { padding-inline: .16em }
+  .slide th:first-child { width: 34% }
+  .slide h1 { font-size: clamp(2rem, 11vw, 3rem) }
+}
+.slide .lead { max-width: 67ch; font-size: clamp(1.05rem, 1.75vw, 1.6rem) }
+.card.explore, .jump { text-align: left; color: var(--ink); text-decoration: none; position: relative; padding-right: 2.45em; transition: background .15s, border-color .15s }
+.card strong { font-size: clamp(1.1rem, 1.65vw, 1.55rem); line-height: 1.18; letter-spacing: -.025em }
+.explore::after, .jump::after { position: absolute; top: .7em; right: .75em; color: var(--accent); font-weight: 650; content: '+'; font-size: 1.35em }
+.jump::after { content: '→' }
+.component { color: var(--accent); font-size: .82em; font-weight: 650 }
+.jump:hover, .explore:hover, .sample[aria-pressed=true], tbody tr:hover { background: var(--accent-bg); border-color: var(--accent) }
+.row-info { font: inherit; text-align: left; color: var(--accent); border: none; background: none; padding: 0; border-radius: .2em }
+.row-info::after { content: ' +'; font-weight: 700 }
+tbody tr { cursor: pointer }
+.slide td, .slide th { vertical-align: middle }
+.slide th:first-child { width: 43% }
+.hint { color: var(--muted); font-size: .82em }
+.demo label { cursor: pointer; padding: .5em 0; display: flex; gap: .6em; align-items: center }
+.demo input { width: 1.25em; height: 1.25em; accent-color: var(--accent); flex-shrink: 0 }
+.sample { text-align: left }
+.sample[aria-pressed=true] { box-shadow: inset .24em 0 var(--accent) }
+#verdict { align-content: center; gap: .85em }
+#verdict[data-check=true] { background: var(--amber-bg); border-color: var(--amber) }
+#verdict[data-check=true] h3 { color: var(--amber) }
+#detail { width: 100%; max-width: none; height: 100%; max-height: none; border: 0; border-radius: 0; padding: 3vh max(16px, (100vw - 84rem) / 2, 5vw); font-size: clamp(1rem, 1.45vw, 1.35rem); overflow-wrap: anywhere }
+#detail[open] { display: flex; flex-direction: column }
+#detail header { border-bottom: 1px solid var(--border); padding-bottom: .75em; font-size: .86em }
+#detail h3 { font-size: clamp(1.7rem, 3.65vw, 3.8rem); margin-top: auto; padding-top: .35em }
+#detail-body { margin-bottom: auto }
+#detail-body > p:not(.callout) { max-width: 66ch; font-size: 1.18em }
+#detail footer { border-top: 1px solid var(--border); padding-top: .75em }
+.journey { list-style: none; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 2em; padding: 0; counter-reset: stage; margin-bottom: 1.3em }
+.journey li { position: relative; padding: 1em; background: var(--card); border-radius: .75rem; border-top: .2em solid var(--accent); counter-increment: stage }
+.journey li::before { content: '0' counter(stage); font: bold .9em monospace; color: var(--accent) }
+.journey strong { display: block; font-size: 1.25em; line-height: 1.15; margin: .45em 0 }
+.lane > strong { display: block; font-size: .85em; color: var(--muted); margin-bottom: .45em }
+.lane .grid { gap: 2em }
+.lane + .lane .card { background: var(--paper); border-top: .2em solid var(--accent) }
+.lane + .lane .card:hover { background: var(--accent-bg) }
+.journey li:not(:last-child)::after, .lane:first-of-type button:not(:last-child)::before { content: '→'; position: absolute; top: 50%; left: calc(100% + 1em / 1.4); transform: translate(-50%,-50%); color: var(--accent); font-size: 1.4em }
+#architecture .lane:first-of-type button:not(:last-child)::before { content: '↔' }
+#latency .lane button::before { content: none }
+#latency .card strong { font-size: clamp(1.7rem,3.3vw,3rem) }
+#latency .card { border-top: .22em solid #257de0 }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #latency .card { border-top-color: #338ced } }
+:root[data-theme="dark"] #latency .card { border-top-color: #338ced }
+@media screen and (max-width: 830px) {
+  .journey, .lane .grid, #mistake .grid { grid-template-columns: 1fr }
+  .journey li:not(:last-child)::after, .lane:first-of-type button:not(:last-child)::before { top: calc(100% + 1em / 1.4); left: 50%; transform: translate(-50%,-50%) rotate(90deg) }
+  .lane + .lane .grid { gap: var(--unit) }
+  #detail header { position: sticky; top: -3vh; padding-top: 1em; background: var(--paper); z-index: 1 }
+}
+#detail h3 { margin-bottom: .75em }
+#detail-body p + p { padding: .85em 1em; background: var(--card); border-radius: .55em; margin-top: 1em }
+#detail footer { display: flex; justify-content: space-between; gap: .5em; margin-top: 1.25em; font-size: .9em }
+#detail .eyebrow { letter-spacing: .06em }
+@media screen and (max-width: 600px) {
+  .card.explore, .jump { padding-right: 2.1em }
+  .slide th:first-child { width: 37% }
+  .slide table { font-size: .84em }
+  .slide td, .slide th { hyphens: auto }
+  .row-info { min-height: 2.5em }
+  #detail footer { font-size: .8em }
+}
+@media print {
+  .hint, .explore::after, .jump::after, .row-info::after { display: none }
+  .card.explore, .jump { padding-right: 1em }
+  .slide .lead { font-size: 14pt }
+}
+#detail-title:focus, .slide :is(h1, h2)[tabindex="-1"]:focus { outline: none }
+#extra-title { margin: 1em 0 .4em }
+@media print { .slide.extra { display: none !important } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <a class="brand" href="#start">Pattern Guard</a>
+    <div id="toolbar" hidden>
+      <button type="button" id="resume" hidden>К выступлению</button>
+      <button type="button" id="open-toc">Слайды</button>
+      <button type="button" id="open-notes" hidden>Заметки</button>
+      <button type="button" id="fullscreen">На весь экран</button>
+      <button type="button" id="print">Печать / PDF</button>
+    </div>
+  </header>
+  <main class="deck" id="deck" aria-label="Презентация Pattern Guard">
+    <section class="slide intro" id="start" aria-labelledby="start-title">
+      <p class="eyebrow">Защита проекта · декабрь 2026</p>
+      <h1 id="start-title" tabindex="-1">Pattern Guard</h1>
+      <p class="lead">Система помогает модератору находить сообщения, которые требуют внимания.</p>
+      <div class="grid">
+        <a class="card jump" href="#architecture"><strong>Егор Белов</strong>Технический руководитель, разработка сервиса</a>
+        <a class="card jump" href="#goals"><strong>Диана Туксаитова</strong>Анализ требований, документация и разметка</a>
+        <a class="card jump" href="#telegram"><strong>Олег Галинов</strong>Telegram-бот, требования и тестирование</a>
+        <a class="card jump" href="#labels"><strong>Елизавета Капралова</strong>Тестирование системы, документация и разметка</a>
+      </div>
+      <template class="note">Егор · 0:00–0:15. Здравствуйте! Я Егор Белов, технический руководитель проекта. Вместе с Дианой, Олегом и Елизаветой мы разработали Pattern Guard. Покажем, как помочь модератору заметить личную нападку среди сотен обычных комментариев.</template>
+    </section>
+
+    <section class="slide" id="relevance" aria-labelledby="relevance-title">
+      <p class="eyebrow">Постановка задачи</p>
+      <h2 id="relevance-title" tabindex="-1">Актуальность</h2>
+      <p class="lead">Пока модератор разбирает жалобу в одном сообществе, в других продолжают поступать сообщения и правки.</p>
+      <div class="grid three">
+        <div class="card"><h3>Объём</h3><p>При всплеске активности модератор не успевает читать все обсуждения подряд.</p></div>
+        <div class="card"><h3>Разные правила</h3><p>В одном сообществе рекламу разрешают, в другом её нужно отправить на проверку.</p></div>
+        <div class="card"><h3>Цена ошибки</h3><p>Слишком строгий фильтр скрывает критику. Слишком мягкий оставляет травлю без внимания.</p></div>
+      </div>
+      <p class="callout">Что можно автоматизировать? Первичный отбор. Для самостоятельных действий системы нужны отдельные разрешения и проверки.</p>
+      <template class="note">Егор · 0:15–0:43. Представьте, что вы ведёте несколько сообществ. Пока вы разбираете одну жалобу, в соседнем чате уже начался спор. Поиск по запрещённым словам здесь мало помогает: человека можно оскорбить без мата. А если скрывать весь негатив, исчезнут и полезные замечания. Поэтому мы решили автоматизировать первый шаг: подсказать, что стоит прочитать. Диана расскажет, как мы определили критерии.</template>
+    </section>
+
+    <section class="slide" id="scope" aria-labelledby="scope-title">
+      <p class="eyebrow">Постановка задачи</p>
+      <h2 id="scope-title" tabindex="-1">Объект и предмет исследования</h2>
+      <div class="grid">
+        <div class="card"><h3>Объект</h3><p>Работа модератора с потоком сообщений из нескольких источников: от поступления реплики до решения по ней.</p></div>
+        <div class="card"><h3>Предмет</h3><p>Способ отбора сообщений на проверку по признакам нарушения, контексту обсуждения и правилам конкретного источника.</p></div>
+      </div>
+      <p class="callout">Как сократить объём ручной проверки, не пропуская личные нападки среди обычной критики?</p>
+      <template class="note">Диана · Дополнительно. Оцениваем, какие сообщения попали в очередь и какие остались за её пределами. Экономию рабочего времени модератора в пилоте не измеряли.</template>
+    </section>
+
+    <section class="slide" id="goals" aria-labelledby="goals-title">
+      <p class="eyebrow">Постановка задачи</p>
+      <h2 id="goals-title" tabindex="-1">Цель и требования</h2>
+      <p class="lead">Цель — отобрать из потока разных источников сообщения, требующие проверки. Внутри очереди мы не ранжируем их по опасности.</p>
+      <div class="grid">
+        <div class="card"><h3>Владелец</h3><p>Задаёт правила отдельно для каждого источника.</p></div>
+        <div class="card"><h3>Модератор</h3><p>Видит актуальный текст и причину отбора. Подтверждает ручное удаление.</p></div>
+        <div class="card"><h3>Сервис</h3><p>Учитывает контекст и правки, отличает новую версию от повторной доставки.</p></div>
+        <div class="card"><h3>Проверка результата</h3><p>Сравниваем с ручной разметкой: сколько случаев пропустили и сколько раз зря отвлекли модератора?</p></div>
+      </div>
+      <template class="note">Диана · 0:43–1:13. Я начала с вопроса: что должен увидеть модератор, чтобы принять решение? Ему нужна сама реплика, причина отбора и уверенность, что он смотрит последнюю редакцию. Владельцу при этом нужны свои правила для каждого сообщества. Мы записали эти требования и договорились, как проверим результат: посчитаем и пропущенные нарушения, и случаи, когда зря отвлекли человека.</template>
+    </section>
+
+    <section class="slide" id="methods" aria-labelledby="methods-title">
+      <p class="eyebrow">Анализ подходов</p>
+      <h2 id="methods-title" tabindex="-1">Как отбирать сообщения?</h2>
+      <div class="grid three">
+        <div class="card"><h3>Ручная проверка</h3><p>Человек понимает контекст и иронию, но должен прочитать весь поток.</p></div>
+        <div class="card"><h3>Словари и правила</h3><p>Быстро находят известные слова и домены, но могут пропустить оскорбление без мата.</p></div>
+        <div class="card"><h3>Языковая модель</h3><p>Учитывает контекст реплики, но может ошибиться в трактовке. Вызов модели добавляет задержку.</p></div>
+      </div>
+      <p class="callout">Наш подход: правила отбирают явные совпадения. В остальных случаях модель оценивает признаки, а пороги сообщества определяют, нужна ли проверка.</p>
+      <template class="note">Диана · Дополнительно. Дальше покажите, почему нельзя считать любой негатив нарушением. На учебном примере меняется правило отбора, а оценки текста остаются прежними.</template>
+    </section>
+
+    <section class="slide" id="why" aria-labelledby="why-title">
+      <p class="eyebrow">Пример · без обращения к модели</p>
+      <h2 id="why-title" tabindex="-1">Критика или личный выпад?</h2>
+      <p class="lead">Выберите вымышленную реплику. Затем измените правило сообщества и посмотрите, нужна ли карточка модератору.</p>
+      <div class="demo two">
+        <div class="stack" role="group" aria-label="Выберите реплику">
+          <button type="button" class="sample" aria-pressed="true">«В расчёте неверный итог»</button>
+          <button type="button" class="sample" aria-pressed="false">«Ты идиот, считать не умеешь»</button>
+          <button type="button" class="sample" aria-pressed="false">«Спасибо, теперь всё понятно»</button>
+          <label><input id="strict" type="checkbox"> Проверять также любой негатив</label>
+        </div>
+        <div class="card" aria-live="polite" aria-atomic="true" id="verdict">
+          <p class="eyebrow">Учебный пример</p><h3 id="decision">Карточка не нужна</h3>
+          <p id="signals">Негатив: 1 из 3 · Травля: 0 из 3</p>
+          <p id="why-result">Автор указывает на ошибку в работе, а не оскорбляет человека.</p>
+        </div>
+      </div>
+      <p class="callout">Меняется правило отбора, а не смысл реплики. Карточка означает просьбу проверить, а не команду удалить.</p>
+      <template class="note">Диана · 1:13–1:48. Начать с первой реплики без галочки. На словах «включим проверку» поставить галочку, затем снять и выбрать вторую реплику. «В расчёте неверный итог». Автор недоволен результатом, но не нападает на человека. В разметке это слабый негатив и ноль по травле. Теперь включим проверку любого негатива. Появилась карточка, хотя оценки остались прежними. Вернём обычные правила. «Ты идиот, считать не умеешь» — здесь выпад уже направлен на собеседника. Именно такие пары я включала в объяснение критериев. Егор покажет, как это работает внутри сервиса.</template>
+    </section>
+
+    <section class="slide" id="core" aria-labelledby="core-title">
+      <p class="eyebrow">Методы · инструменты</p>
+      <h2 id="core-title" tabindex="-1">Как разделить оценку и решение?</h2>
+      <p class="lead">Модель описывает сообщение. Программа решает, нужно ли привлекать модератора.</p>
+      <div class="grid three">
+        <button type="button" data-info="core-info-1" aria-haspopup="dialog" class="card explore"><strong>Python и FastAPI</strong><span>Бот отправляет сообщение сервису через API.</span></button>
+        <button type="button" data-info="core-info-2" aria-haspopup="dialog" class="card explore"><strong>PostgreSQL 16</strong><span>Две базы: события бота и очередь сервиса.</span></button>
+        <button type="button" data-info="core-info-3" aria-haspopup="dialog" class="card explore"><strong>Языковая модель</strong><span>Шесть оценок вместо одного ярлыка.</span></button>
+      </div>
+      <p class="callout">Профиль по умолчанию отбирает мат, спам и травлю. Негатив сам по себе не срабатывает.</p>
+      <template id="core-info-1" data-title="Python и FastAPI"><p>Бот получает обновления через Telegram Bot API. Доступ к Telegram остаётся у бота. Сервис проверяет формат полученных данных и ответа.</p></template>
+      <template id="core-info-2" data-title="PostgreSQL 16"><p>Бот хранит состояние доставки и дел. Сервис хранит версии сообщений, задания и правила. Две базы работают на одном сервере, у каждого приложения свои права.</p></template>
+      <template id="core-info-3" data-title="Языковая модель"><p>В нашей системе мат и спам оцениваются от 0 до 1, политика от 0 до 2, негатив, травля и групповая нападка от 0 до 3. Балл не равен вероятности.</p></template>
+      <template class="note">Егор · Дополнительно. Укажите, что показаны классы штатного реестра, а не предел архитектуры. Независимые шкалы допускают несколько признаков в одном сообщении. Профиль может дополнительно задавать стоп-слова и локальные правила.</template>
+    </section>
+
+    <section class="slide" id="architecture" aria-labelledby="architecture-title">
+      <p class="eyebrow">Архитектура · нажмите на блок для разбора</p>
+      <h2 id="architecture-title" tabindex="-1">Как сообщение проходит через систему</h2>
+      <p class="lead">Бот отправляет текст и получает номер задания. Готовую оценку он запрашивает у сервиса по этому номеру.</p>
+      <div class="lane"><strong>Telegram → сервис → языковая модель при необходимости</strong><div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-1"><strong>Telegram-бот</strong><span>Принимает посты, ответы и правки</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-2"><strong>Сервис и обработчик</strong><span>Сохраняет задание и обрабатывает его в фоне</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-3"><strong>GigaChat</strong><span>Получает текст → возвращает оценки</span></button></div></div>
+      <div class="lane"><strong>Хранение и обратный путь</strong><div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-4"><strong>База бота</strong><span>Источники, права, карточки и решения</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-5"><strong>База сервиса</strong><span>Версии, правила, задания и оценки</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-6"><strong>Ответ → бот</strong><span>Причина отбора → дело модератора</span></button></div></div>
+      <p class="callout">Один PostgreSQL, две базы со своими правами. Бот и сервис общаются через программный интерфейс (API) и не читают таблицы друг друга.</p>
+      <template id="architecture-info-1" data-title="Что бот передаёт сервису?"><ol class="journey"><li><strong>Источник</strong>Бот определяет чат или канал и сохраняет полученное событие у себя.</li><li><strong>Контекст</strong>Вместе с текстом передаёт его версию и доступную реплику, на которую ответил автор.</li><li><strong>Повтор</strong>Если связь оборвалась, бот повторяет отправку с тем же номером события.</li></ol><p class="callout">Повтор доставки не создаёт второе задание. Исправление текста, напротив, требует новой оценки.</p></template>
+      <template id="architecture-info-2" data-title="Зачем нужен фоновый обработчик?"><ol class="journey"><li><strong>Приём</strong>Сервис сохраняет задание в базе и сразу возвращает номер. Бот может передать следующее сообщение.</li><li><strong>Работа в фоне</strong>Встроенный обработчик, или воркер, берёт свободное задание на ограниченное время и читает правила, действовавшие при приёме.</li><li><strong>Завершение</strong>Обработчик сохраняет результат. При сбое незавершённое задание снова можно взять после окончания срока.</li></ol><p class="callout">Очередь лежит в PostgreSQL. Уведомление ускоряет старт, а периодическая проверка находит работу, даже если уведомление потерялось.</p></template>
+      <template id="architecture-info-3" data-title="Что решает модель, а что — программа?"><ol class="journey"><li><strong>До запроса</strong>Сервис проверяет местные правила. Например, ссылка на запрещённый домен уже даёт повод для проверки.</li><li><strong>Если нужен анализ</strong>Сервис скрывает распознанные имена и телефоны. GigaChat оценивает шесть признаков и приводит выдержки из текста.</li><li><strong>После ответа</strong>Программа сверяет цитаты и баллы, затем применяет правила конкретного сообщества.</li></ol><p class="callout">Языковая модель не подключается к базам и не может удалить сообщение в Telegram.</p></template>
+      <template id="architecture-info-4" data-title="Что хранит бот?"><ol class="journey"><li><strong>До обработки</strong>Сохраняет, откуда пришло событие и передано ли оно сервису.</li><li><strong>После ответа</strong>Связывает причину проверки с конкретной репликой и делом модератора.</li><li><strong>При действии</strong>Сверяет доступ, источник и версию. Фиксирует результат принятого решения.</li></ol><p class="callout">Для программы работа может быть завершена, пока человек ещё не открыл карточку. Поэтому очередь заданий и очередь дел различаются.</p></template>
+      <template id="architecture-info-5" data-title="Зачем две базы на одном сервере?"><ol class="journey"><li><strong>Бот</strong>Работает со своей базой, где есть сведения о Telegram, команде и действиях модераторов.</li><li><strong>Сервис</strong>Использует отдельную базу для версий сообщений, правил и очереди. У каждого приложения свои права доступа.</li><li><strong>Связь</strong>Вместо чтения чужих таблиц приложения обмениваются запросами через программный интерфейс — API.</li></ol><p class="callout">Один экземпляр PostgreSQL обслуживает две базы. Это разделяет доступ и ответственность, но не защищает от остановки общего сервера.</p></template>
+      <template id="architecture-info-6" data-title="Как результат возвращается к человеку?"><ol class="journey"><li><strong>Запрос</strong>Бот спрашивает сервис о готовности заданий. Ему не нужен прямой доступ к очереди сервиса.</li><li><strong>Актуальность</strong>Бот проверяет, не исправил ли автор текст, пока шла обработка.</li><li><strong>Решение</strong>Обычное сообщение проходит без карточки. Спорное попадает в очередь с объяснением причины.</li></ol><p class="callout">Если получить надёжную оценку не удалось, случай требует проверки. Это не разрешение на удаление.</p></template>
+      <template class="note">Егор · 1:48–2:21. Я разделил работу между ботом и сервисом. Бот хранит источники, права и дела в своей базе. Сервис в другой базе сохраняет правила, задания и результаты. Они общаются через API, не читая чужих таблиц. Бот сразу получает номер задания. Внутри сервиса работает фоновый обработчик: он берёт сообщение из очереди, проверяет его и сохраняет результат. Бот запрашивает этот результат по номеру.</template>
+    </section>
+
+    <section class="slide" id="processing" aria-labelledby="processing-title">
+      <p class="eyebrow">Правила и языковая модель</p>
+      <h2 id="processing-title" tabindex="-1">Когда нужен запрос к модели?</h2>
+      <p class="lead">Сначала ядро загружает правила источника и проверяет текст локально.</p>
+      <div class="grid three">
+        <button type="button" data-info="processing-info-1" aria-haspopup="dialog" class="card explore"><strong>Есть совпадение</strong><span>Сразу на проверку, без модели.</span></button>
+        <button type="button" data-info="processing-info-2" aria-haspopup="dialog" class="card explore"><strong>Обычный режим</strong><span>Если сохранённых оценок нет, обращаемся к модели.</span></button>
+        <button type="button" data-info="processing-info-3" aria-haspopup="dialog" class="card explore"><strong>При автоудалении</strong><span>Новая оценка без повторного использования старой.</span></button>
+      </div>
+      <p class="callout">Перед внешним запросом ядро маскирует распознанные ФИО и телефоны. При сбое маскировки запрос не уходит.</p>
+      <template id="processing-info-1" data-title="Есть совпадение"><ol class="journey"><li><strong>Правило</strong>Владелец отметил адрес сайта для проверки.</li><li><strong>Совпадение</strong>В сообщении обнаружена ссылка на этот сайт.</li><li><strong>Объяснение</strong>Модератор видит, какое правило сработало.</li></ol><p class="callout">Если ссылка ведёт на домен из списка проверки, сервис сразу объясняет причину отбора. Оценки модели для этого не нужны.</p></template>
+      <template id="processing-info-2" data-title="Обычный режим"><ol class="journey"><li><strong>Поиск</strong>Сервис проверяет, оценивал ли уже эту реплику в том же контексте.</li><li><strong>Оценка</strong>Берёт сохранённые баллы или получает новые от модели.</li><li><strong>Отбор</strong>Сравнивает оценки с требованиями сообщества.</li></ol><p class="callout">При точном повторе сервис может взять прежние оценки из памяти. Затем он заново применяет правила сообщества, поэтому одинаковая реплика в разных чатах может получить разное решение.</p></template>
+      <template id="processing-info-3" data-title="При автоудалении"><ol class="journey"><li><strong>Оценка</strong>Для смысловой проверки нужен свежий ответ модели.</li><li><strong>Ограничения</strong>Учитываем сомнения модели и разрешение владельца.</li><li><strong>Действие</strong>Бот сверяет источник, права и версию сообщения.</li></ol><p class="callout">Если правила допускают автоматические действия, прежние оценки из памяти не используются. Модель отдельно отмечает сомнения. Перед удалением бот всё равно проверяет разрешения и актуальность текста.</p></template>
+      <template class="note">Егор · 2:21–3:01. Если ссылка ведёт на домен из списка проверки, причина уже известна. Внешний запрос не нужен. В обычном режиме для остальных сообщений сначала ищем сохранённые оценки. Если их нет, скрываем распознанные имена и телефоны и обращаемся к GigaChat через Cloud.ru. Модель оценивает шесть признаков. Мы проверяем допустимые баллы и цитаты, а затем применяем правила сообщества. Олег, что с этим результатом делает бот?</template>
+    </section>
+
+    <section class="slide" id="request" aria-labelledby="request-title">
+      <p class="eyebrow">Внешний запрос</p><h2 id="request-title" tabindex="-1">Что получает облачная модель?</h2><p class="lead">Сервис обращается к GigaChat через Cloud.ru только тогда, когда для решения нужна оценка текста.</p><ol class="journey"><li><strong>Инструкция</strong>Шесть признаков, допустимые оценки и требования к цитатам.</li><li><strong>Реплика</strong>Текст отдельно от инструкции. Распознанные имена и телефоны заменены.</li><li><strong>Контекст</strong>Доступная реплика, на которую отвечает автор, помогает понять адресата.</li></ol><p class="callout">При сбое маскировки запрос не отправляем. Маскировка не гарантирует полной анонимности.</p>
+      <template class="note">Егор · Дополнительно. Это документированная конфигурация стенда, не утверждение о текущих секретах VPS. Вызов асинхронный. По умолчанию тайм-аут попытки 30 секунд и до двух повторов. Исходники: src/llm/config.py, request.py и gateway.py.</template>
+    </section>
+
+    <section class="slide" id="prompt" aria-labelledby="prompt-title">
+      <p class="eyebrow">Проверка результата</p><h2 id="prompt-title" tabindex="-1">Как проверить ответ модели?</h2><p class="lead">Пример: «В расчёте неверный итог». Модель должна показать, на каких словах основана её оценка.</p><ol class="journey"><li><strong>Полнота</strong>Все ли обязательные признаки присутствуют?</li><li><strong>Шкалы</strong>Попадает ли каждая оценка в допустимый диапазон?</li><li><strong>Обоснование</strong>Есть ли указанная цитата в самой реплике?</li></ol><p class="callout">Даже правильная форма ответа не гарантирует верной трактовки. Поэтому мы отдельно сравниваем оценки с ручной разметкой.</p>
+      <template class="note">Егор · Дополнительно. Используйте схему на слайде для ответа на вопрос комиссии.</template>
+    </section>
+
+    <section class="slide" id="selection" aria-labelledby="selection-title">
+      <p class="eyebrow">Выбор языковой модели</p>
+      <h2 id="selection-title" tabindex="-1">Почему тестировали GigaChat, а не только DeepSeek?</h2>
+      <p class="lead">Готовые ответы DeepSeek позволили сравнить качество. Для проверки отказов и задержек нужны были реальные запросы — их отправляли GigaChat через Cloud.ru.</p>
+      <div class="grid three">
+        <button type="button" data-info="selection-info-1" aria-haspopup="dialog" class="card explore"><strong>Настройки GigaChat</strong><span>B нашёл 56 из 79 против 50 у A. Лишних проверок — 4 против 3.</span></button>
+        <button type="button" data-info="selection-info-2" aria-haspopup="dialog" class="card explore"><strong>Проверка стенда</strong><span>Тестировали фильтры, повторы и очередь под нагрузкой.</span></button>
+        <button type="button" data-info="selection-info-3" aria-haspopup="dialog" class="card explore"><strong>Сравнение качества</strong><span>DeepSeek Flash нашёл 63 из 79 и ответил на все 300 реплик.</span></button>
+      </div>
+      <p class="callout">Провайдер меняется в настройках сервиса. Для выбора модели в эксплуатацию нужен новый тест на одинаковых условиях.</p>
+      <template id="selection-info-1" data-title="Качество отбора"><p>Сравнение A и B относится к одинаковым пригодным строкам. Менялись сразу три параметра. Нельзя определить, какая из трёх настроек повлияла сильнее.</p></template>
+      <template id="selection-info-2" data-title="Проверка стенда"><p>В сравнении вариант B использовал лимит 1 500 токенов. Позже при лимите 2 500 получили 376 полных вердиктов на 400 реплик. Это 94% покрытия, а не точности.</p><p>При повторной диагностике всех 24 пропусков сработали фильтры. Причины исходных отказов не сохранились.</p></template>
+      <template id="selection-info-3" data-title="Альтернатива"><p>Для DeepSeek использовали сохранённые результаты. Сравнение не доказывает превосходство GigaChat. Замеров локального развёртывания модели в этом эксперименте нет.</p></template>
+      <template class="note">Егор · Дополнительно. Обоснован выбор параметров внутри эксперимента GigaChat. Отдельное решение о модели и провайдере нельзя вывести из этих цифр. Источник: gigachat-vs-deepseek.md. После сравнения лимит стенда вернули с 1500 до 2500.</template>
+    </section>
+
+    <section class="slide" id="pilot" aria-labelledby="pilot-title">
+      <p class="eyebrow">Эксперимент · качество классификации</p>
+      <h2 id="pilot-title" tabindex="-1">Что лучше распознали модели?</h2>
+      <p class="lead">Без истории обсуждения сравнили наличие четырёх признаков: 220 общих ответов на контроле, для мата — 219 ручных меток.</p>
+      <table><thead><tr><th scope="col">Признак · F1</th><th scope="col">DeepSeek</th><th scope="col">GigaChat B</th></tr></thead><tbody>
+        <tr><th scope="row"><button type="button" data-info="pilot-info-1" aria-haspopup="dialog" class="row-info">Мат</button></th><td>90,91%</td><td>88,24%</td></tr>
+        <tr><th scope="row"><button type="button" data-info="pilot-info-2" aria-haspopup="dialog" class="row-info">Негатив</button></th><td>82,71%</td><td>80,92%</td></tr>
+        <tr><th scope="row"><button type="button" data-info="pilot-info-3" aria-haspopup="dialog" class="row-info">Спам</button></th><td>91,36%</td><td>77,14%</td></tr>
+        <tr><th scope="row"><button type="button" data-info="pilot-info-4" aria-haspopup="dialog" class="row-info">Травля</button></th><td>70,59%</td><td>68,00%</td></tr>
+        <tr><th scope="row"><button type="button" data-info="pilot-info-5" aria-haspopup="dialog" class="row-info">Среднее по классам</button></th><td>83,89%</td><td>78,57%</td></tr>
+      </tbody></table>
+      <p class="hint small">Нажмите на строку, чтобы разобрать результат.</p>
+      <p class="callout">F1 учитывает и пропуски, и ложные срабатывания. Чем ближе к 100%, тем лучше. Это не доля правильных ответов.</p>
+      <template id="pilot-info-1" data-title="Мат"><p>В этой строке сравнивали, есть ли обсценная лексика. Баллы за грубость или тон сами по себе не влияли на ответ.</p><p>В общем контроле одна реплика не имела надёжной ручной оценки мата. Отсутствие оценки не считали отсутствием признака.</p></template>
+      <template id="pilot-info-2" data-title="Негатив"><p>Для этой метрики уровни 1, 2 и 3 считаются наличием негатива. Если человек поставил 1, а модель 3, наличие совпало, но сила определена неверно.</p><p>Для проверки точной степени нужна отдельная метрика. Высокое значение в этой таблице не доказывает, что модель различает замечание и резкое неприятие.</p></template>
+      <template id="pilot-info-3" data-title="Спам"><p>Наибольший разрыв здесь — 14,22 процентного пункта в пользу DeepSeek. Это повод отдельно изучать рекламу, приглашения и уместные ссылки.</p><p>Модели в сравнении не получали историю разговора. Выяснить, исправит ли контекст конкретные ошибки, можно только в отдельном эксперименте на ветках.</p></template>
+      <template id="pilot-info-4" data-title="Травля"><p>У обеих моделей это самый низкий показатель среди четырёх признаков. Важно отличить критику работы от насмешки над человеком.</p><p>Повторные выпады и сарказм бывает сложно интерпретировать без истории. Здесь проверяли наличие травли, а не точность каждого уровня.</p></template>
+      <template id="pilot-info-5" data-title="Среднее по классам"><p>Для каждого признака отдельно считают точность — как часто найденный признак подтверждается, и полноту — какую долю настоящих случаев нашли. F1 — их гармоническое среднее: удвоенное произведение, делённое на сумму.</p><p>Каждая из четырёх категорий имеет равный вес. Для разницы средних оценок приблизительный 95%-й интервал от −0,19 до +11,37 процентного пункта включает ноль. Результат нужно перепроверить на новых сообщениях.</p></template>
+      <template class="note">Елизавета · Дополнительно. На 60 репликах подбирали настройки, 240 оставили для контроля. Из них для сравнения взяли 220 общих пригодных ответов, для мата есть 219 полных меток. Политика и групповые нападки в это сравнение не входили.</template>
+    </section>
+
+    <section class="slide" id="telegram" aria-labelledby="telegram-title">
+      <p class="eyebrow">Telegram-бот</p>
+      <h2 id="telegram-title" tabindex="-1">Как модератор находит сообщение?</h2>
+      <p class="lead">Владелец подключает канал или чат, приглашает команду и задаёт правила источника.</p>
+      <div class="grid three">
+        <div class="card"><h3>Приём</h3><p>Бот учитывает посты, комментарии, переписку и правки.</p></div>
+        <div class="card"><h3>Сводка</h3><p>По умолчанию модератор видит сводку без текстов сообщений.</p></div>
+        <div class="card"><h3>Очередь дел</h3><p>В карточке — реплика и причина, по которой её нужно проверить.</p></div>
+      </div>
+      <p class="callout">Можно включить отдельные карточки вместо сводки.</p>
+      <template class="note">Олег · 3:01–3:31. Я отвечал за Telegram-бота. При сборе требований мы решили, что модератору не нужен ещё один чат, куда копируется весь поток. Владелец подключает источник, приглашает команду и настраивает правила. Бот принимает посты, комментарии и правки. По умолчанию модератор получает сводку. Из неё он открывает очередь и видит текст и причину отбора конкретного сообщения.</template>
+    </section>
+
+    <section class="slide" id="actions" aria-labelledby="actions-title">
+      <p class="eyebrow">Telegram-бот</p>
+      <h2 id="actions-title" tabindex="-1">Что, если автор исправил сообщение?</h2>
+      <p class="lead">Модератор открыл карточку с оскорблением. Пока он принимал решение, автор изменил текст.</p>
+      <div class="grid three">
+        <div class="card"><h3>Подтверждение</h3><p>Для ручного удаления нужен второй явный шаг.</p></div>
+        <div class="card"><h3>Проверки</h3><p>Бот сверяет источник, права и версию. Устаревшая карточка не даёт удалить правку.</p></div>
+        <div class="card"><h3>Неизвестный исход</h3><p>Если результат удаления неизвестен, бот не повторяет команду автоматически.</p></div>
+      </div>
+      <p class="callout">Автоудаление — отдельный режим с согласием владельца и проверками перед действием.</p>
+      <template class="note">Олег · 3:31–4:06. Допустим, модератор открыл карточку с оскорблением, но автор уже исправил комментарий. Я проверял именно такой сценарий: старая кнопка не должна удалить новую версию. Для ручного удаления бот запрашивает подтверждение, сверяет источник, права и актуальность сообщения. Если Telegram не подтвердил результат и исход неизвестен, мы не повторяем удаление вслепую. Автоматический режим требует отдельного согласия владельца. Елизавета расскажет, как мы проверяли сам отбор.</template>
+    </section>
+
+    <section class="slide" id="labels" aria-labelledby="labels-title">
+      <p class="eyebrow">Методика проверки</p>
+      <h2 id="labels-title" tabindex="-1">Как получить эталон для сравнения?</h2>
+      <p class="lead">Разметчик читает реплику до просмотра ответа модели и оценивает каждый признак отдельно.</p>
+      <div class="grid three">
+        <div class="card"><h3>Что отмечаем</h3><p>Мат, негатив, спам, травлю, политическую тему и нападку по групповому признаку.</p></div>
+        <div class="card"><h3>Как записываем</h3><p>Ноль — признака нет. Пустая ячейка — данных недостаточно для оценки.</p></div>
+        <div class="card"><h3>Как сравниваем</h3><p>Применяем одни и те же правила к ручным оценкам и ответам модели.</p></div>
+      </div>
+      <p class="callout">Для стандартного отбора нужны три признака: мат, спам и травля. Для оценки качества по всем шести классам данных пилота недостаточно.</p>
+      <template class="note">Елизавета · 4:06–4:38. Мы с Дианой размечали сообщения по общей инструкции. Я сначала оценивала реплику самостоятельно, не глядя на ответ модели. Ноль означает, что я проверила признак и его нет. Пустая ячейка означает, что данных не хватает. Например, без предыдущего сообщения бывает трудно распознать сарказм. Затем я применяла стандартные правила к ручным оценкам и сравнивала ожидаемое решение с фактическим.</template>
+    </section>
+
+    <section class="slide" id="coverage" aria-labelledby="coverage-title">
+      <p class="eyebrow">Эксперимент · нагрузка на человека</p>
+      <h2 id="coverage-title" tabindex="-1">Сколько важных сообщений пропустили?</h2>
+      <p class="lead">По стандартным правилам проверки требовали 79 из 219 реплик. GigaChat B отобрал 60 из 219 (27,4%).</p>
+      <table><thead><tr><th scope="col">Результат</th><th scope="col">DeepSeek</th><th scope="col">GigaChat B</th></tr></thead><tbody>
+        <tr><th scope="row"><button type="button" data-info="coverage-info-1" aria-haspopup="dialog" class="row-info">Найдено из 79</button></th><td>63</td><td>56</td></tr>
+        <tr><th scope="row"><button type="button" data-info="coverage-info-2" aria-haspopup="dialog" class="row-info">Пропущено из 79</button></th><td>16</td><td>23</td></tr>
+        <tr><th scope="row"><button type="button" data-info="coverage-info-3" aria-haspopup="dialog" class="row-info">Лишних проверок</button></th><td>5</td><td>4</td></tr>
+        <tr><th scope="row"><button type="button" data-info="coverage-info-4" aria-haspopup="dialog" class="row-info">Пригодных ответов на всём наборе</button></th><td>300 из 300</td><td>280 из 300</td></tr>
+      </tbody></table>
+      <p class="small">GigaChat B (1 500 токенов): точность отбора 56/60 = 93,3%, полнота 56/79 = 70,9%.</p>
+      <p class="callout">DeepSeek нашёл на 7 случаев больше. Его ответы были архивными. На GigaChat мы проверяли работу системы под нагрузкой и при сбоях.</p>
+      <template id="coverage-info-1" data-title="Найдено из 79"><p>Из 300 реплик 60 использовали для настройки, 240 — для контроля. Получили 220 общих пригодных ответов, из них 219 с полным эталоном. Основание для проверки — мат, спам или травля выше нуля. Это решение показать сообщение человеку, а не признать его нарушением.</p><p>DeepSeek нашёл 63 из 79, то есть около 80%. GigaChat нашёл 56 из 79, около 71%. Эту долю называют полнотой отбора.</p></template>
+      <template id="coverage-info-2" data-title="Пропущено из 79"><p>По этим сообщениям модель дала пригодный ответ, но программа не нашла в оценках основания для карточки.</p><p>Человек не узнает о пропуске, если смотреть только уже отобранные сообщения. Поэтому полезно независимо проверять и случайную часть остальных реплик.</p></template>
+      <template id="coverage-info-3" data-title="Лишних проверок"><p>По ручным оценкам эти сообщения не требовали внимания. Ошибка отнимает время модератора, но к автоматическому удалению не приводит.</p><p>Из 60 карточек GigaChat нужными были бы 56, то есть около 93%. Это высокая точность среди карточек, но 23 нужные реплики остались бы вне поля зрения.</p></template>
+      <template id="coverage-info-4" data-title="Пригодных ответов на всём наборе"><p>Теперь рассматриваем все 300 исходных сообщений. В 20 случаях у GigaChat не было пригодного вердикта. По ручной оценке 17 из них требовали проверки.</p><p>Отсутствие ответа не означает разрешение сообщения. Эти 17 нельзя просто прибавлять к 23 из контрольной части: здесь другая выборка. Нужно учитывать не только качество успешных ответов, но и частоту сбоев.</p></template>
+      <template class="note">Елизавета · 4:38–5:13. Для сравнения у нас осталось 219 реплик с полным эталоном и пригодными ответами всех вариантов. Из них человек должен был проверить 79. GigaChat в варианте B нашёл 56 и добавил четыре лишние проверки. Здесь легко обмануться: почти все отобранные сообщения действительно важны, но за пределами очереди остались ещё 23 случая. На тех же примерах архивные ответы DeepSeek дали на семь попаданий больше.</template>
+    </section>
+
+    <section class="slide" id="checks" aria-labelledby="checks-title">
+      <p class="eyebrow">Проверка в Telegram · 19–23 декабря 2026 года</p>
+      <h2 id="checks-title" tabindex="-1">Как бот работал в чате и канале?</h2>
+      <p class="lead">Мы добавили бота в реальный чат и подключили канал, который создали для проверки.</p>
+      <div class="grid">
+        <button type="button" data-info="checks-info-1" aria-haspopup="dialog" class="card explore"><strong>Чат и канал</strong><span>Проверяли, какие реплики и публикации бот направляет модератору и как объясняет свой выбор.</span></button>
+        <button type="button" data-info="checks-info-2" aria-haspopup="dialog" class="card explore"><strong>92 дела в очереди</strong><span>91 дело закрыли, ещё одно заменили после правки сообщения.</span></button>
+        <button type="button" data-info="checks-info-3" aria-haspopup="dialog" class="card explore"><strong>Ручные запросы в 48 делах</strong><span>Модератор запрашивал карточку или открывал дело в панели.</span></button>
+        <button type="button" data-info="checks-card" aria-haspopup="dialog" class="card explore"><strong>Одна автоматическая карточка</strong><span>Telegram подтвердил отправку через 39,08 с после получения сообщения ботом.</span></button>
+      </div>
+      <p class="callout">На момент замера открытых дел не осталось. Закрытое дело не обязательно означает удаление сообщения.</p>
+      <template id="checks-info-1" data-title="Что проверяли в Telegram?"><ol class="journey"><li><strong>В чате</strong>Следили за репликами участников и сравнивали их с тем, что бот отобрал для проверки.</li><li><strong>В канале</strong>Проверяли публикации и смотрели, правильно ли бот указал источник.</li><li><strong>В очереди</strong>Открывали карточку и сверяли текст с исходным сообщением. Проверяли, понятна ли причина отбора.</li></ol><p class="callout">Здесь мы проверяли работу бота в Telegram. Качество модели оценивали отдельно на размеченных примерах.</p></template>
+      <template id="checks-info-2" data-title="Чем закончился разбор 92 дел?"><ol class="journey"><li><strong>91 дело закрыто</strong>Модератор завершил разбор. Сообщение при этом могло остаться в обсуждении.</li><li><strong>1 дело заменено</strong>После правки исходная версия сообщения потеряла актуальность.</li><li><strong>0 открытых дел</strong>Так выглядела очередь на 23 декабря в 05:24 по всемирному времени.</li></ol><p class="callout">Сводка показывает состояние дел по всем источникам вместе. По ней нельзя определить число нарушений в каждом чате или канале.</p></template>
+      <template id="checks-info-3" data-title="Почему не у каждого дела есть время отправки?"><ol class="journey"><li><strong>Сводка</strong>По умолчанию бот сообщает о делах без отдельного уведомления на каждую реплику.</li><li><strong>Ручной запрос</strong>В 48 делах модератор запрашивал карточку или открывал дело в панели. Время до этого действия зависит от человека.</li><li><strong>Автоматическая отправка</strong>Для одного дела удалось проследить весь путь от получения сообщения до подтверждения отправки Telegram.</li></ol><p class="callout">Отсутствие замера не означает, что бот не смог отправить карточку.</p></template>
+      <template id="checks-card" data-title="Когда Telegram подтвердил отправку карточки?">
+        <ol class="journey">
+          <li><strong>Бот получил сообщение</strong>Начало отсчёта. Из 92 дел в 48 был ручной запрос или открытие в панели. Такие действия не считаем автоматической отправкой.</li>
+          <li><strong>Бот получил результат</strong>От этого момента до подтверждения первой автоматической отправки прошло 290,6 мс.</li>
+          <li><strong>Telegram подтвердил отправку</strong>С начала отсчёта прошло 39,08 с. Последние 290,6 мс уже входят в это время.</li>
+        </ol>
+        <p class="callout">19–23 декабря удалось измерить только одну автоматическую карточку. Это пример, а не типичное время. Когда модератор увидел карточку на телефоне, мы не знаем.</p>
+      </template>
+      <template class="note">Елизавета · 5:13–5:43. Мы добавили бота в реальный чат и создали отдельный канал для проверки. Я смотрела, какие сообщения попадают в очередь и видит ли модератор причину отбора. За время проверки в очереди появилось 92 дела. Из них 91 закрыли, ещё одно заменили после правки сообщения. Егор расскажет, сколько времени занимала обработка.</template>
+    </section>
+
+    <section class="slide" id="latency" aria-labelledby="latency-title">
+      <p class="eyebrow">Скорость обработки · замеры в декабре 2026 года</p>
+      <h2 id="latency-title" tabindex="-1">Как долго ждать результат?</h2>
+      <div class="lane"><strong>Рабочий сервер · 19–23 декабря, до 05:24 UTC</strong>
+        <div class="grid three">
+          <button type="button" class="card explore" aria-haspopup="dialog" data-info="latency-results"><strong>368 из 383</strong><span>Задания с оценкой · 12 требуют проверки, 3 завершились ошибкой</span></button>
+          <button type="button" class="card explore" aria-haspopup="dialog" data-info="latency-server"><strong>7,82 с</strong><span>От создания задания до оценки · медиана по 368 заданиям</span></button>
+          <button type="button" class="card explore" aria-haspopup="dialog" data-info="latency-bot"><strong>7,79 с</strong><span>От приёма ботом до получения результата · медиана по 362 случаям</span></button>
+        </div>
+      </div>
+      <div class="lane"><strong>Стенд · нагрузка от 120 условных источников и отдельный опыт с карточками</strong>
+      <div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="latency-info-1"><strong>11 мс</strong><span>Приём задания · 95% уложились в это время</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="latency-info-2"><strong>17,37 с</strong><span>До завершения задания · 95% уложились в это время</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="latency-info-3"><strong>7,43 с</strong><span>До карточки · медиана в опыте с имитацией Telegram</span></button></div>
+      </div>
+      <p class="callout">На сервере 95% заданий с оценкой завершились за 41,84 с или быстрее, на стенде — за 17,37 с. Потоки различались, поэтому причину разницы по этим числам определить нельзя.</p>
+      <template id="latency-results" data-title="Чем закончились 383 задания?">
+        <ol class="journey">
+          <li><strong>Сервис</strong>368 заданий получили оценку, 12 остались без окончательной оценки и требуют проверки, 3 завершились ошибкой.</li>
+          <li><strong>Бот</strong>362 обработки завершены, 6 заменены более новыми версиями, 12 требуют проверки, 3 завершились ошибкой.</li>
+          <li><strong>Модерация</strong>Из 92 дел 91 закрыто, одно заменено новой версией. На момент замера открытых дел не было.</li>
+        </ol>
+        <p class="callout">На 22 декабря пришлось 332 из 383 заданий. Доля заданий с оценкой — 96,1%. Это показатель завершения работы, а не точности модели.</p>
+      </template>
+      <template id="latency-server" data-title="Сколько времени занимает оценка на сервере?">
+        <ol class="journey">
+          <li><strong>Очередь</strong>Для 362 заданий с одной попыткой медиана ожидания старта — 2 мс. В 95% случаев ожидание не превысило примерно 2,80 с.</li>
+          <li><strong>От создания до оценки</strong>Для всех 368 завершённых заданий медиана составила 7,82 с. Долгие обработки подняли среднее до 13,97 с.</li>
+          <li><strong>Долгие обработки</strong>Граница для 95% заданий — 41,84 с, для 99% — 68,34 с. Это не максимальное время.</li>
+        </ol>
+        <p class="callout">В общее время уже входит ожидание в очереди. Нельзя вычесть две медианы и получить время ответа языковой модели.</p>
+      </template>
+      <template id="latency-bot" data-title="Когда бот получает результат?">
+        <ol class="journey">
+          <li><strong>Начало</strong>Бот получил сообщение или правку из Telegram. Время от публикации до получения ботом сюда не входит.</li>
+          <li><strong>Конец</strong>Бот зафиксировал результат сервиса. Этот замер заканчивается до отправки карточки.</li>
+          <li><strong>362 наблюдения</strong>Медиана — 7,79 с, среднее — 14,02 с. В 95% случаев бот получил результат примерно за 41,99 с или быстрее.</li>
+        </ol>
+        <p class="callout">У сервиса 368 завершённых заданий, у бота — 362. Наборы различаются, поэтому чуть меньшая медиана бота не означает, что он получил ответ раньше сервиса.</p>
+      </template>
+      <template id="latency-info-1" data-title="Почему бот быстро получает номер?"><ol class="journey"><li><strong>Поток</strong>В контрольной серии подавали три новых сообщения в секунду, начиная с пустой очереди.</li><li><strong>Приём</strong>Приложение сохраняло задание и возвращало номер. Запрос к сервису выполняли без внешней сети.</li><li><strong>Результат</strong>В 95% случаев этот этап занял не более 11 миллисекунд. Обработка текста могла ещё продолжаться.</li></ol><p class="callout">За три серии с GigaChat получили 755 оценок на 756 заданий. В контрольной серии: 120 новых сообщений, 6 правок и 12 повторных доставок. Повтор не означает новую работу для модели.</p></template>
+      <template id="latency-info-2" data-title="Из чего складывается ожидание?"><ol class="journey"><li><strong>Очередь</strong>Если все доступные обращения к модели заняты, новое задание ждёт. В 95% случаев ожидание начала работы не превысило 13,50 секунды.</li><li><strong>Анализ</strong>Обработчик проверяет правила, при необходимости запрашивает модель и сохраняет оценку.</li><li><strong>Завершение</strong>От создания до завершения 95% заданий уложились в 17,37 секунды. Это не время доставки в Telegram.</li></ol><p class="callout">Показатели разных этапов нельзя складывать или вычитать: самые медленные задания на каждом этапе могут различаться. В трёх сериях одно задание осталось без оценки после отказа в доступе.</p></template>
+      <template id="latency-info-3" data-title="Как проверяли путь до карточки?"><ol class="journey"><li><strong>Стенд</strong>17 декабря в Docker проверили 16 постов в двух пакетах по восемь. Работали обе базы, бот, сервис и настоящий GigaChat.</li><li><strong>Границы</strong>Измеряли от получения обновления ботом до подтверждения отправки карточки имитатором Telegram. Для каждого поста требовалась карточка.</li><li><strong>Результат</strong>Медиана — 7,43 секунды. 95% наблюдений уложились в 10,39 секунды. Настоящая сеть Telegram не участвовала.</li></ol><p class="callout">Этот опыт отличается от нагрузки на 120 источниках и по размеру потока, и по способу измерения. Числа нельзя сравнивать как этапы одного запроса.</p></template>
+      <template class="note">Егор · 5:43–6:08. На стенде мы имитировали 120 источников. Там 95 процентов заданий завершались примерно за 17 секунд или быстрее. На рабочем сервере из 383 заданий оценку получили 368. Половина из них завершилась за восемь секунд или быстрее, а для 95 процентов граница составила уже 42 секунды. Причину разницы ещё предстоит проверить.</template>
+    </section>
+
+    <section class="slide" id="product" aria-labelledby="product-title">
+      <p class="eyebrow">Развёртывание · от кода до сервера</p>
+      <h2 id="product-title" tabindex="-1">Как мы выпускаем новую версию</h2>
+      <p class="lead">Docker Compose запускает приложения и базу в одной закрытой сети. Модель работает отдельно, в облаке.</p>
+      <div class="lane"><strong>Выпуск новой версии</strong><div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-1"><strong>1. GitHub Actions</strong><span>Проверки → сборка</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-2"><strong>2. Доставка</strong><span>Сервер получает версии по защищённому каналу</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-3"><strong>3. Обновление</strong><span>Копия → запуск → проверка</span></button></div></div>
+      <div class="lane"><strong>На сервере · три контейнера Docker</strong><div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-4"><strong>Бот ↔ Telegram</strong><span>Обращается к сервису и базе бота</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-5"><strong>Сервис ↔ GigaChat</strong><span>Приём и обработка в одном контейнере</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-6"><strong>PostgreSQL</strong><span>Две базы с отдельными правами доступа</span></button></div></div>
+      <p class="callout">Сначала запускается PostgreSQL, затем сервис с обработчиком и только после проверки готовности — бот.</p>
+      <template id="product-info-1" data-title="Что проверяем перед выпуском?"><ol class="journey"><li><strong>Компоненты</strong>Автоматические тесты проверяют обработку сообщений и поведение бота по отдельности.</li><li><strong>Взаимодействие</strong>Проверяем обмен между приложениями и запуск в контейнерах.</li><li><strong>Сборка</strong>После успешных проверок готовим два образа — готовые комплекты кода и зависимостей для бота и сервиса.</li></ol><p class="callout">Версии обоих приложений относятся к одному выпуску. Это снижает риск несовместимости.</p></template>
+      <template id="product-info-2" data-title="Как сервер получает нужную версию?"><ol class="journey"><li><strong>Публикация</strong>GitHub сохраняет готовые образы в хранилище контейнеров.</li><li><strong>Подключение</strong>По защищённому соединению на сервер передаётся список точных версий, а не пароли приложений.</li><li><strong>Загрузка</strong>Сервер скачивает указанные образы и проверяет, что места для обновления достаточно.</li></ol><p class="callout">Исходный код на рабочем сервере не пересобираем. Настройки и ключи остаются на сервере.</p></template>
+      <template id="product-info-3" data-title="Что происходит с данными при обновлении?"><ol class="journey"><li><strong>До запуска</strong>Останавливаем приложения, чтобы они не меняли данные. PostgreSQL продолжает работать. Сохраняем зашифрованные копии обеих баз.</li><li><strong>По порядку</strong>Сначала стартует сервис и проверяет доступность базы и обработчика. Затем подключается бот.</li><li><strong>Проверка</strong>Если новая версия не готова, проверяем возможность возврата. После изменения структуры базы автоматический откат может быть небезопасен.</li></ol><p class="callout">Резервная копия и возврат старого приложения решают разные задачи. После изменения данных может потребоваться восстановление из копии.</p></template>
+      <template id="product-info-4" data-title="Контейнер бота: вход и выход"><ol class="journey"><li><strong>Получает</strong>Бот сам запрашивает обновления у Telegram. Принимать входящие подключения из интернета ему не нужно.</li><li><strong>Передаёт</strong>Внутри сети Docker отправляет событие в контейнер сервиса и получает от него результат.</li><li><strong>Показывает</strong>Хранит состояние дел в базе бота, отправляет сводки и карточки через Telegram.</li></ol><p class="callout">Только бот работает с Telegram. Ключ языковой модели ему не передаётся.</p></template>
+      <template id="product-info-5" data-title="Контейнер сервиса: две задачи"><ol class="journey"><li><strong>Приём запросов</strong>Приложение принимает сообщения от бота внутри сети Docker. Его порт не публикуется в интернет.</li><li><strong>Фоновая обработка</strong>Обработчик запускается внутри того же приложения и забирает работу из своей базы PostgreSQL.</li><li><strong>Облако</strong>Когда нужен анализ текста, сервис обращается к GigaChat через защищённое соединение с Cloud.ru.</li></ol><p class="callout">Нет отдельного контейнера для воркера или модели. Первый встроен в сервис, вторая находится вне сервера.</p></template>
+      <template id="product-info-6" data-title="Контейнер хранения: две независимые базы"><ol class="journey"><li><strong>Хранилище</strong>Один сервер PostgreSQL обслуживает две базы. Каждое приложение подключается к своей базе под отдельной учётной записью.</li><li><strong>Сеть</strong>База доступна приложениям во внутренней сети Docker. Для их работы не нужен открытый порт в интернете.</li><li><strong>Сохранность</strong>Данные находятся в постоянном хранилище, которое не заменяется вместе с контейнерами приложений.</li></ol><p class="callout">Постоянное хранилище переживает замену приложения, но не заменяет резервные копии.</p></template>
+      <template class="note">Егор · 6:08–6:36. После проверок GitHub Actions собирает две программы. На сервере сохраняем копии обеих баз, затем запускаем три контейнера. В первом работает PostgreSQL, во втором — сервис с фоновым обработчиком, в третьем — бот. Бот связывается с Telegram, сервис — с облачной моделью. Внутри сервера они общаются по закрытой сети.</template>
+    </section>
+
+    <section class="slide" id="team" aria-labelledby="team-title">
+      <p class="eyebrow">Команда проекта</p>
+      <h2 id="team-title" tabindex="-1">Вклад участников</h2>
+      <div class="grid">
+        <div class="card"><h3>Белов Егор</h3><p><strong>Техлид и разработчик сервиса</strong><br>Спроектировал ядро и API, подключил языковую модель, проверил нагрузку и настроил выпуск.</p></div>
+        <div class="card"><h3>Галинов Олег</h3><p><strong>Разработчик Telegram-бота</strong><br>Уточнил требования, реализовал и протестировал приём событий, очередь и действия в Telegram.</p></div>
+        <div class="card"><h3>Туксаитова Диана</h3><p><strong>Аналитик и разметчик</strong><br>Описала требования и критерии, подготовила инструкцию и разметила примеры.</p></div>
+        <div class="card"><h3>Капралова Елизавета</h3><p><strong>Тестировщик и разметчик</strong><br>Разметила реплики, проверила систему целиком и задокументировала результаты.</p></div>
+      </div>
+      <template class="note">Егор · Дополнительно. Покажите связь задач на одном примере: критерии разметки задают ожидаемое решение, сервис оценивает реплику, бот показывает её модератору, а тестирование выявляет расхождения.</template>
+    </section>
+
+    <section class="slide" id="mistake" aria-labelledby="mistake-title">
+      <p class="eyebrow">Развитие · планы и исследовательские гипотезы</p>
+      <h2 id="mistake-title" tabindex="-1">Что мы упустили и как это исправить</h2>
+      <p class="lead">Мы отделили оценку текста от Telegram, но оставили дела внутри бота. Второй интерфейс пока не видит решения первого.</p>
+      <div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="mistake-info-1"><strong>Общий API модерации</strong><span>Одна очередь для бота и веб-панели</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="mistake-info-2"><strong>Контекст разговора</strong><span>Понять, кому адресован ответ</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="mistake-info-3"><strong>База решений и RAG</strong><span>Найти похожие проверенные разборы</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="mistake-info-4"><strong>Правила своими словами</strong><span>Шаблон вместо ручной настройки баллов</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="mistake-info-5"><strong>Агент-аналитик</strong><span>Выбрать, какие факты проверить</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="mistake-info-6"><strong>Проверка пользы</strong><span>Пропуски, время и стоимость</span></button></div>
+      <p class="callout">Цель: модератор задаёт правило и исключения, помощник объясняет вывод на примерах. Решение остаётся за человеком.</p>
+      <template id="mistake-info-1" data-title="Как не разобрать одно дело дважды?"><ol class="journey"><li><strong>Сегодня</strong>Новый клиент может получить оценку, но не знает, что коллега уже закрыл дело в боте.</li><li><strong>Сначала</strong>Выделить общие операции внутри приложения: открыть дело, проверить доступ, подтвердить действие и сохранить результат.</li><li><strong>Затем</strong>Дать боту и веб-панели единый интерфейс. Повторная команда увидит актуальное состояние дела.</li></ol><p class="callout">Пример: один модератор оставил сообщение через бота. Второй увидит закрытое дело, даже если открыл страницу раньше. Отдельный сервис понадобится не сразу.</p></template>
+      <template id="mistake-info-2" data-title="Когда одной реплики мало?"><ol class="journey"><li><strong>Сейчас</strong>К фразе «И опять то же самое» бот может приложить сообщение, на которое ответили. Этого не всегда хватает.</li><li><strong>Опыт</strong>Если контекста мало, добавить до трёх доступных реплик той же беседы и повторить оценку один раз.</li><li><strong>Сравнение</strong>На одинаковых диалогах проверить текущий подход, постоянное расширение и расширение по необходимости.</li></ol><p class="callout">Если простое правило помогает так же хорошо, как агент, но быстрее и дешевле, оставим простое правило.</p></template>
+      <template id="mistake-info-3" data-title="Как использовать опыт модераторов?"><ol class="journey"><li><strong>Отбор</strong>Сохранять проверенные разборы с причиной решения, версией правил, правами доступа и сроком хранения. Включать и ошибки отбора.</li><li><strong>Поиск</strong>Для новой реплики найти похожие случаи в разрешённой истории этого сообщества. Не переносить частные примеры между чатами.</li><li><strong>Подсказка</strong>Передать подходящие примеры модели вместе с текущим текстом. Такой поиск перед ответом называют RAG.</li></ol><p class="callout">Пример: модератор уже отличал цитату жалобы от прямого оскорбления. Прошлый разбор подскажет, что проверить, но не докажет вину нового автора.</p></template>
+      <template id="mistake-info-4" data-title="Как описать правило без шкал?"><ol class="journey"><li><strong>Условие</strong>«Показывать повторные насмешки после просьбы остановиться». Модератор формулирует цель обычным языком.</li><li><strong>Исключение</strong>«Не считать нападкой цитату, приведённую в жалобе». Добавить примеры и ожидаемое действие.</li><li><strong>Проверка</strong>До включения показать на знакомых случаях, как помощник понял правило, и запросить подтверждение владельца.</li></ol><p class="callout">Гипотеза: помощник сам выберет, какую часть беседы и какие проверенные примеры искать. Меняется способ настройки, а не права на удаление.</p></template>
+      <template id="mistake-info-5" data-title="Как помощник разберёт сложный спор?"><ol class="journey"><li><strong>Запрос</strong>Модератор спрашивает: «Продолжились ли насмешки после просьбы остановиться?» Помощник читает доступную ветку.</li><li><strong>Выбор</strong>Если ответа нет, запрашивает разрешённую историю участников. При необходимости ищет похожие разборы и отделяет слова автора от цитат.</li><li><strong>Отчёт</strong>Показывает последовательность событий, ссылки, доводы за и против, а также недостающие сведения.</li></ol><p class="callout">Сначала — отдельный помощник по запросу, только с правом чтения. Решение принимает человек. Замена основного отбора агентом пока не доказала пользу.</p></template>
+      <template id="mistake-info-6" data-title="Как решить, стоит ли внедрять изменения?"><ol class="journey"><li><strong>Качество</strong>Проверять и отобранные, и пропущенные реплики на новых обсуждениях. Не подсказывать проверяющему ответ модели.</li><li><strong>Пилот</strong>Начать с наблюдения без удаления. Замерять время до карточки и время работы человека, стоимость запросов и ложные тревоги.</li><li><strong>Надёжность</strong>Проверить длительную нагрузку с несколькими получателями, оповещения о сбоях и восстановление из внешних копий.</li></ol><p class="callout">Сравниваем улучшения по отдельности: дополнительная история, поиск примеров, затем агент. Так видно, что именно помогло.</p></template>
+      <template class="note">Егор · 6:36–7:04. Мы оставили дела внутри бота. Чтобы подключить веб-панель, нужен общий API модерации. Дальше хотим проверить такую идею: модератор пишет по шаблону «Показывать насмешки после просьбы остановиться». Агент сам решает, какую часть разговора прочитать, с помощью поиска по базе проверенных решений находит похожие случаи и объясняет вывод. Последнее слово остаётся за человеком.</template>
+    </section>
+
+    <section class="slide" id="moderation" aria-labelledby="moderation-title">
+      <p class="eyebrow">Направление развития · не реализовано</p>
+      <h2 id="moderation-title" tabindex="-1">Общий слой модерации</h2>
+      <p class="lead">Разделим два вопроса: откуда пришло сообщение и где модератор принимает решение.</p>
+      <div class="grid three">
+        <div class="card"><h3>Адаптер источника</h3><p>Получает сообщения и правки, передаёт их на обработку и выполняет разрешённые действия на площадке.</p></div>
+        <div class="card"><h3>Слой модерации</h3><p>По вердикту сервиса открывает дело, проверяет права и версию сообщения, хранит решение и журнал действий.</p></div>
+        <div class="card"><h3>Интерфейсы</h3><p>Бот и веб-панель через общий API показывают одну очередь и отправляют команды по тем же делам.</p></div>
+      </div>
+      <p class="callout">Сначала выделим общие операции внутри приложения. Отдельный сервис для этого пока не нужен.</p>
+      <template class="note">Егор · Дополнительно. Вернитесь к примеру с двумя модераторами. Если первый закрыл дело через бота, общая операция отклонит повторную команду из панели. Сегодня работает только Telegram. Целевая схема описана в docs/moderation-boundary.md.</template>
+    </section>
+
+    <section class="slide" id="conclusion" aria-labelledby="conclusion-title">
+      <p class="eyebrow">Итоги работы</p>
+      <h2 id="conclusion-title" tabindex="-1">Заключение</h2>
+      <p class="lead">Прототип отбирает сообщения по правилам источника и показывает модератору, почему стоит проверить реплику.</p>
+      <div class="grid">
+        <div class="card"><h3>Что получилось</h3><p>Реализовали сервис классификации и первый интерфейс — Telegram-бота. Проверили обработку потока на 120 синтетических источниках.</p></div>
+        <div class="card"><h3>Где предел автоматизации</h3><p>На контрольной выборке со стандартными правилами GigaChat B выявил 56 из 79 случаев, требующих проверки. Ещё 23 пропустил.</p></div>
+      </div>
+      <p class="callout">Отбор не заменяет модератора. Следующий шаг — измерить время разбора и число пропусков на новых обсуждениях с контекстом.</p>
+      <template class="note">Егор · 7:04–7:25. Вернёмся к спору из начала выступления. Теперь модератор может открыть конкретную реплику и увидеть, почему она попала в очередь. Пропуски показывают, что полностью полагаться на фильтр пока нельзя. Следующий шаг — на новых обсуждениях измерить, сколько времени экономит модератор и что остаётся незамеченным.</template>
+    </section>
+
+    <section class="slide intro" id="finish" aria-labelledby="finish-title">
+      <p class="eyebrow">Итог · вопросы</p>
+      <h2 id="finish-title" tabindex="-1">Спасибо за внимание!</h2>
+      <template class="note">Егор · 7:25–7:30. Спасибо за внимание! Мы готовы ответить на ваши вопросы.</template>
+    </section>
+  </main>
+  <footer class="controls" id="controls" hidden>
+    <div><progress id="progress" value="1" max="16" aria-label="Прогресс презентации"></progress><span class="counter" id="counter">01 / 16</span><span class="sr-only" id="announcement" aria-live="polite"></span></div>
+    <div><button type="button" id="back">← Назад</button><button type="button" id="forward">Далее →</button></div>
+  </footer>
+</div>
+<dialog id="toc" class="dialog" aria-labelledby="toc-title">
+  <header><h3 id="toc-title">Слайды</h3><form method="dialog"><button type="submit">Закрыть</button></form></header>
+  <ol class="toc-list" id="toc-list"></ol>
+  <h4 id="extra-title">Дополнительные слайды</h4>
+  <ol class="toc-list" id="extra-list" aria-labelledby="extra-title"></ol>
+</dialog>
+<dialog id="notes" class="dialog" aria-labelledby="notes-title">
+  <header><h3 id="notes-title">Заметки докладчика</h3><form method="dialog"><button type="submit">Закрыть</button></form></header>
+  <p id="notes-body"></p>
+  <p class="small" style="margin-top: 1em">Клавиши: ← / → — слайды или подробности внутри окна, Esc — закрыть окно, Home / End — первый / последний, F — весь экран, N — заметки.</p>
+</dialog>
+<dialog id="detail" class="dialog" aria-labelledby="detail-title">
+  <header><span id="detail-label" class="eyebrow"></span><form method="dialog"><button type="submit" autofocus>К слайду ×</button></form></header>
+  <h3 id="detail-title" tabindex="-1"></h3>
+  <p id="comparison" class="callout" hidden style="margin-bottom:1em"></p>
+  <div id="detail-body"></div>
+  <footer><button type="button" id="prev-info">← Назад</button><button type="button" id="next-info">Далее →</button></footer>
+</dialog>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const slides = [...document.querySelectorAll('.slide')];
+const titles = slides.map(s => el(s.getAttribute('aria-labelledby')));
+const toc = el('toc');
+const notes = el('notes');
+let current = 0;
+const detail = el('detail');
+let detailIndex = 0;
+function explain(index) {
+  const choices = [...slides[current].querySelectorAll('[data-info]')];
+  if (!choices[index]) return;
+  detailIndex = index;
+  const template = el(choices[index].dataset.info);
+  el('detail-label').textContent = `Разбор · ${index + 1} из ${choices.length}`;
+  el('detail-title').textContent = template.dataset.title;
+  const row = choices[index].closest('tr');
+  const comparison = el('comparison');
+  comparison.hidden = !row;
+  if (row) {
+    const headers = row.closest('table').tHead.rows[0].cells;
+    comparison.textContent = [...row.cells].slice(1).map(cell =>
+      `${headers[cell.cellIndex].textContent}: ${cell.textContent}`
+    ).join(' · ');
+  }
+  el('detail-body').replaceChildren(template.content.cloneNode(true));
+  el('prev-info').disabled = index === 0;
+  el('next-info').disabled = index === choices.length - 1;
+  if (!detail.open) detail.showModal();
+  el('detail-title').focus({preventScroll: true});
+  detail.scrollTop = 0;
+}
+el('deck').addEventListener('click', event => {
+  const button = event.target.closest('[data-info]') || event.target.closest('tbody tr')?.querySelector('[data-info]');
+  if (button) {
+    button.focus({preventScroll: true});
+    explain([...slides[current].querySelectorAll('[data-info]')].indexOf(button));
+  }
+});
+el('prev-info').onclick = () => explain(detailIndex - 1);
+el('next-info').onclick = () => explain(detailIndex + 1);
+detail.addEventListener('click', event => {
+  if (event.target !== detail) return;
+  const rect = detail.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) detail.close();
+});
+const samples = [...document.querySelectorAll('.sample')];
+const examples = [
+  [1, 0, 'Автор указывает на ошибку в работе, а не оскорбляет человека.'],
+  [2, 2, 'Автор оскорбляет собеседника. Для проверки достаточно личного выпада, даже без мата.'],
+  [0, 0, 'Это благодарность. Даже более строгое правило не находит повода для проверки.']
+];
+function demonstrate(index) {
+  samples.forEach((b, i) => b.setAttribute('aria-pressed', String(i === index)));
+  const [tone, attack, reason] = examples[index];
+  const check = attack > 0 || (el('strict').checked && tone > 0);
+  el('verdict').dataset.check = String(check);
+  el('decision').textContent = check ? 'Показать модератору' : 'Карточка не нужна';
+  el('signals').textContent = `Негатив: ${tone} из 3 · Травля: ${attack} из 3`;
+  el('why-result').textContent = check && !attack ? 'Причина — правило о негативе. Даже спокойное замечание теперь попадает на проверку.' : reason;
+}
+samples.forEach((b, i) => b.onclick = () => demonstrate(i));
+el('strict').onchange = () => demonstrate(samples.findIndex(b => b.getAttribute('aria-pressed') === 'true'));
+demonstrate(0);
+const prepare = new URLSearchParams(location.search).has('prepare');
+el('open-notes').hidden = !prepare;
+const mainIds = new Set(['start', 'relevance', 'goals', 'why', 'architecture', 'processing', 'telegram', 'actions', 'labels', 'coverage', 'checks', 'latency', 'product', 'mistake', 'conclusion', 'finish']);
+const main = [], extra = [];
+let route = main, resumeAt = 0;
+const tocButtons = slides.map((slide, i) => {
+  const reserve = !prepare && !mainIds.has(slide.id);
+  slide.classList.toggle('extra', reserve);
+  (reserve ? extra : main).push(i);
+  const item = document.createElement('li');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = titles[i].textContent;
+  button.addEventListener('click', () => { toc.close(); show(i); });
+  item.append(button);
+  el(reserve ? 'extra-list' : 'toc-list').append(item);
+  return button;
+});
+el('extra-title').hidden = el('extra-list').hidden = prepare;
+function move(delta) {
+  const next = route[route.indexOf(current) + delta];
+  if (next !== undefined) show(next);
+}
+function show(index, {focus = true, update = true} = {}) {
+  if (detail.open) detail.close();
+  current = Math.max(0, Math.min(slides.length - 1, index));
+  slides.forEach((s, i) => { s.hidden = i !== current; });
+  tocButtons.forEach((b, i) => { if (i === current) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  route = extra.includes(current) ? extra : main;
+  if (route === main) resumeAt = current;
+  el('resume').hidden = route === main;
+  const number = route.indexOf(current) + 1;
+  el('back').disabled = number === 1;
+  el('forward').disabled = number === route.length;
+  el('counter').textContent = `${route === extra ? 'Доп. ' : ''}${String(number).padStart(2, '0')} / ${route.length}`;
+  el('progress').max = route.length;
+  el('progress').value = number;
+  el('announcement').textContent = `Слайд ${number} из ${route.length}: ${titles[current].textContent}`;
+  if (update && location.hash !== `#${slides[current].id}`) history.replaceState(null, '', `#${slides[current].id}`);
+  if (focus) { titles[current].focus({preventScroll: true}); window.scrollTo(0, 0); }
+}
+const fromHash = () => Math.max(0, slides.findIndex(s => `#${s.id}` === location.hash));
+const openNotes = () => {
+  el('notes-body').textContent = slides[current].querySelector('.note').content.textContent.trim();
+  notes.showModal();
+};
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (document.fullscreenEnabled) await document.documentElement.requestFullscreen();
+  } catch { /* Presenting in the browser window still works. */ }
+}
+window.addEventListener('hashchange', () => show(fromHash(), {update: false}));
+el('forward').addEventListener('click', () => move(1));
+el('back').addEventListener('click', () => move(-1));
+el('open-toc').addEventListener('click', () => { toc.showModal(); tocButtons[current].focus(); });
+el('open-notes').addEventListener('click', openNotes);
+el('fullscreen').addEventListener('click', toggleFullscreen);
+el('fullscreen').hidden = !document.fullscreenEnabled;
+document.addEventListener('fullscreenchange', () => {
+  el('fullscreen').textContent = document.fullscreenElement ? 'Выйти из полного экрана' : 'На весь экран';
+});
+el('print').addEventListener('click', () => window.print());
+document.addEventListener('keydown', e => {
+  if (detail.open) {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      explain(detailIndex + (e.key === 'ArrowRight' ? 1 : -1));
+    }
+    return;
+  }
+  if (toc.open || notes.open || e.altKey || e.ctrlKey || e.metaKey || e.target.closest('input, select, textarea, [contenteditable]')) return;
+  const keys = {ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1};
+  if (Object.hasOwn(keys, e.key)) { e.preventDefault(); move(keys[e.key]); }
+  else if (e.key === 'Home') { e.preventDefault(); show(0); }
+  else if (e.key === 'End') { e.preventDefault(); show(slides.length - 1); }
+  else if (e.code === 'KeyF') { e.preventDefault(); toggleFullscreen(); }
+  else if (prepare && e.code === 'KeyN') { e.preventDefault(); openNotes(); }
+});
+el('toolbar').hidden = false;
+el('controls').hidden = false;
+el('resume').onclick = () => show(resumeAt);
+show(fromHash(), {focus: false, update: false});
+
+</script>
+</body>
+</html>
