@@ -50,13 +50,28 @@ def _label(code):
     return LABELS.get(short(code), short(code, 36))
 
 
+CHECK_ERRORS = {
+    'provider_timeout': 'Ответ от модели не получен вовремя.',
+    'provider_connection': 'Не удалось подключиться к сервису модели.',
+    'provider_http_429': 'Сервис модели временно ограничил число запросов.',
+    'provider_http_401': 'Сервис модели отклонил ключ доступа.',
+    'provider_http_403': 'Сервис модели отказал в доступе.',
+    'invalid_model_output': 'Модель ответила, но результат не удалось прочитать.',
+    'single_pass_interrupted': 'Проверка прервалась до получения результата.',
+    'masking_failed': 'Не удалось скрыть личные данные. Текст не отправлен модели.',
+}
+
+
 def _explain(case, details):
     verdict = _mapping(_mapping(case['result']).get('verdict'))
     if not verdict:
         error = _mapping(case['result']).get('error')
         if error in ('content_filter', 'response_filter'):
             return ['GigaChat не выдал оценку из-за фильтрации. Проверьте сообщение вручную.']
-        return ['Нет достоверной оценки. Проверьте оригинал вручную.']
+        reason = CHECK_ERRORS.get(error) if isinstance(error, str) else None
+        if not reason and isinstance(error, str) and error.startswith('provider_http_'):
+            reason = 'Сервис модели вернул ошибку.'
+        return [(reason or 'Нет достоверной оценки.') + ' Проверьте оригинал вручную.']
     schema = verdict.get('schema_version')
     if schema not in REVIEW_SCHEMAS:
         return ['Неизвестная схема ответа. Проверьте оригинал вручную и сообщите оператору.']

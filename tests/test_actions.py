@@ -81,8 +81,10 @@ class ActionPolicyTests(unittest.TestCase):
         edited = action_profile(effective_actions(DEFAULT.profile))
         legacy = decide(signals, '', DEFAULT, context_expected=False)
         self.assertEqual((legacy.recommendation, legacy.reason), ('allow', 'context_unavailable'))
-        expected = decide(signals, '', edited, context_expected=False, uncertain=True)
-        self.assertEqual((expected.action, expected.reason), ('review', 'missing_context'))
+        expected = decide(signals, 'Когда?', edited, context_expected=False, uncertain=True)
+        self.assertEqual((expected.recommendation, expected.action), ('allow', 'skip'))
+        unknown = decide(signals, '', edited, confidence_known=False)
+        self.assertEqual((unknown.action, unknown.reason), ('review', 'missing_context'))
         for profile in (DEFAULT, edited):
             with self.subTest(profile=profile.id):
                 flags = dict(unresolved_refinement=True, uncertain=True)
@@ -145,7 +147,7 @@ class ActionClassifierTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((verdict.action, verdict.recommendation, verdict.reason),
                          ('delete', 'review', 'moderation_signal'))
         self.assertEqual((verdict.prompt_version, verdict.confidence, verdict.model_calls),
-                         ('26', 'certain', 1))
+                         ('27', 'certain', 1))
         self.assertEqual(classify.await_count, 1)
         self.assertTrue(classify.await_args.args[0].single_pass)
         self.assertIsNone(verdict.refinement)

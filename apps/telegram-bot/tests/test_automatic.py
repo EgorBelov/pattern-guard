@@ -1,3 +1,4 @@
+import unittest
 from unittest.mock import patch
 
 from pguard_tg.clients.common import ApiError
@@ -12,6 +13,14 @@ CERTAIN = dict(schema_version='7', prompt_version='26', model='GigaChat/GigaChat
                matched_signals=['spam'], signals=dict(SCORES_ONLY['signals'], needs_context=False,
                evidence=[dict(signal='spam', quote='тест')]))
 ACTION_DELETE = dict(CERTAIN, action='delete')
+
+
+class LegacyPromptTests(unittest.TestCase):
+    def test_only_known_single_pass_prompts(self):
+        for version in ('26', '27'):
+            self.assertTrue(automatic.eligible(dict(CERTAIN, prompt_version=version)))
+            self.assertFalse(automatic.eligible(dict(CERTAIN, prompt_version=version, confidence='uncertain')))
+        self.assertFalse(automatic.eligible(dict(CERTAIN, prompt_version='unknown')))
 
 
 class PostAutomationTests(DeleteFlow):

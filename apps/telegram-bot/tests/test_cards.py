@@ -51,6 +51,17 @@ class Rendering(unittest.TestCase):
         for error in ('content_filter', 'response_filter'):
             self.assertIn('фильтрации', render._explain({'result': {'error': error}}, False)[0])
 
+    def test_manual_check_reasons(self):
+        for error, phrase in [('provider_timeout', 'не получен вовремя'), ('provider_http_429', 'ограничил'),
+                              ('provider_http_503', 'вернул ошибку'), ('provider_connection', 'подключиться'),
+                              ('invalid_model_output', 'прочитать'), ('single_pass_interrupted', 'прервалась'),
+                              ('private-internal-error', 'Нет достоверной оценки')]:
+            for details in (False, True):
+                text = render._explain({'result': {'error': error}}, details)[0]
+                self.assertIn(phrase, text)
+                self.assertIn('вручную', text)
+                self.assertNotIn(error, text)
+
     def test_missing_and_unknown_verdict(self):
         self.assertIn('Нет достоверной оценки', self.render(None))
         text = self.render({'schema_version': '999', 'model': 'hidden'})

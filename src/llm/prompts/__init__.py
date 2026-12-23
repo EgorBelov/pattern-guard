@@ -119,7 +119,9 @@ def scores_prompt(registry: Registry, guarded: bool) -> str:
 
 
 def single_pass_prompts(registry: Registry) -> Prompts:
-    base = with_routing(load_prompts(registry, prompt_injection_guard=True), guarded=True)
-    note = "\n\n" + read_fragment("single-pass.md")
-    return replace(base, version="26", with_context=base.with_context + note,
-                   without_context=base.without_context + note)
+    system = "\n\n".join((
+        render_system(read_fragment("system.md"), registry), read_fragment("injection-guard.md"),
+        read_fragment("routing.md"), read_fragment("single-pass.md"),
+    ))
+    return Prompts(with_context=system, without_context=system, retry=read_fragment("routing-format-retry.md"),
+                   version="27")

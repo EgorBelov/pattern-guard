@@ -50,9 +50,15 @@ class RefinementTests(unittest.IsolatedAsyncioTestCase):
             v = await self.direct(client, single_pass=True)
         self.assertEqual((v['confidence'], v['reason'], v['recommendation'], v['model_calls']),
                          ('uncertain', 'uncertain_signals', 'review', 2))
-        self.assertEqual(v['prompt_version'], '26')
+        self.assertEqual(v['prompt_version'], '27')
         self.assertIsNone(v['refinement'])
         self.assertEqual(calls, 2)
+
+    async def test_single_pass_context_request_without_signals_does_not_open_review(self):
+        async with with_provider(lambda _: complete(first('spam', needs_context=True))) as client:
+            verdict = await self.direct(client, single_pass=True)
+        self.assertEqual((verdict['recommendation'], verdict['confidence']), ('allow', 'uncertain'))
+        self.assertTrue(verdict['signals']['needs_context'])
 
     async def test_single_pass_retries_provider_failure_then_worker_goes_to_review(self):
         calls = 0

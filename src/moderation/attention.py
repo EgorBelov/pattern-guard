@@ -64,7 +64,8 @@ def decide(
     policy = profile.profile
     actions = policy.actions
     matched = []
-    for item in (registry or get_registry()).classes:
+    registry = registry or get_registry()
+    for item in registry.classes:
         score = getattr(signals, item.code)
         if actions is not None:
             enabled = score > 0
@@ -76,12 +77,15 @@ def decide(
 
     stop_words = find_stop_words(text, policy.stop_words) if policy.attention.stop_words else []
     needs_context = not isinstance(signals, ScoreFields) and signals.needs_context
-    # Action profiles always require review when the model asks for context.
+    # A one-pass context request always carries uncertainty, even when every score is zero.
+    context_only = needs_context and confidence_known and all(
+        getattr(signals, code) == 0 for code in registry.codes
+    )
     reason = _review_reason(
         possible_prompt_injection=possible_prompt_injection,
         unresolved_refinement=unresolved_refinement,
-        missing_context=needs_context and (actions is not None or context_expected),
-        uncertain=uncertain,
+        missing_context=needs_context and not context_only and (actions is not None or context_expected),
+        uncertain=uncertain and not context_only,
         stop_words=stop_words,
     )
     if reason:

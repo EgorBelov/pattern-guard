@@ -25,7 +25,7 @@ def eligible(verdict):
             and scores.get('needs_context') is False
         )
     if not (
-        verdict.get('schema_version') == '7' and verdict.get('prompt_version') == '26'
+        verdict.get('schema_version') == '7' and verdict.get('prompt_version') in ('26', '27')
         and verdict.get('model') == 'GigaChat/GigaChat-4-708B-A41'
         and verdict.get('provider') == 'gigachat' and verdict.get('confidence') == 'certain'
         and verdict.get('reason') == 'moderation_signal' and verdict.get('recommendation') == 'review'
