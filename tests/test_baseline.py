@@ -191,6 +191,11 @@ class BaselineTests(unittest.TestCase):
         self.assertIn({"type": "null"}, action["anyOf"])
         self.assertNotIn("action", verdict["required"])
         self.assertEqual(verdict["properties"].pop("confidence")["anyOf"][0]["enum"], ["certain", "uncertain"])
+        uncertain = verdict["properties"].pop("uncertain_signals")
+        self.assertEqual(uncertain["anyOf"][0]["items"]["enum"],
+                         ["profanity", "negative_intensity", "spam", "harassment", "politics", "identity_attack"])
+        self.assertEqual(uncertain["anyOf"][1], {"type": "null"})
+        self.assertNotIn("uncertain_signals", verdict["required"])
         verdict["properties"]["provider"]["enum"].remove("gigachat")
         baseline_required = baseline["components"]["schemas"]["Verdict"]["required"]
         self.assertCountEqual(verdict["required"], baseline_required)

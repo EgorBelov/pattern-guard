@@ -15,20 +15,29 @@ def eligible(verdict):
             return False
     if verdict.get('action') is not None:
         # New profiles carry the owner's per-level decision. The one-pass
-        # verdict must still prove certainty and enough context; configured
+        # verdict must still prove a certain delete-level class. The core
+        # evaluates per-class doubts, so this verdict may remain globally
+        # uncertain or carry needs_context for another class. Configured
         # LLM retries may make model_calls larger than one.
         scores = verdict.get('signals')
+        per_class = (
+            isinstance(verdict.get('uncertain_signals'), list)
+            and all(isinstance(code, str) for code in verdict['uncertain_signals'])
+        )
         return (
             verdict.get('schema_version') in ('7', '11')
             and verdict.get('action') == 'delete'
             and verdict.get('provider') != 'mock'
             and verdict.get('recommendation') == 'review'
             and verdict.get('reason') == 'moderation_signal'
-            and verdict.get('confidence') == 'certain'
+            and verdict.get('confidence') in ('certain', 'uncertain')
             and type(verdict.get('model_calls')) is int and verdict.get('model_calls') >= 1
             and not verdict.get('refinement')
             and isinstance(scores, dict)
-            and scores.get('needs_context') is False
+            and (per_class or (
+                verdict.get('confidence') == 'certain'
+                and scores.get('needs_context') is False
+            ))
         )
     if not (
         verdict.get('schema_version') in ('7', '11') and verdict.get('prompt_version') in ('26', '27', '42')

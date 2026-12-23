@@ -10,6 +10,7 @@ from llm.config import LLMSettings
 from llm.gateway import Gateway, ModelResult
 from moderation.attention import decide
 from moderation.classifier import classify_message
+from moderation.preview import Sample, outcome
 from moderation.profile import active_codes, LoadedProfile, Profile, ProfileStore, digest, effective_actions, legacy_actions
 from storage.postgres import Storage
 from test_stats import DEFAULT_SIGNALS
@@ -93,6 +94,44 @@ class ActionPolicyTests(unittest.TestCase):
                 decision = decide(signals, '', profile, possible_prompt_injection=True, **flags)
                 self.assertEqual(decision.reason, 'possible_prompt_injection')
 
+    def test_certain_delete_class_ignores_doubt_about_review_class(self):
+        actions = effective_actions(DEFAULT.profile)
+        actions['profanity'] = ['delete']
+        profile = action_profile(actions)
+        signals = Signals.model_construct(profanity=1, negative_intensity=0, spam=0, harassment=1,
+                                          politics=0, identity_attack=0, needs_context=False)
+        for needs_context in (False, True):
+            with self.subTest(needs_context=needs_context):
+                decision = decide(
+                    signals.model_copy(update={'needs_context': needs_context}), 'text', profile,
+                    uncertain=True, uncertain_signals=['harassment'],
+                )
+                self.assertEqual((decision.action, decision.recommendation, decision.reason),
+                                 ('delete', 'review', 'moderation_signal'))
+
+        uncertain_profanity = decide(
+            signals, 'text', profile, uncertain=True, uncertain_signals=['profanity'],
+        )
+        self.assertEqual((uncertain_profanity.action, uncertain_profanity.reason),
+                         ('review', 'uncertain_signals'))
+        context_profanity = decide(
+            signals.model_copy(update={'needs_context': True}), 'text', profile,
+            uncertain=True, uncertain_signals=['profanity'],
+        )
+        self.assertEqual((context_profanity.action, context_profanity.reason),
+                         ('review', 'missing_context'))
+        for flags in (dict(possible_prompt_injection=True), dict(unresolved_refinement=True)):
+            with self.subTest(flags=flags):
+                decision = decide(
+                    signals, 'text', profile, uncertain=True, uncertain_signals=['harassment'], **flags,
+                )
+                self.assertEqual((decision.action, decision.recommendation), ('review', 'review'))
+
+        stop_profile = Profile.model_validate({'actions': actions, 'stop_words': ['ban']})
+        stopped = LoadedProfile('stop', digest(stop_profile), stop_profile)
+        decision = decide(signals, 'ban', stopped, uncertain=True, uncertain_signals=['harassment'])
+        self.assertEqual((decision.action, decision.reason), ('review', 'stop_word'))
+
     def test_all_skipped_levels_allow_and_legacy_profile_keeps_no_action(self):
         skip_all = {code: ['skip'] * len(levels) for code, levels in effective_actions(DEFAULT.profile).items()}
         profile = action_profile(skip_all)
@@ -153,6 +192,31 @@ class ActionClassifierTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(classify.await_count, 1)
         self.assertTrue(classify.await_args.args[0].single_pass)
         self.assertIsNone(verdict.refinement)
+
+    async def test_certain_profanity_delete_survives_harassment_uncertainty(self):
+        registry = self.gateway.registry
+        scoped = self.gateway.for_registry(registry.select(active_codes(self.profile, registry)))
+        raw = scoped.routing_model.model_validate({
+            **DEFAULT_SIGNALS, 'profanity': 1, 'harassment': 1, 'needs_context': True,
+            'uncertain_signals': ['harassment'],
+            'evidence': [
+                {'signal': 'profanity', 'source_id': 'm1', 'quote': 'мат'},
+                {'signal': 'harassment', 'source_id': 'm1', 'quote': 'мат'},
+            ],
+        })
+        classify = AsyncMock(return_value=ModelResult(raw))
+        with patch.object(Gateway, 'classify', new=classify):
+            verdict = await classify_message(
+                self.gateway, MessageWithContext(message_id='m1', text='мат', profile_id='edited'), self.store,
+            )
+        self.assertIsInstance(verdict, Verdict)
+        self.assertEqual((verdict.action, verdict.recommendation, verdict.reason),
+                         ('delete', 'review', 'moderation_signal'))
+        self.assertEqual(verdict.uncertain_signals, ['harassment'])
+        self.assertTrue(verdict.signals.needs_context)
+        self.assertEqual(verdict.confidence, 'uncertain')
+        profile = LoadedProfile('edited', digest(self.profile), self.profile)
+        self.assertEqual(outcome(Sample(text='мат', context_expected=False, verdict=verdict), profile), 'delete')
 
     async def test_all_skipped_preserves_local_checks_without_confidence(self):
         actions = {code: ['skip'] * len(levels) for code, levels in effective_actions(self.profile).items()}

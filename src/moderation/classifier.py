@@ -114,7 +114,8 @@ async def classify_message(
                 gateway.stats.cache["hits" if cache_hit else "misses"] += 1
         else:
             first = await fetch()
-        uncertain = single and bool(getattr(first, "uncertain_signals", False))
+        uncertain_signals = tuple(getattr(first, "uncertain_signals", ())) if single else ()
+        uncertain = single and bool(uncertain_signals)
         short = isinstance(first, ScoreFields)
         classes = () if short or single else refinement_classes(
             gateway, gateway_message, first, possible_prompt_injection=possible_prompt_injection,
@@ -133,6 +134,7 @@ async def classify_message(
             signals, message.text, profile, context_expected=single or message.context_expected, registry=gateway.registry,
             possible_prompt_injection=possible_prompt_injection,
             uncertain=uncertain,
+            uncertain_signals=uncertain_signals if single else None,
             unresolved_refinement=bool(refinement and refinement.status != "resolved"),
             confidence_known=single,
         )
@@ -161,6 +163,7 @@ async def classify_message(
             usage=metrics.usage,
             latency_ms=metrics.latency_ms,
             model_calls=sum(call.calls for call in calls),
+            uncertain_signals=uncertain_signals if single else None,
             estimated_cost_usd=metrics.cost,
             cache_hit=cache_hit,
             refinement=refinement,

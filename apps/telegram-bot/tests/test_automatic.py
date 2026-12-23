@@ -30,6 +30,23 @@ class LegacyPromptTests(unittest.TestCase):
             self.assertFalse(automatic.eligible(dict(CERTAIN, prompt_version=version, confidence='uncertain')))
         self.assertFalse(automatic.eligible(dict(CERTAIN, prompt_version='unknown')))
 
+    def test_per_class_uncertainty_uses_action_from_core(self):
+        verdict = dict(
+            ACTION_DELETE, schema_version='11', prompt_version='42', model='deepseek-flash',
+            provider='deepseek', confidence='uncertain', uncertain_signals=['harassment'],
+            signals=dict(ACTION_DELETE['signals'], needs_context=True),
+        )
+        self.assertTrue(automatic.eligible(verdict))
+        self.assertTrue(automatic.eligible(dict(
+            verdict, confidence='certain', signals=dict(verdict['signals'], needs_context=False),
+        )))
+        for change in (
+            dict(action='review'), dict(reason='stop_word'), dict(confidence=None),
+            dict(uncertain_signals=None), dict(uncertain_signals='harassment'),
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(automatic.eligible(dict(verdict, **change)))
+
 
 class PostAutomationTests(DeleteFlow):
     async def enable_posts(self, channel):

@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal
 
@@ -59,7 +60,8 @@ def _action_decision(
 def decide(
     signals: Signals | ScoreFields, text: str, profile: LoadedProfile, *, context_expected: bool = True,
     registry: Registry | None = None, possible_prompt_injection: bool = False,
-    uncertain: bool = False, unresolved_refinement: bool = False, confidence_known: bool = True,
+    uncertain: bool = False, uncertain_signals: Collection[str] | None = None,
+    unresolved_refinement: bool = False, confidence_known: bool = True,
 ) -> Decision:
     policy = profile.profile
     actions = policy.actions
@@ -81,11 +83,21 @@ def decide(
     needs_context = not isinstance(signals, ScoreFields) and signals.needs_context
     # Historical verdicts may include scores for classes now disabled in the preview.
     context_only = needs_context and not any(getattr(signals, code) for code in active_codes(policy, registry))
+    uncertain_codes = None if uncertain_signals is None else frozenset(uncertain_signals)
+    # A certain delete-level class is enough for the deletion policy, even when
+    # another class (typically review-only harassment) asks for context or is
+    # marked uncertain. Without a per-class list, doubts stay conservative.
+    confident_delete = (
+        actions is not None and confidence_known and uncertain_codes is not None
+        and any(actions[code][getattr(signals, code) - 1] == "delete" and code not in uncertain_codes
+                for code in matched)
+    )
     reason = _review_reason(
         possible_prompt_injection=possible_prompt_injection,
         unresolved_refinement=unresolved_refinement,
-        missing_context=needs_context and not context_only and (actions is not None or context_expected),
-        uncertain=uncertain and not context_only,
+        missing_context=(needs_context and not context_only and (actions is not None or context_expected)
+                         and not confident_delete),
+        uncertain=uncertain and not context_only and not confident_delete,
         stop_words=stop_words,
     )
     if reason:

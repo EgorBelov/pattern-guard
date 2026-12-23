@@ -235,6 +235,7 @@ class VerdictBase(VerdictMetadata):
     usage: Usage | None = None
     latency_ms: int | None = None
     model_calls: int | None = None
+    uncertain_signals: list[SignalName] | None = Field(default=None, exclude_if=lambda value: value is None)
     estimated_cost_usd: float | None = None
     cache_hit: bool | None = None
     confidence: Literal["certain", "uncertain"] | None = Field(default=None, exclude_if=lambda value: value is None)

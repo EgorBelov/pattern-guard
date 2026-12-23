@@ -21,9 +21,13 @@ class Sample(Contract):
 def decision(sample: Sample, profile: LoadedProfile):
     verdict = sample.verdict
     enabled = bool(active_codes(profile.profile, REGISTRY))
+    uncertain_signals = verdict.uncertain_signals if enabled else ()
+    uncertain = enabled and (
+        bool(uncertain_signals) if uncertain_signals is not None else verdict.confidence == "uncertain"
+    )
     return decide(
         verdict.signals, sample.text, profile, context_expected=sample.context_expected,
-        uncertain=enabled and verdict.confidence == "uncertain",
+        uncertain=uncertain, uncertain_signals=uncertain_signals,
         possible_prompt_injection=verdict.reason == 'possible_prompt_injection',
         unresolved_refinement=enabled and bool(verdict.reason == 'unresolved_refinement' or
                                    (verdict.refinement and verdict.refinement.status != 'resolved')),
