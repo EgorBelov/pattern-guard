@@ -1,10 +1,34 @@
 from datetime import timedelta
 
+from pguard_tg.ui import stream
 from pguard_tg.ui.review import digest
 from ui_support import OWNER, SECOND, UIFlow
 
 
 class Digest(UIFlow):
+    async def test_digest_replaces_panel_below_stream(self):
+        await self.connect()
+        await self.click('notices:digest')
+        await self.say('/pending')
+        old = self.edits[-1]['message_id']
+        await self.say('/stream')
+        await stream.refresh_once(self.pool, self.telegram, self.settings, self.clock)
+        feed = await self.scalar('SELECT message_id FROM stream_views')
+        self.assertGreater(feed, old)
+        await self.review()
+        self.now += timedelta(seconds=15)
+        await digest.refresh_once(self.pool, self.telegram, self.clock)
+        mid = await self.scalar('SELECT digest_mid FROM recipients')
+        self.assertGreater(mid, feed)
+        await self.click('digest', mid=mid)
+        self.assertEqual(self.edits[-1]['message_id'], mid)
+        self.assertEqual(await self.scalar('SELECT message_id FROM moderator_panels'), mid)
+        retired = await self.rows('SELECT message_id FROM private_redactions')
+        self.assertIn((old,), retired)
+        self.assertNotIn((mid,), retired)
+        await self.click(self.rule_button('1'), mid=mid)
+        self.assertEqual(self.edits[-1]['message_id'], mid)
+
     async def test_hundred(self):
         await self.connect()
         await self.connect(SECOND)

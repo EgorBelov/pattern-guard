@@ -338,9 +338,8 @@ async def display(conn, telegram, dialog, screen, now):
     current = await (await conn.execute('SELECT message_id FROM moderator_panels WHERE user_id=%s',
                                         (user,))).fetchone()
     mid = current[0] if current and dialog.callback else None
-    if dialog.command == 'digest' and dialog.message_id != mid:
-        await conn.execute('''INSERT INTO private_redactions(user_id,message_id,next_at)
-                              VALUES (%s,%s,%s) ON CONFLICT DO NOTHING''', (user, dialog.message_id, now))
+    if dialog.callback and dialog.command == 'digest':
+        mid = dialog.message_id
     if mid is None:
         mid = await telegram.send(user, 'Загружаю очередь…')
     async with conn.transaction():

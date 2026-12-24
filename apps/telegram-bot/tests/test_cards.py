@@ -92,7 +92,7 @@ class TestCards(UIFlow):
         await self.click(f'r:{cid}:k', mid=original)
         self.assertEqual(await self.scalar('SELECT status FROM review_cases'), 'open')
         self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 1)
-        self.assertEqual(self.edits[-1]['message_id'], original)
+        self.assertEqual(self.private_deletes[-1]['message_id'], original)
         self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 0)
 
         self.now = await self.scalar('SELECT max(expires_at) FROM messages')
@@ -101,7 +101,7 @@ class TestCards(UIFlow):
         for _ in range(2):
             self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 1)
         self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 0)
-        self.assertCountEqual([(e['chat_id'], e['message_id']) for e in self.edits],
+        self.assertCountEqual([(e['chat_id'], e['message_id']) for e in self.edits + self.private_deletes],
                               [(OWNER, mid) for mid in range(original, current + 1)])
         self.assertFalse(any('тестмаркер' in e['text'] for e in self.edits))
         self.assertEqual(await self.scalar('SELECT count(*) FROM private_redactions'), 0)
@@ -121,11 +121,11 @@ class TestCards(UIFlow):
         await self.click(f'r:{cid}:i', mid=mid)
         self.assertNotIn('Родитель:', self.sent[-1]['text'])
         self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 1)
-        self.assertEqual(self.edits[-1]['message_id'], first)
+        self.assertEqual(self.private_deletes[-1]['message_id'], first)
         self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 0)
         self.now += timedelta(hours=1)
         self.assertEqual(await redact_once(self.pool, self.telegram, self.clock), 1)
-        self.assertEqual(self.edits[-1]['message_id'], first + 1)
+        self.assertEqual(self.private_deletes[-1]['message_id'], first + 1)
 
     async def test_fixture_card_edit_late_callback(self):
         await self.connect()

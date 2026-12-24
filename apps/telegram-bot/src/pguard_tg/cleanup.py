@@ -101,8 +101,18 @@ async def cleanup(database_url, *, apply=False):
         return dict(applied=apply, **report)
 
 
+async def _redact(telegram, user, mid):
+    try:
+        await telegram.delete_private(user, mid)
+    except ApiError as exc:
+        if exc.code == 'message_gone':
+            return
+        if exc.status not in (400, 403):
+            raise
+        await telegram.edit(user, mid, 'Просмотр завершён.')
+
+
 async def redact_once(pool, telegram, clock=utcnow):
-    """Edit a known private copy. A crash can repeat the same edit, never a send."""
     now = clock()
     async with pool.connection() as conn:
         cur = await conn.execute("""
@@ -117,7 +127,7 @@ async def redact_once(pool, telegram, clock=utcnow):
     if not row:
         return 0
     try:
-        await telegram.edit(*row, 'Просмотр завершён.')
+        await _redact(telegram, *row)
     except ApiError as exc:
         logger.warning('private_redaction_failed status=%d', exc.status)
         async with pool.connection() as conn:

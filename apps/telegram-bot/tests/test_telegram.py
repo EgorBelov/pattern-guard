@@ -13,6 +13,13 @@ class TestTelegram(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(client.close)
         return client
 
+    async def test_private_cleanup_and_moderation_reject_each_others_chats(self):
+        client = self.client(lambda req: self.fail('unexpected Telegram request'))
+        with self.assertRaisesRegex(ApiError, 'invalid_target'):
+            await client.delete_private(-123, 42)
+        with self.assertRaisesRegex(ApiError, 'invalid_target'):
+            await client.delete_message(123, 42)
+
     async def test_polling_protocol_and_no_secrets_in_logs(self):
         requests = []
 

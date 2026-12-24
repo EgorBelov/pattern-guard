@@ -83,6 +83,7 @@ class TestCleanup(FlowCase):
         self.assertEqual(await self.scalar('SELECT count(*) FROM private_redactions'), 2)
         telegram = AsyncMock()
         self.now = await self.scalar('SELECT max(next_at) FROM private_redactions')
+        telegram.delete_private.side_effect = ApiError('telegram_error', status=400)
         telegram.edit.side_effect = ApiError('telegram_forbidden', status=403)
         with self.assertLogs('pguard_tg.cleanup', 'WARNING'):
             self.assertEqual(await redact_once(self.pool, telegram, self.clock), 1)
@@ -92,3 +93,13 @@ class TestCleanup(FlowCase):
         self.assertEqual(await self.rows('SELECT failed FROM private_redactions'), [(True,)])
         self.assertEqual({call.args[:2] for call in telegram.edit.await_args_list}, {(123, 40), (123, 41)})
         telegram.delete_message.assert_not_called()
+
+    async def test_missing_private_message_needs_no_edit(self):
+        await self.conn.execute('INSERT INTO private_redactions(user_id,message_id,next_at) VALUES (123,40,%s)',
+                                (self.now,))
+        telegram = AsyncMock()
+        telegram.delete_private.side_effect = ApiError('message_gone', status=400)
+        self.assertEqual(await redact_once(self.pool, telegram, self.clock), 1)
+        telegram.delete_private.assert_awaited_once_with(123, 40)
+        telegram.edit.assert_not_called()
+        self.assertEqual(await self.scalar('SELECT count(*) FROM private_redactions'), 0)

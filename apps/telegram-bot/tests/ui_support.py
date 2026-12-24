@@ -45,6 +45,7 @@ class UIFlow(DatabaseCase):
         self.links = {CHANNEL: GROUP, GROUP: CHANNEL, SECOND: SECOND_GROUP, SECOND_GROUP: SECOND}
         self.revoked = set()
         self.sent, self.edits, self.methods = [], [], []
+        self.private_deletes = []
         self.error = None
         self.telegram, self.guard = await self.enterAsyncContext(clients(
             cfg, httpx.MockTransport(self.transport), httpx.MockTransport(self.api)))
@@ -58,10 +59,13 @@ class UIFlow(DatabaseCase):
     def transport(self, req):
         method = req.url.path.rsplit('/', 1)[-1]
         self.methods.append(method)
-        self.assertNotEqual(method, 'deleteMessage')
         data = json.loads(req.content)
         chat = data.get('chat_id')
-        if method == 'getUpdates':
+        if method == 'deleteMessage':
+            self.assertGreater(chat, 0)
+            self.private_deletes.append(data)
+            result = True
+        elif method == 'getUpdates':
             result, self.queue = self.queue, []
         elif method == 'getChat':
             result = dict(id=chat, type='channel' if chat in (CHANNEL, SECOND, -1001112229999) else 'supergroup',
