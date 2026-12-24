@@ -163,11 +163,39 @@ tbody tr { cursor: pointer }
 .lane + .lane .card:hover { background: var(--accent-bg) }
 .journey li:not(:last-child)::after, .lane:first-of-type button:not(:last-child)::before { content: '→'; position: absolute; top: 50%; left: calc(100% + 1em / 1.4); transform: translate(-50%,-50%); color: var(--accent); font-size: 1.4em }
 #architecture .lane:first-of-type button:not(:last-child)::before { content: '↔' }
-#latency .lane button::before { content: none }
-#latency .card strong { font-size: clamp(1.7rem,3.3vw,3rem) }
-#latency .card { border-top: .22em solid #257de0 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #latency .card { border-top-color: #338ced } }
-:root[data-theme="dark"] #latency .card { border-top-color: #338ced }
+.schema { margin-bottom: .65em }
+.open-schema { margin-top: .55em; color: var(--accent) }
+.catalog { width: 98vw; max-height: 97vh; padding: 1rem; overflow: hidden }
+.catalog[open] { display: flex; flex-direction: column }
+.catalog header { flex-wrap: wrap; gap: .4em; margin-bottom: .45em }
+.catalog h3 { font-size: 1.2em; margin-right: auto }
+.catalog .muted { font-size: .9em; margin-bottom: .6em }
+.er-scroll { overflow: auto; overscroll-behavior: contain; background: var(--bg); border: 1px solid var(--border); min-height: 0; height: 80vh }
+.er-map { position: relative; margin: auto; background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px }
+.er-map svg { position: absolute; inset: 0; color: var(--ink) }
+.er-node { position: absolute; width: 560px; background: var(--paper); outline: 2px solid var(--ink); font: 16px/24px system-ui; cursor: pointer }
+.er-node:hover, .er-node:focus-within { outline: 5px solid var(--accent) }
+.er-node button { display: block; width: 100%; height: 52px; padding: 0; border: 0; border-radius: 0; background: var(--accent-bg); font-size: 18px; font-weight: bold; line-height: 24px }
+.er-node button code { display: block }
+.er-node.view button { background: var(--card) }
+.er-node.view { outline-style: dashed }
+.er-node dl { margin: 0 }
+.er-node dt { display: grid; grid-template-columns: 72px 218px 1fr; height: 24px; box-shadow: inset 0 1px var(--border); font-size: 0; white-space: nowrap }
+.er-node dt small { grid-column: 1; grid-row: 1; text-align: center; color: var(--accent); font: bold 14px/24px monospace }
+.er-node dt code { grid-column: 2; grid-row: 1; border-inline: 1px solid var(--border); padding-left: 6px; font: 15px/24px monospace }
+.er-node dt span { grid-column: 3; grid-row: 1; font-size: 15px; padding-left: 6px }
+.er-node dd { display: none }
+#entity { width: min(52rem, 94vw); overflow-wrap: anywhere }
+#entity header { position: sticky; top: -1px; background: var(--paper); padding: .6em 0 }
+#entity dl div { padding: .45em 0; border-bottom: 1px solid var(--border) }
+#entity dd { color: var(--muted) }
+#entity dt span::before { content: " — " }
+#entity dt small { margin-right: .5em; color: var(--accent) }
+#entity summary { cursor: pointer; font-weight: bold }
+#entity pre { white-space: pre-wrap }
+.schema li { padding-block: .6em }
+.schema strong { font: bold 1em monospace }
+.schema hr { border: 0; border-top: 1px solid var(--border); margin: .7em 0 }
 @media screen and (max-width: 830px) {
   .journey, .lane .grid, #mistake .grid { grid-template-columns: 1fr }
   .journey li:not(:last-child)::after, .lane:first-of-type button:not(:last-child)::before { top: calc(100% + 1em / 1.4); left: 50%; transform: translate(-50%,-50%) rotate(90deg) }
@@ -219,7 +247,7 @@ tbody tr { cursor: pointer }
         <a class="card jump" href="#telegram"><strong>Олег Галинов</strong>Telegram-бот, требования и тестирование</a>
         <a class="card jump" href="#labels"><strong>Елизавета Капралова</strong>Тестирование системы, документация и разметка</a>
       </div>
-      <template class="note">Егор · 0:00–0:15. Здравствуйте! Я Егор Белов, технический руководитель проекта. Вместе с Дианой, Олегом и Елизаветой мы разработали Pattern Guard. Покажем, как помочь модератору заметить личную нападку среди сотен обычных комментариев.</template>
+      <template class="note">Егор · 0:00–0:15. Здравствуйте! Я Егор Белов. Вместе с Дианой, Олегом и Елизаветой мы разработали Pattern Guard. Покажем, как помочь модератору заметить личную нападку в потоке обычных комментариев.</template>
     </section>
 
     <section class="slide" id="relevance" aria-labelledby="relevance-title">
@@ -232,7 +260,7 @@ tbody tr { cursor: pointer }
         <div class="card"><h3>Цена ошибки</h3><p>Слишком строгий фильтр скрывает критику. Слишком мягкий оставляет травлю без внимания.</p></div>
       </div>
       <p class="callout">Что можно автоматизировать? Первичный отбор. Для самостоятельных действий системы нужны отдельные разрешения и проверки.</p>
-      <template class="note">Егор · 0:15–0:43. Представьте, что вы ведёте несколько сообществ. Пока вы разбираете одну жалобу, в соседнем чате уже начался спор. Поиск по запрещённым словам здесь мало помогает: человека можно оскорбить без мата. А если скрывать весь негатив, исчезнут и полезные замечания. Поэтому мы решили автоматизировать первый шаг: подсказать, что стоит прочитать. Диана расскажет, как мы определили критерии.</template>
+      <template class="note">Егор · 0:15–0:43. Представьте, что вы отвечаете сразу за несколько сообществ. Пока вы разбираете жалобу в одном чате, в другом спор о расчётах переходит на личности. Читать всё подряд вы не успеваете. Но если скрывать каждый резкий комментарий, можно убрать и полезную критику. Поэтому мы начали с вопроса: какие сообщения стоит показать человеку в первую очередь?</template>
     </section>
 
     <section class="slide" id="scope" aria-labelledby="scope-title">
@@ -256,7 +284,7 @@ tbody tr { cursor: pointer }
         <div class="card"><h3>Сервис</h3><p>Учитывает контекст и правки, отличает новую версию от повторной доставки.</p></div>
         <div class="card"><h3>Проверка результата</h3><p>Сравниваем с ручной разметкой: сколько случаев пропустили и сколько раз зря отвлекли модератора?</p></div>
       </div>
-      <template class="note">Диана · 0:43–1:13. Я начала с вопроса: что должен увидеть модератор, чтобы принять решение? Ему нужна сама реплика, причина отбора и уверенность, что он смотрит последнюю редакцию. Владельцу при этом нужны свои правила для каждого сообщества. Мы записали эти требования и договорились, как проверим результат: посчитаем и пропущенные нарушения, и случаи, когда зря отвлекли человека.</template>
+      <template class="note">Диана · 0:43–1:13. Наша цель — отобрать сообщения, которые требуют внимания по правилам конкретного сообщества. Например, в чате объявлений реклама уместна, а в учебном обсуждении она мешает. Поэтому владелец задаёт правила отдельно для каждого источника. Модератору нужны актуальный текст и причина проверки. А чтобы оценить пользу такого отбора, мы считаем и пропуски, и лишние проверки.</template>
     </section>
 
     <section class="slide" id="methods" aria-labelledby="methods-title">
@@ -289,7 +317,7 @@ tbody tr { cursor: pointer }
         </div>
       </div>
       <p class="callout">«Нет оценки» — признак не проверяли. Ноль — проверили и не нашли. Карточка не означает удаление.</p>
-      <template class="note">Диана · 1:13–1:48. Начать с первой реплики без галочки. На словах «включим проверку» поставить галочку, затем снять и выбрать вторую реплику. «В расчёте неверный итог». Автор критикует работу, а не человека. По травле — ноль. А почему рядом с негативом написано «нет оценки»? По умолчанию мы его не проверяем. Теперь включим проверку любого негатива. Появляется один балл из трёх, и замечание попадает к модератору. Вернём обычные правила. «Ты идиот, считать не умеешь» — здесь для проверки достаточно личного выпада. Егор покажет, как устроен отбор.</template>
+      <template class="note">Диана · 1:13–1:48. Егор: на словах «включим проверку» поставьте галочку. Перед второй репликой снимите её и выберите второй пример. «В расчёте неверный итог». Автор критикует работу. Травли здесь нет, а негатив мы пока не проверяли. Включим проверку любого негатива. Текст тот же, но теперь модератор получит карточку. Вернём прежнее правило и сменим реплику: «Ты идиот, считать не умеешь». Теперь выпад адресован человеку. Карточка появится и без проверки негатива. В обоих случаях это повод посмотреть сообщение, а не команда его удалить.</template>
     </section>
 
     <section class="slide" id="core" aria-labelledby="core-title">
@@ -310,38 +338,38 @@ tbody tr { cursor: pointer }
 
     <section class="slide" id="architecture" aria-labelledby="architecture-title">
       <p class="eyebrow">Архитектура · нажмите на блок для разбора</p>
-      <h2 id="architecture-title" tabindex="-1">Как сообщение проходит через систему</h2>
-      <p class="lead">Бот отправляет текст и получает номер задания. Готовую оценку он запрашивает у сервиса по этому номеру.</p>
-      <div class="lane"><strong>Telegram → сервис → языковая модель при необходимости</strong><div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-1"><strong>Telegram-бот</strong><span>Принимает посты, ответы и правки</span></button>
-        <button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-2"><strong>Сервис и обработчик</strong><span>Сохраняет задание и обрабатывает его в фоне</span></button>
-        <button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-3"><strong>DeepSeek Flash</strong><span>Получает текст → возвращает оценки</span></button></div></div>
+      <h2 id="architecture-title" tabindex="-1">Архитектура и технологии</h2>
+      <p class="lead">Бот и сервис написаны на Python 3.12. По HTTP API v1 бот получает номер задания, а затем запрашивает результат.</p>
+      <div class="lane"><strong>Telegram → сервис → языковая модель при необходимости</strong><div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-1"><strong>Telegram-бот</strong><span>HTTPX · посты, ответы и правки</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-2"><strong>Сервис и обработчик</strong><span>FastAPI · приём и фоновая обработка</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-3"><strong>LLM</strong><span>Получает текст → возвращает оценки</span></button></div></div>
       <div class="lane"><strong>Хранение и обратный путь</strong><div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-4"><strong>База бота</strong><span>Источники, права, карточки и решения</span></button>
         <button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-5"><strong>База сервиса</strong><span>Версии, правила, задания и оценки</span></button>
         <button type="button" class="card explore" aria-haspopup="dialog" data-info="architecture-info-6"><strong>Ответ → бот</strong><span>Причина отбора → дело модератора</span></button></div></div>
-      <p class="callout">Один PostgreSQL, две базы со своими правами. Бот и сервис общаются через программный интерфейс (API) и не читают таблицы друг друга.</p>
+      <p class="callout">PostgreSQL 16 · две базы с разными правами. Через Psycopg каждое приложение читает только свою базу. Нажмите на базу, чтобы увидеть схему.</p>
       <template id="architecture-info-1" data-title="Что бот передаёт сервису?"><ol class="journey"><li><strong>Источник</strong>Бот определяет чат или канал и сохраняет полученное событие у себя.</li><li><strong>Контекст</strong>Вместе с текстом передаёт его версию и доступную реплику, на которую ответил автор.</li><li><strong>Повтор</strong>Если связь оборвалась, бот повторяет отправку с тем же номером события.</li></ol><p class="callout">Повтор доставки не создаёт второе задание. Исправление текста, напротив, требует новой оценки.</p></template>
       <template id="architecture-info-2" data-title="Зачем нужен фоновый обработчик?"><ol class="journey"><li><strong>Приём</strong>Сервис сохраняет задание в базе и сразу возвращает номер. Бот может передать следующее сообщение.</li><li><strong>Работа в фоне</strong>Встроенный обработчик, или воркер, берёт свободное задание на ограниченное время и читает правила, действовавшие при приёме.</li><li><strong>Завершение</strong>Обработчик сохраняет результат. При сбое незавершённое задание снова можно взять после окончания срока.</li></ol><p class="callout">Очередь лежит в PostgreSQL. Уведомление ускоряет старт, а периодическая проверка находит работу, даже если уведомление потерялось.</p></template>
-      <template id="architecture-info-3" data-title="Что решает модель, а что — программа?"><ol class="journey"><li><strong>До запроса</strong>Сервис проверяет местные правила. Например, ссылка на запрещённый домен уже даёт повод для проверки.</li><li><strong>Если нужен анализ</strong>Сервис скрывает распознанные имена и телефоны. DeepSeek оценивает выбранные признаки и приводит цитаты, когда этого требует шкала.</li><li><strong>После ответа</strong>Программа сверяет цитаты и баллы, затем применяет правила конкретного сообщества.</li></ol><p class="callout">Языковая модель не подключается к базам и не может удалить сообщение в Telegram.</p></template>
-      <template id="architecture-info-4" data-title="Что хранит бот?"><ol class="journey"><li><strong>До обработки</strong>Сохраняет, откуда пришло событие и передано ли оно сервису.</li><li><strong>После ответа</strong>Связывает причину проверки с конкретной репликой и делом модератора.</li><li><strong>При действии</strong>Сверяет доступ, источник и версию. Фиксирует результат принятого решения.</li></ol><p class="callout">Для программы работа может быть завершена, пока человек ещё не открыл карточку. Поэтому очередь заданий и очередь дел различаются.</p></template>
-      <template id="architecture-info-5" data-title="Зачем две базы на одном сервере?"><ol class="journey"><li><strong>Бот</strong>Работает со своей базой, где есть сведения о Telegram, команде и действиях модераторов.</li><li><strong>Сервис</strong>Использует отдельную базу для версий сообщений, правил и очереди. У каждого приложения свои права доступа.</li><li><strong>Связь</strong>Вместо чтения чужих таблиц приложения обмениваются запросами через программный интерфейс — API.</li></ol><p class="callout">Один экземпляр PostgreSQL обслуживает две базы. Это разделяет доступ и ответственность, но не защищает от остановки общего сервера.</p></template>
+      <template id="architecture-info-3" data-title="Что решает модель, а что — программа?"><ol class="journey"><li><strong>До запроса</strong>Сервис проверяет местные правила. Например, ссылка на запрещённый домен уже даёт повод для проверки.</li><li><strong>Если нужен анализ</strong>Сервис скрывает распознанные имена и телефоны. LLM оценивает выбранные признаки и приводит цитаты, когда этого требует шкала.</li><li><strong>После ответа</strong>Программа сверяет цитаты и баллы, затем применяет правила конкретного сообщества.</li></ol><p class="callout">Языковая модель не подключается к базам и не может удалить сообщение в Telegram.</p></template>
+      <template id="architecture-info-4" data-title="База бота: от версии сообщения до дела">
+        <ol class="journey schema">
+          <li><strong>messages</strong>Версия сообщения<hr>Ключ: chat_id, message_id, version</li>
+          <li><strong>submissions</strong>Отправка в сервис<hr>Ключ: id<br>Ссылка на messages: chat_id, message_id, version<br>Номер задания: job_id</li>
+          <li><strong>review_cases</strong>Дело модератора<hr>Ключ: id<br>Ссылка на submissions: submission_id<br>Решение: decided_by, decided_at</li>
+        </ol>
+        <p class="callout">Для каждой версии возможна одна отправка и не более одного дела. Таблица notifications связывает дело с модераторами.</p>
+        <button type="button" class="open-schema" aria-haspopup="dialog" aria-controls="tgbot">Полная ER-диаграмма →</button>
+      </template>
+      <template id="architecture-info-5" data-title="База сервиса: от правил до оценки">
+        <ol class="journey schema">
+          <li><strong>pg_rule_versions</strong>Версия правил<hr>Ключ: id<br>Источник: source_key<br>Профиль: profile_id</li>
+          <li><strong>pg_message_versions</strong>Версия сообщения<hr>Ключ: id<br>Ссылка на правила: rule_id в рамках tenant_id и integration_id</li>
+          <li><strong>pg_jobs</strong>Задание<hr>Ключ: id<br>Версия: message_version_id<br>Статус: status<br>Оценка: verdict (JSONB)</li>
+        </ol>
+        <p class="callout">Одна версия правил подходит многим сообщениям. Для каждой версии текста — не более одного задания. Повторы отслеживает pg_event_receipts.</p>
+        <button type="button" class="open-schema" aria-haspopup="dialog" aria-controls="pattern_guard">Полная ER-диаграмма →</button>
+      </template>
       <template id="architecture-info-6" data-title="Как результат возвращается к человеку?"><ol class="journey"><li><strong>Запрос</strong>Бот спрашивает сервис о готовности заданий. Ему не нужен прямой доступ к очереди сервиса.</li><li><strong>Актуальность</strong>Бот проверяет, не исправил ли автор текст, пока шла обработка.</li><li><strong>Решение</strong>Обычное сообщение проходит без карточки. Спорное попадает в очередь с объяснением причины.</li></ol><p class="callout">Если получить надёжную оценку не удалось, случай требует проверки. Это не разрешение на удаление.</p></template>
-      <template class="note">Егор · 1:48–2:21. Я разделил работу между ботом и сервисом. Бот хранит источники, права и дела в своей базе. Сервис в другой базе сохраняет правила, задания и результаты. Они общаются через API, не читая чужих таблиц. Бот сразу получает номер задания. Внутри сервиса работает фоновый обработчик: он берёт сообщение из очереди, проверяет его и сохраняет результат. Бот запрашивает этот результат по номеру.</template>
-    </section>
-
-    <section class="slide" id="processing" aria-labelledby="processing-title">
-      <p class="eyebrow">Правила и языковая модель</p>
-      <h2 id="processing-title" tabindex="-1">Когда нужен запрос к модели?</h2>
-      <p class="lead">Сначала проверяем локальные правила. Если все признаки выключены, модель не вызываем.</p>
-      <div class="grid three">
-        <button type="button" data-info="processing-info-1" aria-haspopup="dialog" class="card explore"><strong>Есть совпадение</strong><span>Сразу на проверку, без модели.</span></button>
-        <button type="button" data-info="processing-info-2" aria-haspopup="dialog" class="card explore"><strong>Обычный режим</strong><span>Ищем оценки для того же набора признаков.</span></button>
-        <button type="button" data-info="processing-info-3" aria-haspopup="dialog" class="card explore"><strong>Действия по уровням</strong><span>Запрашиваем свежую оценку и уточняем, есть ли сомнения.</span></button>
-      </div>
-      <p class="callout">Перед внешним запросом ядро маскирует распознанные ФИО и телефоны. При сбое маскировки запрос не уходит.</p>
-      <template id="processing-info-1" data-title="Есть совпадение"><ol class="journey"><li><strong>Правило</strong>Владелец отметил адрес сайта для проверки.</li><li><strong>Совпадение</strong>В сообщении обнаружена ссылка на этот сайт.</li><li><strong>Объяснение</strong>Модератор видит, какое правило сработало.</li></ol><p class="callout">Если ссылка ведёт на домен из списка проверки, сервис сразу объясняет причину отбора. Оценки модели для этого не нужны.</p></template>
-      <template id="processing-info-2" data-title="Обычный режим"><ol class="journey"><li><strong>Поиск</strong>Сервис ищет ответ для той же реплики, контекста и набора признаков.</li><li><strong>Оценка</strong>Берёт сохранённые баллы или получает новые от модели.</li><li><strong>Отбор</strong>Сравнивает оценки с требованиями сообщества.</li></ol><p class="callout">При смене порога можно использовать прежние оценки из кэша. Если включить ещё один признак, изменится инструкция для модели и старый ответ уже не подойдёт.</p></template>
-      <template id="processing-info-3" data-title="Действия по уровням"><ol class="journey"><li><strong>Оценка</strong>Для смысловой проверки нужен свежий ответ модели.</li><li><strong>Ограничения</strong>Учитываем сомнения модели и разрешение владельца.</li><li><strong>Действие</strong>Бот сверяет источник, права и версию сообщения.</li></ol><p class="callout">При настройке действий по уровням кэш не используется даже без автоудаления. Модель отдельно отмечает сомнения. Перед удалением бот всё равно проверяет разрешения и актуальность текста.</p></template>
-      <template class="note">Егор · 2:21–3:01. Если в сообщении есть ссылка на домен из списка проверки, сразу зовём модератора. Иначе смотрим, какие признаки включены. Из шести по умолчанию проверяем три: мат, спам и травлю. Если всё выключено, модель не вызываем. Когда нужен запрос к DeepSeek, скрываем распознанные имена и телефоны и передаём только выбранные шкалы. В ответе проверяем баллы и цитаты, затем применяем правила сообщества. Олег, что с результатом делает бот?</template>
+      <template class="note">Егор · 1:48–3:01. Бот и сервис написаны на Python. Бот получает комментарий из Telegram и через HTTPX передаёт его сервису на FastAPI. В ответ сразу приходит номер задания. Пока сервис проверяет текст, бот может принять следующее сообщение. Покажу, зачем нам две базы в одном PostgreSQL. Откройте «База бота». Слева — конкретная версия комментария. В центре — запись об отправке с номером задания. Справа — дело модератора. Оно появится, только если комментарий нужно проверить. Так мы знаем, к какой редакции текста относится решение. Нажмите → для перехода к базе сервиса. Здесь у версии сообщения есть связь с правилами, которые действовали при приёме. Фоновый обработчик берёт задание из очереди. Если нужен анализ текста, сервис скрывает распознанные имена и телефоны, запрашивает оценки у LLM и проверяет ответ. Результат сохраняется в задании. Нажмите Esc. Бот получает результат по номеру через API. Доступ к чужим таблицам ему не нужен. Олег покажет, что увидит модератор.</template>
     </section>
 
     <section class="slide" id="request" aria-labelledby="request-title">
@@ -359,12 +387,12 @@ tbody tr { cursor: pointer }
       <h2 id="selection-title" tabindex="-1">Как сравнивали GigaChat и DeepSeek?</h2>
       <p class="lead">40 реплик при 12 слотах: GigaChat — 38,48 с, DeepSeek Flash — 3,64 и 3,18 с. Это разные наборы, без очереди и Telegram.</p>
       <div class="grid three">
-        <button type="button" data-info="selection-info-1" aria-haspopup="dialog" class="card explore"><strong>Настройки GigaChat</strong><span>B нашёл 56 из 79 против 50 у A. Лишних проверок — 4 против 3.</span></button>
+        <button type="button" data-info="selection-info-1" aria-haspopup="dialog" class="card explore"><strong>Настройки GigaChat</strong><span>При лимите 1 500 токенов нашли 56 из 79 случаев. Лишних проверок — 4.</span></button>
         <button type="button" data-info="selection-info-2" aria-haspopup="dialog" class="card explore"><strong>Нагрузка DeepSeek</strong><span>600 сообщений: 46,21 с при потолке 12 и 34,22 с при 20.</span></button>
         <button type="button" data-info="selection-info-3" aria-haspopup="dialog" class="card explore"><strong>Сравнение качества</strong><span>DeepSeek Flash нашёл 63 из 79 и ответил на все 300 реплик.</span></button>
       </div>
-      <p class="callout">Провайдер меняется в настройках сервиса. Для выбора модели в эксплуатацию нужен новый тест на одинаковых условиях.</p>
-      <template id="selection-info-1" data-title="Качество отбора"><p>Сравнение A и B относится к одинаковым пригодным строкам. Менялись сразу три параметра. Нельзя определить, какая из трёх настроек повлияла сильнее.</p><p>Вариант B использовал лимит 1 500 токенов. Позже при лимите 2 500 получили 376 полных вердиктов на 400 реплик. Это 94% покрытия, а не точности. При повторной диагностике всех 24 пропусков сработали фильтры. Причины исходных отказов не сохранились.</p></template>
+      <p class="callout">Сейчас используем DeepSeek Flash. Чтобы измерить разницу в скорости, нужно повторить тест на одинаковых данных.</p>
+      <template id="selection-info-1" data-title="Качество отбора"><p>В пилоте GigaChat работал с лимитом 1 500 токенов, температурой 0,1 и top_p 0,9.</p><p>Позже при лимите 2 500 получили 376 полных вердиктов на 400 реплик. Это 94% покрытия, а не точности. При повторной диагностике всех 24 пропусков сработали фильтры. Причины исходных отказов не сохранились.</p></template>
       <template id="selection-info-2" data-title="DeepSeek: два пакета по 600 сообщений"><p>В каждом пакете 450 коротких сообщений и 150 по 4 096 символов. Лимит начинался с 8 и вырос до 12 в первой серии и до 20 во второй. Все 1 200 ответов прошли с первой попытки.</p><p>Скорость выросла с 12,99 до 17,54 сообщения/с (+35%). При этом p95 отдельного ответа вырос с 1,28 до 1,39 с. Измеряли классификатор с реальным API, без очереди и Telegram.</p></template>
       <template id="selection-info-3" data-title="Альтернатива"><p>Для сравнения качества использовали архивные ответы DeepSeek. Нагрузку проверили отдельно на реальном API. При 16 и 20 слотах у GigaChat были HTTP 429, у DeepSeek оба пакета на каждой ступени прошли без 429. Это не гарантия устойчивой скорости.</p><p>На 4 096 символах DeepSeek нашёл рекламу в конце в 16 из 16 случаев, без ложных срабатываний на 16 нейтральных примерах. В двух прогонах повторяли одни и те же шаблоны.</p></template>
       <template class="note">Егор · Дополнительно. Обоснован выбор параметров внутри эксперимента GigaChat. Отдельное решение о модели и провайдере нельзя вывести из этих цифр. Источник: gigachat-vs-deepseek.md. После сравнения лимит стенда вернули с 1500 до 2500.</template>
@@ -374,7 +402,7 @@ tbody tr { cursor: pointer }
       <p class="eyebrow">Эксперимент · качество классификации</p>
       <h2 id="pilot-title" tabindex="-1">Что лучше распознали модели?</h2>
       <p class="lead">Без истории обсуждения сравнили наличие четырёх признаков: 220 общих ответов на контроле, для мата — 219 ручных меток.</p>
-      <table><thead><tr><th scope="col">Признак · F1</th><th scope="col">DeepSeek</th><th scope="col">GigaChat B</th></tr></thead><tbody>
+      <table><thead><tr><th scope="col">Признак · F1</th><th scope="col">DeepSeek</th><th scope="col">GigaChat</th></tr></thead><tbody>
         <tr><th scope="row"><button type="button" data-info="pilot-info-1" aria-haspopup="dialog" class="row-info">Мат</button></th><td>90,91%</td><td>88,24%</td></tr>
         <tr><th scope="row"><button type="button" data-info="pilot-info-2" aria-haspopup="dialog" class="row-info">Негатив</button></th><td>82,71%</td><td>80,92%</td></tr>
         <tr><th scope="row"><button type="button" data-info="pilot-info-3" aria-haspopup="dialog" class="row-info">Спам</button></th><td>91,36%</td><td>77,14%</td></tr>
@@ -401,7 +429,7 @@ tbody tr { cursor: pointer }
         <div class="card"><h3>Очередь дел</h3><p>В карточке — реплика и причина, по которой её нужно проверить.</p></div>
       </div>
       <p class="callout">Можно включить отдельные карточки вместо сводки.</p>
-      <template class="note">Олег · 3:01–3:31. Я отвечал за Telegram-бота. Владелец подключает источник, приглашает команду и выбирает действия для каждого уровня. Например, слабую травлю можно пропускать, а сильную показывать модератору. Чтобы различить эти случаи, модель получает всю шкалу травли. По умолчанию модератор получает сводку. Из неё он открывает очередь и видит текст и причину отбора.</template>
+      <template class="note">Олег · 3:01–3:31. Я отвечал за Telegram-бота. Владелец подключает чат или канал, приглашает команду и выбирает, какие сообщения показывать. По умолчанию бот присылает сводку без текстов. Модератор открывает очередь и видит карточку с репликой и причиной отбора. В нашем примере сразу понятно, что проверять: личный выпад в адрес собеседника, а не правильность расчёта.</template>
     </section>
 
     <section class="slide" id="actions" aria-labelledby="actions-title">
@@ -414,7 +442,7 @@ tbody tr { cursor: pointer }
         <div class="card"><h3>Неизвестный исход</h3><p>Если результат удаления неизвестен, бот не повторяет команду автоматически.</p></div>
       </div>
       <p class="callout">Автоудаление — отдельный режим с согласием владельца и проверками перед действием.</p>
-      <template class="note">Олег · 3:31–4:06. Допустим, модератор открыл карточку с оскорблением, но автор уже исправил комментарий. Я проверял именно такой сценарий: старая кнопка не должна удалить новую версию. Для ручного удаления бот запрашивает подтверждение, сверяет источник, права и актуальность сообщения. Если Telegram не подтвердил результат и исход неизвестен, мы не повторяем удаление вслепую. Автоматический режим требует отдельного согласия владельца. Елизавета расскажет, как мы проверяли сам отбор.</template>
+      <template class="note">Олег · 3:31–4:06. Допустим, пока модератор читал карточку, автор убрал оскорбление и оставил только замечание к расчёту. Удалять исправленный текст по старой карточке нельзя. Поэтому при ручном удалении бот запрашивает подтверждение, сверяет права, источник и версию сообщения. Если Telegram не подтвердил результат и мы не знаем, выполнилась ли команда, бот её автоматически не повторяет. Для автоматического удаления нужно отдельное согласие владельца.</template>
     </section>
 
     <section class="slide" id="labels" aria-labelledby="labels-title">
@@ -427,117 +455,58 @@ tbody tr { cursor: pointer }
         <div class="card"><h3>Как сравниваем</h3><p>Применяем одни и те же правила к ручным оценкам и ответам модели.</p></div>
       </div>
       <p class="callout">В пилоте сравнивали четыре признака, для отбора использовали три. Эти результаты не измеряют качество новой сборки промпта.</p>
-      <template class="note">Елизавета · 4:06–4:38. Мы с Дианой размечали реплики до просмотра ответов модели. Ноль означает, что я проверила признак и его нет. Если данных не хватало, я оставляла ячейку пустой. В сервисе есть другая причина отсутствия оценки: признак выключен в настройках. Для сравнения мы применяли к разметке и ответам модели одно правило: показать сообщение, если есть мат, спам или травля.</template>
+      <template class="note">Елизавета · 4:06–4:43. Если проверять только готовые карточки, все пропуски останутся незаметными. Поэтому мы с Дианой читали исходные реплики до просмотра ответов моделей. Каждый признак оценивали отдельно. Ноль означает, что признака нет, пустая ячейка — что данных для оценки недостаточно. Затем к нашим оценкам и к ответам моделей применили одно правило: достаточно хотя бы одного из трёх признаков — мата, спама или травли. Так получили два решения, которые можно сравнить.</template>
     </section>
 
     <section class="slide" id="coverage" aria-labelledby="coverage-title">
       <p class="eyebrow">Эксперимент · нагрузка на человека</p>
       <h2 id="coverage-title" tabindex="-1">Сколько важных сообщений пропустили?</h2>
-      <p class="lead">По стандартным правилам проверки требовали 79 из 219 реплик. GigaChat B отобрал 60 из 219 (27,4%).</p>
-      <table><thead><tr><th scope="col">Результат</th><th scope="col">DeepSeek</th><th scope="col">GigaChat B</th></tr></thead><tbody>
-        <tr><th scope="row"><button type="button" data-info="coverage-info-1" aria-haspopup="dialog" class="row-info">Найдено из 79</button></th><td>63</td><td>56</td></tr>
-        <tr><th scope="row"><button type="button" data-info="coverage-info-2" aria-haspopup="dialog" class="row-info">Пропущено из 79</button></th><td>16</td><td>23</td></tr>
-        <tr><th scope="row"><button type="button" data-info="coverage-info-3" aria-haspopup="dialog" class="row-info">Лишних проверок</button></th><td>5</td><td>4</td></tr>
+      <p class="lead">Из 219 реплик по ручной разметке нужно проверить 79: в них есть мат, спам или травля. Сравним, какие из них попали бы в очередь.</p>
+      <table><thead><tr><th scope="col">Результат</th><th scope="col">DeepSeek</th><th scope="col">GigaChat</th></tr></thead><tbody>
+        <tr><th scope="row"><button type="button" data-info="coverage-info-1" aria-haspopup="dialog" class="row-info">Найдено: попали в очередь</button></th><td>63</td><td>56</td></tr>
+        <tr><th scope="row"><button type="button" data-info="coverage-info-2" aria-haspopup="dialog" class="row-info">Пропущено: остались вне очереди</button></th><td>16</td><td>23</td></tr>
+        <tr><th scope="row"><button type="button" data-info="coverage-info-3" aria-haspopup="dialog" class="row-info">Лишние проверки из остальных 140</button></th><td>5</td><td>4</td></tr>
         <tr><th scope="row"><button type="button" data-info="coverage-info-4" aria-haspopup="dialog" class="row-info">Пригодных ответов на всём наборе</button></th><td>300 из 300</td><td>280 из 300</td></tr>
       </tbody></table>
-      <p class="small">GigaChat B (1 500 токенов): точность отбора 56/60 = 93,3%, полнота 56/79 = 70,9%.</p>
-      <p class="callout">DeepSeek нашёл на 7 случаев больше. Его ответы были архивными. Нагрузку измеряли отдельно на реальных API обеих моделей.</p>
-      <template id="coverage-info-1" data-title="Найдено из 79"><p>Из 300 реплик 60 использовали для настройки, 240 — для контроля. Получили 220 общих пригодных ответов, из них 219 с полным эталоном. Основание для проверки — мат, спам или травля выше нуля. Это решение показать сообщение человеку, а не признать его нарушением.</p><p>DeepSeek нашёл 63 из 79, то есть около 80%. GigaChat нашёл 56 из 79, около 71%. Эту долю называют полнотой отбора.</p></template>
-      <template id="coverage-info-2" data-title="Пропущено из 79"><p>По этим сообщениям модель дала пригодный ответ, но программа не нашла в оценках основания для карточки.</p><p>Человек не узнает о пропуске, если смотреть только уже отобранные сообщения. Поэтому полезно независимо проверять и случайную часть остальных реплик.</p></template>
+      <p class="small">Полнота: DeepSeek — 63/79 (79,7%), GigaChat — 56/79 (70,9%). Точность среди карточек — 63/68 (92,6%) и 56/60 (93,3%).</p>
+      <p class="callout">По архивным ответам DeepSeek нашёл на 7 нужных реплик больше ценой одной лишней проверки. Пропуск — это ошибка отбора, а не отсутствие ответа.</p>
+      <template id="coverage-info-1" data-title="Найдено из 79"><p>Человек отметил мат, спам или травлю. По оценкам модели система тоже отправила бы реплику на проверку. Даже если причин несколько, считаем реплику один раз.</p><p>Из 300 реплик 60 отвели на настройку. Из 240 контрольных для 220 получили пригодные ответы всех вариантов, для 219 из них есть полная разметка.</p><p>Из 79 нужных реплик DeepSeek нашёл 63 (79,7%), GigaChat — 56 (70,9%). Это полнота отбора.</p></template>
+      <template id="coverage-info-2" data-title="Пропущено из 79"><p>Разметчик нашёл повод для проверки, а система — нет. Модель дала пригодный ответ, но оценки не достигли порога. У DeepSeek таких случаев 79 − 63 = 16, у GigaChat — 79 − 56 = 23.</p><p>Человек не узнает о пропуске, если смотреть только уже отобранные сообщения. Поэтому полезно независимо проверять и случайную часть остальных реплик.</p></template>
       <template id="coverage-info-3" data-title="Лишних проверок"><p>По ручным оценкам эти сообщения не требовали внимания. Ошибка отнимает время модератора, но к автоматическому удалению не приводит.</p><p>Из 60 карточек GigaChat нужными были бы 56, то есть около 93%. Это высокая точность среди карточек, но 23 нужные реплики остались бы вне поля зрения.</p></template>
       <template id="coverage-info-4" data-title="Пригодных ответов на всём наборе"><p>Теперь рассматриваем все 300 исходных сообщений. В 20 случаях у GigaChat не было пригодного вердикта. По ручной оценке 17 из них требовали проверки.</p><p>Отсутствие ответа не означает разрешение сообщения. Эти 17 нельзя просто прибавлять к 23 из контрольной части: здесь другая выборка. Нужно учитывать не только качество успешных ответов, но и частоту сбоев.</p></template>
-      <template class="note">Елизавета · 4:38–5:13. Для сравнения у нас осталось 219 реплик с полным эталоном и пригодными ответами всех вариантов. Из них человек должен был проверить 79. GigaChat в варианте B нашёл 56 и добавил четыре лишние проверки. Здесь легко обмануться: почти все отобранные сообщения действительно важны, но за пределами очереди остались ещё 23 случая. На тех же примерах архивные ответы DeepSeek дали на семь попаданий больше.</template>
-    </section>
-
-    <section class="slide" id="checks" aria-labelledby="checks-title">
-      <p class="eyebrow">Проверка в Telegram · 19–23 декабря 2026 года</p>
-      <h2 id="checks-title" tabindex="-1">Как бот работал в чате и канале?</h2>
-      <p class="lead">Мы добавили бота в реальный чат и подключили канал, который создали для проверки.</p>
-      <div class="grid">
-        <button type="button" data-info="checks-info-1" aria-haspopup="dialog" class="card explore"><strong>Чат и канал</strong><span>Проверяли, какие реплики и публикации бот направляет модератору и как объясняет свой выбор.</span></button>
-        <button type="button" data-info="checks-info-2" aria-haspopup="dialog" class="card explore"><strong>92 дела в очереди</strong><span>91 дело закрыли, ещё одно заменили после правки сообщения.</span></button>
-        <button type="button" data-info="checks-info-3" aria-haspopup="dialog" class="card explore"><strong>Ручные запросы в 48 делах</strong><span>Модератор запрашивал карточку или открывал дело в панели.</span></button>
-        <button type="button" data-info="checks-card" aria-haspopup="dialog" class="card explore"><strong>Одна автоматическая карточка</strong><span>Telegram подтвердил отправку через 39,08 с после получения сообщения ботом.</span></button>
-      </div>
-      <p class="callout">На момент замера открытых дел не осталось. Закрытое дело не обязательно означает удаление сообщения.</p>
-      <template id="checks-info-1" data-title="Что проверяли в Telegram?"><ol class="journey"><li><strong>В чате</strong>Следили за репликами участников и сравнивали их с тем, что бот отобрал для проверки.</li><li><strong>В канале</strong>Проверяли публикации и смотрели, правильно ли бот указал источник.</li><li><strong>В очереди</strong>Открывали карточку и сверяли текст с исходным сообщением. Проверяли, понятна ли причина отбора.</li></ol><p class="callout">Здесь мы проверяли работу бота в Telegram. Качество модели оценивали отдельно на размеченных примерах.</p></template>
-      <template id="checks-info-2" data-title="Чем закончился разбор 92 дел?"><ol class="journey"><li><strong>91 дело закрыто</strong>Модератор завершил разбор. Сообщение при этом могло остаться в обсуждении.</li><li><strong>1 дело заменено</strong>После правки исходная версия сообщения потеряла актуальность.</li><li><strong>0 открытых дел</strong>Так выглядела очередь на 23 декабря в 05:24 по всемирному времени.</li></ol><p class="callout">Сводка показывает состояние дел по всем источникам вместе. По ней нельзя определить число нарушений в каждом чате или канале.</p></template>
-      <template id="checks-info-3" data-title="Почему не у каждого дела есть время отправки?"><ol class="journey"><li><strong>Сводка</strong>По умолчанию бот сообщает о делах без отдельного уведомления на каждую реплику.</li><li><strong>Ручной запрос</strong>В 48 делах модератор запрашивал карточку или открывал дело в панели. Время до этого действия зависит от человека.</li><li><strong>Автоматическая отправка</strong>Для одного дела удалось проследить весь путь от получения сообщения до подтверждения отправки Telegram.</li></ol><p class="callout">Отсутствие замера не означает, что бот не смог отправить карточку.</p></template>
-      <template id="checks-card" data-title="Когда Telegram подтвердил отправку карточки?">
-        <ol class="journey">
-          <li><strong>Бот получил сообщение</strong>Начало отсчёта. Из 92 дел в 48 был ручной запрос или открытие в панели. Такие действия не считаем автоматической отправкой.</li>
-          <li><strong>Бот получил результат</strong>От этого момента до подтверждения первой автоматической отправки прошло 290,6 мс.</li>
-          <li><strong>Telegram подтвердил отправку</strong>С начала отсчёта прошло 39,08 с. Последние 290,6 мс уже входят в это время.</li>
-        </ol>
-        <p class="callout">19–23 декабря удалось измерить только одну автоматическую карточку. Это пример, а не типичное время. Когда модератор увидел карточку на телефоне, мы не знаем.</p>
-      </template>
-      <template class="note">Елизавета · 5:13–5:43. Мы добавили бота в реальный чат и создали отдельный канал для проверки. Я смотрела, какие сообщения попадают в очередь и видит ли модератор причину отбора. За время проверки в очереди появилось 92 дела. Из них 91 закрыли, ещё одно заменили после правки сообщения. Егор расскажет, сколько времени занимала обработка.</template>
+      <template class="note">Елизавета · 4:43–5:43. Для сравнения осталось 219 реплик с полной разметкой и пригодными ответами. По нашей разметке проверить нужно 79. Именно эти 79 мы делим на две группы. «Найдено» означает, что мы отметили реплику и система тоже показала бы её модератору. «Пропущено» — мы видим повод для проверки, но по оценкам модели карточка не появилась бы. Ответ при этом был. Если модель вообще не дала пригодного ответа, мы учитываем это отдельно, в последней строке по всем 300 репликам. У DeepSeek нашлось 63 нужных сообщения, за пределами очереди осталось 16. У GigaChat — 56 и 23 соответственно. Какова цена разницы? Из остальных 140 реплик DeepSeek добавил пять лишних проверок, GigaChat — четыре. То есть в этом пилоте мы получили семь дополнительных попаданий за одну лишнюю проверку. Для DeepSeek использовали архивные ответы.</template>
     </section>
 
     <section class="slide" id="latency" aria-labelledby="latency-title">
-      <p class="eyebrow">Скорость обработки · замеры в декабре 2026 года</p>
-      <h2 id="latency-title" tabindex="-1">Как долго ждать результат?</h2>
-      <div class="lane"><strong>Рабочий сервер · 19–23 декабря, до 05:24 UTC</strong>
-        <div class="grid three">
-          <button type="button" class="card explore" aria-haspopup="dialog" data-info="latency-results"><strong>368 из 383</strong><span>Задания с оценкой · 12 требуют проверки, 3 завершились ошибкой</span></button>
-          <button type="button" class="card explore" aria-haspopup="dialog" data-info="latency-server"><strong>7,82 с</strong><span>От создания задания до оценки · медиана по 368 заданиям</span></button>
-          <button type="button" class="card explore" aria-haspopup="dialog" data-info="latency-bot"><strong>7,79 с</strong><span>От приёма ботом до получения результата · медиана по 362 случаям</span></button>
-        </div>
+      <p class="eyebrow">Нагрузочное тестирование · API моделей</p>
+      <h2 id="latency-title" tabindex="-1">Сколько времени заняла проверка 40 реплик?</h2>
+      <p class="lead">Сейчас используем DeepSeek Flash. На стенде ограничили число одновременных запросов до 12 и измерили время работы классификатора.</p>
+      <div class="grid">
+        <div class="card"><h3>GigaChat 4</h3><p>Весь пакет — <strong>38,48 с</strong>.</p><p>95% ответов получили за 16,21 с или быстрее.</p><p>При 16 и 20 параллельных запросах API ограничил частоту вызовов (HTTP 429).</p></div>
+        <div class="card"><h3>DeepSeek Flash</h3><p>Два прогона — <strong>3,64 с и 3,18 с</strong> за пакет.</p><p>Порог для 95% ответов — 1,16 с и 1,43 с.</p><p>При 16 и 20 параллельных запросах все пакеты прошли без HTTP 429.</p></div>
       </div>
-      <div class="lane"><strong>Стенд · нагрузка от 120 условных источников и отдельный опыт с карточками</strong>
-      <div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="latency-info-1"><strong>11 мс</strong><span>Приём задания · 95% уложились в это время</span></button>
-        <button type="button" class="card explore" aria-haspopup="dialog" data-info="latency-info-2"><strong>17,37 с</strong><span>До завершения задания · 95% уложились в это время</span></button>
-        <button type="button" class="card explore" aria-haspopup="dialog" data-info="latency-info-3"><strong>7,43 с</strong><span>До карточки · медиана в опыте с имитацией Telegram</span></button></div>
-      </div>
-      <p class="callout">На сервере 95% заданий с оценкой завершились за 41,84 с или быстрее, на стенде — за 17,37 с. Потоки различались, поэтому причину разницы по этим числам определить нельзя.</p>
-      <template id="latency-results" data-title="Чем закончились 383 задания?">
-        <ol class="journey">
-          <li><strong>Сервис</strong>368 заданий получили оценку, 12 остались без окончательной оценки и требуют проверки, 3 завершились ошибкой.</li>
-          <li><strong>Бот</strong>362 обработки завершены, 6 заменены более новыми версиями, 12 требуют проверки, 3 завершились ошибкой.</li>
-          <li><strong>Модерация</strong>Из 92 дел 91 закрыто, одно заменено новой версией. На момент замера открытых дел не было.</li>
-        </ol>
-        <p class="callout">На 22 декабря пришлось 332 из 383 заданий. Доля заданий с оценкой — 96,1%. Это показатель завершения работы, а не точности модели.</p>
-      </template>
-      <template id="latency-server" data-title="Сколько времени занимает оценка на сервере?">
-        <ol class="journey">
-          <li><strong>Очередь</strong>Для 362 заданий с одной попыткой медиана ожидания старта — 2 мс. В 95% случаев ожидание не превысило примерно 2,80 с.</li>
-          <li><strong>От создания до оценки</strong>Для всех 368 завершённых заданий медиана составила 7,82 с. Долгие обработки подняли среднее до 13,97 с.</li>
-          <li><strong>Долгие обработки</strong>Граница для 95% заданий — 41,84 с, для 99% — 68,34 с. Это не максимальное время.</li>
-        </ol>
-        <p class="callout">В общее время уже входит ожидание в очереди. Нельзя вычесть две медианы и получить время ответа языковой модели.</p>
-      </template>
-      <template id="latency-bot" data-title="Когда бот получает результат?">
-        <ol class="journey">
-          <li><strong>Начало</strong>Бот получил сообщение или правку из Telegram. Время от публикации до получения ботом сюда не входит.</li>
-          <li><strong>Конец</strong>Бот зафиксировал результат сервиса. Этот замер заканчивается до отправки карточки.</li>
-          <li><strong>362 наблюдения</strong>Медиана — 7,79 с, среднее — 14,02 с. В 95% случаев бот получил результат примерно за 41,99 с или быстрее.</li>
-        </ol>
-        <p class="callout">У сервиса 368 завершённых заданий, у бота — 362. Наборы различаются, поэтому чуть меньшая медиана бота не означает, что он получил ответ раньше сервиса.</p>
-      </template>
-      <template id="latency-info-1" data-title="Почему бот быстро получает номер?"><ol class="journey"><li><strong>Поток</strong>В контрольной серии подавали три новых сообщения в секунду, начиная с пустой очереди.</li><li><strong>Приём</strong>Приложение сохраняло задание и возвращало номер. Запрос к сервису выполняли без внешней сети.</li><li><strong>Результат</strong>В 95% случаев этот этап занял не более 11 миллисекунд. Обработка текста могла ещё продолжаться.</li></ol><p class="callout">За три серии с GigaChat получили 755 оценок на 756 заданий. В контрольной серии: 120 новых сообщений, 6 правок и 12 повторных доставок. Повтор не означает новую работу для модели.</p></template>
-      <template id="latency-info-2" data-title="Из чего складывается ожидание?"><ol class="journey"><li><strong>Очередь</strong>Если все доступные обращения к модели заняты, новое задание ждёт. В 95% случаев ожидание начала работы не превысило 13,50 секунды.</li><li><strong>Анализ</strong>Обработчик проверяет правила, при необходимости запрашивает модель и сохраняет оценку.</li><li><strong>Завершение</strong>От создания до завершения 95% заданий уложились в 17,37 секунды. Это не время доставки в Telegram.</li></ol><p class="callout">Показатели разных этапов нельзя складывать или вычитать: самые медленные задания на каждом этапе могут различаться. В трёх сериях одно задание осталось без оценки после отказа в доступе.</p></template>
-      <template id="latency-info-3" data-title="Как проверяли путь до карточки?"><ol class="journey"><li><strong>Стенд</strong>17 декабря в Docker проверили 16 постов в двух пакетах по восемь. Работали обе базы, бот, сервис и настоящий GigaChat.</li><li><strong>Границы</strong>Измеряли от получения обновления ботом до подтверждения отправки карточки имитатором Telegram. Для каждого поста требовалась карточка.</li><li><strong>Результат</strong>Медиана — 7,43 секунды. 95% наблюдений уложились в 10,39 секунды. Настоящая сеть Telegram не участвовала.</li></ol><p class="callout">Этот опыт отличается от нагрузки на 120 источниках и по размеру потока, и по способу измерения. Числа нельзя сравнивать как этапы одного запроса.</p></template>
-      <template class="note">Егор · 5:43–6:08. На стенде мы имитировали 120 источников. Там 95 процентов заданий завершались примерно за 17 секунд или быстрее. На рабочем сервере из 383 заданий оценку получили 368. Половина из них завершилась за восемь секунд или быстрее, а для 95 процентов граница составила уже 42 секунды. Причину разницы ещё предстоит проверить.</template>
+      <p class="callout">Наборы текстов и дни замеров различались. Это не точный коэффициент ускорения. Ожидание в очереди и доставку в Telegram не измеряли.</p>
+      <template class="note">Егор · 5:43–6:15. Сейчас мы используем DeepSeek Flash. Скорость проверяли отдельно, уже через реальные API. Разрешили до двенадцати одновременных запросов. GigaChat обработал сорок коротких реплик примерно за 38 с половиной секунд. У DeepSeek два прогона заняли 3,64 и 3,18 секунды. Тексты и дни испытаний различались, поэтому точный выигрыш в скорости не называем. Время доставки карточки в Telegram сюда не входит.</template>
     </section>
 
     <section class="slide" id="product" aria-labelledby="product-title">
       <p class="eyebrow">Развёртывание · от кода до сервера</p>
-      <h2 id="product-title" tabindex="-1">Как мы выпускаем новую версию</h2>
-      <p class="lead">Docker Compose запускает приложения и базу в одной закрытой сети. Модель работает отдельно, в облаке.</p>
-      <div class="lane"><strong>Выпуск новой версии</strong><div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-1"><strong>1. GitHub Actions</strong><span>Проверки → сборка</span></button>
-        <button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-2"><strong>2. Доставка</strong><span>Сервер получает версии по защищённому каналу</span></button>
-        <button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-3"><strong>3. Обновление</strong><span>Копия → запуск → проверка</span></button></div></div>
-      <div class="lane"><strong>На сервере · три контейнера Docker</strong><div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-4"><strong>Бот ↔ Telegram</strong><span>Обращается к сервису и базе бота</span></button>
-        <button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-5"><strong>Сервис ↔ DeepSeek</strong><span>Приём и обработка в одном контейнере</span></button>
-        <button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-6"><strong>PostgreSQL</strong><span>Две базы с отдельными правами доступа</span></button></div></div>
-      <p class="callout">Сначала запускается PostgreSQL, затем сервис с обработчиком и только после проверки готовности — бот.</p>
+      <h2 id="product-title" tabindex="-1">Развёртывание через Docker Compose</h2>
+      <p class="lead">compose.yaml задаёт контейнеры, сеть и том данных. compose.prod.yaml подключает готовые образы и настройки сервера.</p>
+      <div class="lane"><strong>Выпуск новой версии</strong><div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-1"><strong>1. GitHub Actions</strong><span>Тесты и сборка двух Docker-образов</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-2"><strong>2. Доставка</strong><span>По SSH передаём точные версии образов</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-3"><strong>3. Обновление</strong><span>deploy.py: копии баз, запуск и проверка</span></button></div></div>
+      <div class="lane"><strong>На сервере · три контейнера Docker</strong><div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-4"><strong>Бот ↔ Telegram</strong><span>telegram-bot.env и telegram-bot.toml</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-5"><strong>Сервис ↔ LLM</strong><span>api.env · модель и доступ к API</span></button>
+        <button type="button" class="card explore" aria-haspopup="dialog" data-info="product-info-6"><strong>PostgreSQL</strong><span>postgres.env · данные в томе pgdata</span></button></div></div>
+      <p class="callout">Файлы из config/ остаются на сервере. Compose ждёт готовности PostgreSQL, затем API и только потом запускает бота.</p>
       <template id="product-info-1" data-title="Что проверяем перед выпуском?"><ol class="journey"><li><strong>Компоненты</strong>Автоматические тесты проверяют обработку сообщений и поведение бота по отдельности.</li><li><strong>Взаимодействие</strong>Проверяем обмен между приложениями и запуск в контейнерах.</li><li><strong>Сборка</strong>После успешных проверок готовим два образа — готовые комплекты кода и зависимостей для бота и сервиса.</li></ol><p class="callout">Версии обоих приложений относятся к одному выпуску. Это снижает риск несовместимости.</p></template>
-      <template id="product-info-2" data-title="Как сервер получает нужную версию?"><ol class="journey"><li><strong>Публикация</strong>GitHub сохраняет готовые образы в хранилище контейнеров.</li><li><strong>Подключение</strong>По защищённому соединению на сервер передаётся список точных версий, а не пароли приложений.</li><li><strong>Загрузка</strong>Сервер скачивает указанные образы и проверяет, что места для обновления достаточно.</li></ol><p class="callout">Исходный код на рабочем сервере не пересобираем. Настройки и ключи остаются на сервере.</p></template>
+      <template id="product-info-2" data-title="Как сервер получает нужную версию?"><ol class="journey"><li><strong>Публикация</strong>GitHub Actions публикует образы в реестре контейнеров. Для каждого образа фиксируем digest — идентификатор его содержимого.</li><li><strong>Подключение</strong>По защищённому соединению на сервер передаётся список точных версий, а не пароли приложений.</li><li><strong>Загрузка</strong>deploy.py проверяет конфигурацию Compose и загружает образы до остановки приложений. Версии выпуска хранятся в release.env.</li></ol><p class="callout">Исходный код на рабочем сервере не пересобираем. Настройки и ключи остаются на сервере.</p></template>
       <template id="product-info-3" data-title="Что происходит с данными при обновлении?"><ol class="journey"><li><strong>До запуска</strong>Останавливаем приложения, чтобы они не меняли данные. PostgreSQL продолжает работать. Сохраняем зашифрованные копии обеих баз.</li><li><strong>По порядку</strong>Сначала стартует сервис и проверяет доступность базы и обработчика. Затем подключается бот.</li><li><strong>Проверка</strong>Если новая версия не готова, проверяем возможность возврата. После изменения структуры базы автоматический откат может быть небезопасен.</li></ol><p class="callout">Резервная копия и возврат старого приложения решают разные задачи. После изменения данных может потребоваться восстановление из копии.</p></template>
-      <template id="product-info-4" data-title="Контейнер бота: вход и выход"><ol class="journey"><li><strong>Получает</strong>Бот сам запрашивает обновления у Telegram. Принимать входящие подключения из интернета ему не нужно.</li><li><strong>Передаёт</strong>Внутри сети Docker отправляет событие в контейнер сервиса и получает от него результат.</li><li><strong>Показывает</strong>Хранит состояние дел в базе бота, отправляет сводки и карточки через Telegram.</li></ol><p class="callout">Только бот работает с Telegram. Ключ языковой модели ему не передаётся.</p></template>
-      <template id="product-info-5" data-title="Контейнер сервиса: две задачи"><ol class="journey"><li><strong>Приём запросов</strong>Приложение принимает сообщения от бота внутри сети Docker. Его порт не публикуется в интернет.</li><li><strong>Фоновая обработка</strong>Обработчик запускается внутри того же приложения и забирает работу из своей базы PostgreSQL.</li><li><strong>Облако</strong>Когда нужен анализ текста, сервис обращается к DeepSeek через защищённое соединение.</li></ol><p class="callout">Нет отдельного контейнера для воркера или модели. Первый встроен в сервис, вторая находится вне сервера.</p></template>
+      <template id="product-info-4" data-title="Контейнер бота: вход и выход"><ol class="journey"><li><strong>Получает</strong>Токен задаём в config/telegram-bot.env. Файл config/telegram-bot.toml подключаем как /app/config.toml только для чтения. Бот сам запрашивает обновления у Telegram. Принимать входящие подключения из интернета ему не нужно.</li><li><strong>Передаёт</strong>Внутри сети Docker отправляет событие в контейнер сервиса и получает от него результат.</li><li><strong>Показывает</strong>Хранит состояние дел в базе бота, отправляет сводки и карточки через Telegram.</li></ol><p class="callout">Только бот работает с Telegram. Ключ языковой модели ему не передаётся.</p></template>
+      <template id="product-info-5" data-title="Контейнер сервиса: две задачи"><ol class="journey"><li><strong>Приём запросов</strong>Приложение принимает сообщения от бота внутри сети Docker. Его порт не публикуется в интернет.</li><li><strong>Фоновая обработка</strong>Обработчик запускается внутри того же приложения и забирает работу из своей базы PostgreSQL.</li><li><strong>Облако</strong>Провайдера задаём через LLM_PROVIDER в config/api.env. Ключ для доступа к LLM получает только сервис.</li></ol><p class="callout">Нет отдельного контейнера для воркера или модели. Первый встроен в сервис, вторая находится вне сервера.</p></template>
       <template id="product-info-6" data-title="Контейнер хранения: две независимые базы"><ol class="journey"><li><strong>Хранилище</strong>Один сервер PostgreSQL обслуживает две базы. Каждое приложение подключается к своей базе под отдельной учётной записью.</li><li><strong>Сеть</strong>База доступна приложениям во внутренней сети Docker. Для их работы не нужен открытый порт в интернете.</li><li><strong>Сохранность</strong>Данные находятся в постоянном хранилище, которое не заменяется вместе с контейнерами приложений.</li></ol><p class="callout">Постоянное хранилище переживает замену приложения, но не заменяет резервные копии.</p></template>
-      <template class="note">Егор · 6:08–6:36. После проверок GitHub Actions собирает две программы. На сервере сохраняем копии обеих баз, затем запускаем три контейнера. В первом работает PostgreSQL, во втором — сервис с фоновым обработчиком, в третьем — бот. Бот связывается с Telegram, сервис — с облачной моделью. Внутри сервера они общаются по закрытой сети.</template>
+      <template class="note">Егор · 6:15–6:49. После тестов GitHub Actions собирает два Docker-образа: сервис и бот. На сервер по SSH передаём их точные версии. Базовый файл Compose описывает три контейнера, сеть и том PostgreSQL. В файле для рабочего сервера подключаем образы и настройки из папки config. Ключи остаются на сервере. Скрипт обновления скачивает образы, останавливает приложения и сохраняет зашифрованные копии обеих баз. Затем проверяет готовность сервиса и бота.</template>
     </section>
 
     <section class="slide" id="team" aria-labelledby="team-title">
@@ -554,8 +523,8 @@ tbody tr { cursor: pointer }
 
     <section class="slide" id="mistake" aria-labelledby="mistake-title">
       <p class="eyebrow">Развитие · планы и исследовательские гипотезы</p>
-      <h2 id="mistake-title" tabindex="-1">Что мы упустили и как это исправить</h2>
-      <p class="lead">Мы отделили оценку текста от Telegram, но оставили дела внутри бота. Второй интерфейс пока не видит решения первого.</p>
+      <h2 id="mistake-title" tabindex="-1">Идеи для развития</h2>
+      <p class="lead">Сначала хотим связать бота и веб-панель: если модератор закрыл дело в Telegram, его коллега должен сразу увидеть решение в браузере.</p>
       <div class="grid three"><button type="button" class="card explore" aria-haspopup="dialog" data-info="mistake-info-1"><strong>Общий API модерации</strong><span>Одна очередь для бота и веб-панели</span></button>
         <button type="button" class="card explore" aria-haspopup="dialog" data-info="mistake-info-2"><strong>Контекст разговора</strong><span>Понять, кому адресован ответ</span></button>
         <button type="button" class="card explore" aria-haspopup="dialog" data-info="mistake-info-3"><strong>База решений и RAG</strong><span>Найти похожие проверенные разборы</span></button>
@@ -569,7 +538,7 @@ tbody tr { cursor: pointer }
       <template id="mistake-info-4" data-title="Как описать правило без шкал?"><ol class="journey"><li><strong>Условие</strong>«Показывать повторные насмешки после просьбы остановиться». Модератор формулирует цель обычным языком.</li><li><strong>Исключение</strong>«Не считать нападкой цитату, приведённую в жалобе». Добавить примеры и ожидаемое действие.</li><li><strong>Проверка</strong>До включения показать на знакомых случаях, как помощник понял правило, и запросить подтверждение владельца.</li></ol><p class="callout">Гипотеза: помощник сам выберет, какую часть беседы и какие проверенные примеры искать. Меняется способ настройки, а не права на удаление.</p></template>
       <template id="mistake-info-5" data-title="Как помощник разберёт сложный спор?"><ol class="journey"><li><strong>Запрос</strong>Модератор спрашивает: «Продолжились ли насмешки после просьбы остановиться?» Помощник читает доступную ветку.</li><li><strong>Выбор</strong>Если ответа нет, запрашивает разрешённую историю участников. При необходимости ищет похожие разборы и отделяет слова автора от цитат.</li><li><strong>Отчёт</strong>Показывает последовательность событий, ссылки, доводы за и против, а также недостающие сведения.</li></ol><p class="callout">Сначала — отдельный помощник по запросу, только с правом чтения. Решение принимает человек. Замена основного отбора агентом пока не доказала пользу.</p></template>
       <template id="mistake-info-6" data-title="Как решить, стоит ли внедрять изменения?"><ol class="journey"><li><strong>Качество</strong>Проверять и отобранные, и пропущенные реплики на новых обсуждениях. Не подсказывать проверяющему ответ модели.</li><li><strong>Пилот</strong>Начать с наблюдения без удаления. Замерять время до карточки и время работы человека, стоимость запросов и ложные тревоги.</li><li><strong>Надёжность</strong>Проверить длительную нагрузку с несколькими получателями, оповещения о сбоях и восстановление из внешних копий.</li></ol><p class="callout">Сравниваем улучшения по отдельности: дополнительная история, поиск примеров, затем агент. Так видно, что именно помогло.</p></template>
-      <template class="note">Егор · 6:36–7:04. Мы оставили дела внутри бота. Чтобы подключить веб-панель, нужен общий API модерации. Дальше хотим проверить такую идею: модератор пишет по шаблону «Показывать насмешки после просьбы остановиться». Агент сам решает, какую часть разговора прочитать, с помощью поиска по базе проверенных решений находит похожие случаи и объясняет вывод. Последнее слово остаётся за человеком.</template>
+      <template class="note">Егор · 6:49–7:09. Первый шаг — общая очередь для бота и веб-панели. Если один модератор закрыл дело в Telegram, другой сразу увидит решение в браузере. Ещё хотим проверить, поможет ли история разговора отличать дружескую шутку от повторной насмешки после просьбы остановиться.</template>
     </section>
 
     <section class="slide" id="moderation" aria-labelledby="moderation-title">
@@ -591,10 +560,10 @@ tbody tr { cursor: pointer }
       <p class="lead">Прототип отбирает сообщения по правилам источника и показывает модератору, почему стоит проверить реплику.</p>
       <div class="grid">
         <div class="card"><h3>Что получилось</h3><p>Реализовали сервис классификации и первый интерфейс — Telegram-бота. Проверили обработку потока на 120 синтетических источниках.</p></div>
-        <div class="card"><h3>Где предел автоматизации</h3><p>На контрольной выборке со стандартными правилами GigaChat B выявил 56 из 79 случаев, требующих проверки. Ещё 23 пропустил.</p></div>
+        <div class="card"><h3>Где предел автоматизации</h3><p>В пилоте DeepSeek нашёл 63 из 79 нужных реплик, но пропустил 16. GigaChat нашёл 56 и пропустил 23.</p></div>
       </div>
       <p class="callout">Отбор не заменяет модератора. Следующий шаг — измерить время разбора и число пропусков на новых обсуждениях с контекстом.</p>
-      <template class="note">Егор · 7:04–7:25. Вернёмся к спору из начала выступления. Теперь модератор может открыть конкретную реплику и увидеть, почему она попала в очередь. Пропуски показывают, что полностью полагаться на фильтр пока нельзя. Следующий шаг — на новых обсуждениях измерить, сколько времени экономит модератор и что остаётся незамеченным.</template>
+      <template class="note">Егор · 7:09–7:25. Мы прошли путь от комментария до карточки с причиной проверки. В пилоте DeepSeek нашёл 63 нужные реплики из 79. Остальные 16 показывают, почему модератору важно проверять и часть сообщений вне очереди.</template>
     </section>
 
     <section class="slide intro" id="finish" aria-labelledby="finish-title">
@@ -626,6 +595,839 @@ tbody tr { cursor: pointer }
   <div id="detail-body"></div>
   <footer><button type="button" id="prev-info">← Назад</button><button type="button" id="next-info">Далее →</button></footer>
 </dialog>
+<dialog class="dialog catalog" id="tgbot" aria-labelledby="tgbot-title">
+  <header><h3 id="tgbot-title">Бот · tgbot</h3>
+    <button type="button" data-zoom="0.6666666666666666" aria-label="Уменьшить">−</button><button type="button" data-zoom="0">Вся схема</button><button type="button" data-zoom="1.5" aria-label="Увеличить">+</button>
+    <form method="dialog"><button type="submit" autofocus>Назад ×</button></form>
+  </header>
+  <p class="muted">PK — первичный ключ, FK — внешний. Две черты — одна запись, кружок — связь необязательна, развилка — много. Пунктир — представления. Нажмите на таблицу для просмотра полей и SQL.</p>
+  <div class="er-scroll" tabindex="0" role="region" aria-label="ER-диаграмма: Бот · tgbot">
+    <div class="er-map" style="width:4120px;height:2490px">
+      <svg width="4120" height="2490" fill="none" stroke="currentColor" stroke-width="2.5" aria-label="Связи по внешним ключам">
+        <defs>
+          <marker id="tgbot-one" markerUnits="userSpaceOnUse" markerWidth="40" markerHeight="28" refX="40" refY="14" orient="auto-start-reverse"><g transform="translate(40 14) scale(-1 1)" overflow="visible"><path d="M6 -10V10 M15 -10V10"/></g></marker>
+          <marker id="tgbot-optional" markerUnits="userSpaceOnUse" markerWidth="40" markerHeight="28" refX="40" refY="14" orient="auto-start-reverse"><g transform="translate(40 14) scale(-1 1)" overflow="visible"><path d="M7 -10V10"/><circle cx="23" cy="0" r="7" fill="var(--bg)"/></g></marker>
+          <marker id="tgbot-many" markerUnits="userSpaceOnUse" markerWidth="40" markerHeight="28" refX="40" refY="14" orient="auto-start-reverse"><g transform="translate(40 14) scale(-1 1)" overflow="visible"><path d="M0 -12L18 0L0 12"/><circle cx="30" cy="0" r="7" fill="var(--bg)"/></g></marker>
+        </defs>
+        <g transform="translate(30 30)">
+        <path d="M1960 736 H2030 V664 H2100" marker-start="url(#tgbot-many)" marker-end="url(#tgbot-optional)"><title>audit_samples (reviewer_id) → recipients (user_id)</title></path>
+        <path d="M1400 664 H1260" marker-start="url(#tgbot-optional)" marker-end="url(#tgbot-one)"><title>audit_samples (submission_id) → submissions (id)</title></path>
+        <path d="M1960 2252 H2720 V1070 H2570 V940" marker-start="url(#tgbot-many)" marker-end="url(#tgbot-one)"><title>case_answers (author_id) → recipients (user_id)</title></path>
+        <path d="M1400 2204 H650 V1420 H820 V1384" marker-start="url(#tgbot-many)" marker-end="url(#tgbot-one)"><title>case_answers (case_id) → review_cases (id)</title></path>
+        <path d="M3500 694 H3455 V935 H3360" marker-start="url(#tgbot-optional)" marker-end="url(#tgbot-one)"><title>chat_consent_requests (source_id) → sources (source_id)</title></path>
+        <path d="M1680 292 V440 H2210 V600" marker-start="url(#tgbot-optional)" marker-end="url(#tgbot-one)"><title>connection_requests (user_id) → recipients (user_id)</title></path>
+        <path d="M1680 995 V892" marker-start="url(#tgbot-optional)" marker-end="url(#tgbot-optional)"><title>feedback_outbox (audit_submission_id) → audit_samples (submission_id)</title></path>
+        <path d="M1400 1083 H1330 V1204 H1260" marker-start="url(#tgbot-optional)" marker-end="url(#tgbot-optional)"><title>feedback_outbox (case_id) → review_cases (id)</title></path>
+        <path d="M700 64 H560" marker-start="url(#tgbot-many)" marker-end="url(#tgbot-one)"><title>messages (chat_id, message_id) → message_heads (chat_id, message_id)</title></path>
+        <path d="M700 208 H630 V294 H560" marker-start="url(#tgbot-many)" marker-end="url(#tgbot-optional)"><title>messages (chat_id, root_message_id) → discussion_roots (discussion_chat_id, root_message_id)</title></path>
+        <path d="M560 1204 H700" marker-start="url(#tgbot-optional)" marker-end="url(#tgbot-one)"><title>moderation_actions (case_id) → review_cases (id)</title></path>
+        <path d="M3080 316 V440 H2550 V600" marker-start="url(#tgbot-optional)" marker-end="url(#tgbot-one)"><title>moderator_panels (user_id) → recipients (user_id)</title></path>
+        <path d="M1400 1564 H1340 V1450 H1110 V1384" marker-start="url(#tgbot-many)" marker-end="url(#tgbot-one)"><title>notifications (case_id) → review_cases (id)</title></path>
+        <path d="M1960 1588 H2040 V1440 H2390 V940" marker-start="url(#tgbot-many)" marker-end="url(#tgbot-one)"><title>notifications (moderator_id) → recipients (user_id)</title></path>
+        <path d="M1260 1300 H1300 V1390 H2170 V940" marker-start="url(#tgbot-many)" marker-end="url(#tgbot-optional)"><title>review_cases (decided_by) → recipients (user_id)</title></path>
+        <path d="M980 1140 V1060" marker-start="url(#tgbot-optional)" marker-end="url(#tgbot-one)"><title>review_cases (submission_id) → submissions (id)</title></path>
+        <path d="M3500 384 H3425 V790 H3360" marker-start="url(#tgbot-many)" marker-end="url(#tgbot-one)"><title>rule_activations (source_id) → sources (source_id)</title></path>
+        <path d="M3500 64 H3400 V640 H3360" marker-start="url(#tgbot-optional)" marker-end="url(#tgbot-one)"><title>rule_drafts (source_id) → sources (source_id)</title></path>
+        <path d="M2380 196 V600" marker-start="url(#tgbot-optional)" marker-end="url(#tgbot-one)"><title>stream_views (user_id) → recipients (user_id)</title></path>
+        <path d="M980 600 V484" marker-start="url(#tgbot-optional)" marker-end="url(#tgbot-one)"><title>submissions (chat_id, message_id, version) → messages (chat_id, message_id, version)</title></path>
+        <path d="M3500 1018 H3460 V1170 H3360" marker-start="url(#tgbot-many)" marker-end="url(#tgbot-one)"><title>team_requests (source_id) → sources (source_id)</title></path>
+        </g>
+      </svg>
+      <div class="er-node" style="left:1430px;top:630px" data-fields="fields-audit_samples"><button type="button" aria-haspopup="dialog">Контрольная выборка<code>audit_samples</code></button></div>
+      <div class="er-node view" style="left:730px;top:1560px" data-fields="fields-auto_targets"><button type="button" aria-haspopup="dialog">Кандидаты на автоудаление<code>auto_targets</code></button></div>
+      <div class="er-node" style="left:1430px;top:2170px" data-fields="fields-case_answers"><button type="button" aria-haspopup="dialog">Ответы по делам<code>case_answers</code></button></div>
+      <div class="er-node view" style="left:3530px;top:1340px" data-fields="fields-case_details"><button type="button" aria-haspopup="dialog">Карточки дел<code>case_details</code></button></div>
+      <div class="er-node" style="left:3530px;top:660px" data-fields="fields-chat_consent_requests"><button type="button" aria-haspopup="dialog">Запросы согласия чата<code>chat_consent_requests</code></button></div>
+      <div class="er-node" style="left:1430px;top:30px" data-fields="fields-connection_requests"><button type="button" aria-haspopup="dialog">Запросы подключения<code>connection_requests</code></button></div>
+      <div class="er-node view" style="left:2830px;top:1460px" data-fields="fields-connections"><button type="button" aria-haspopup="dialog">Подключённые пары<code>connections</code></button></div>
+      <div class="er-node view" style="left:2830px;top:2120px" data-fields="fields-delete_targets"><button type="button" aria-haspopup="dialog">Кандидаты на удаление<code>delete_targets</code></button></div>
+      <div class="er-node" style="left:30px;top:260px" data-fields="fields-discussion_roots"><button type="button" aria-haspopup="dialog">Корни обсуждений<code>discussion_roots</code></button></div>
+      <div class="er-node" style="left:1430px;top:1025px" data-fields="fields-feedback_outbox"><button type="button" aria-haspopup="dialog">Отправка обратной связи<code>feedback_outbox</code></button></div>
+      <div class="er-node view" style="left:3530px;top:2080px" data-fields="fields-intake_routes"><button type="button" aria-haspopup="dialog">Маршруты приёма<code>intake_routes</code></button></div>
+      <div class="er-node" style="left:30px;top:30px" data-fields="fields-message_heads"><button type="button" aria-haspopup="dialog">Последние версии сообщений<code>message_heads</code></button></div>
+      <div class="er-node" style="left:730px;top:30px" data-fields="fields-messages"><button type="button" aria-haspopup="dialog">Версии сообщений<code>messages</code></button></div>
+      <div class="er-node" style="left:30px;top:1170px" data-fields="fields-moderation_actions"><button type="button" aria-haspopup="dialog">Действия модерации<code>moderation_actions</code></button></div>
+      <div class="er-node view" style="left:2130px;top:1530px" data-fields="fields-moderation_targets"><button type="button" aria-haspopup="dialog">Объекты модерации<code>moderation_targets</code></button></div>
+      <div class="er-node" style="left:2830px;top:30px" data-fields="fields-moderator_panels"><button type="button" aria-haspopup="dialog">Панели модераторов<code>moderator_panels</code></button></div>
+      <div class="er-node" style="left:1430px;top:1530px" data-fields="fields-notifications"><button type="button" aria-haspopup="dialog">Уведомления<code>notifications</code></button></div>
+      <div class="er-node" style="left:30px;top:490px" data-fields="fields-polling_state"><button type="button" aria-haspopup="dialog">Опрос Telegram<code>polling_state</code></button></div>
+      <div class="er-node" style="left:30px;top:1530px" data-fields="fields-private_redactions"><button type="button" aria-haspopup="dialog">Очистка личных копий<code>private_redactions</code></button></div>
+      <div class="er-node" style="left:2130px;top:630px" data-fields="fields-recipients"><button type="button" aria-haspopup="dialog">Получатели<code>recipients</code></button></div>
+      <div class="er-node" style="left:30px;top:1780px" data-fields="fields-registration_invites"><button type="button" aria-haspopup="dialog">Приглашения<code>registration_invites</code></button></div>
+      <div class="er-node" style="left:730px;top:1170px" data-fields="fields-review_cases"><button type="button" aria-haspopup="dialog">Дела модерации<code>review_cases</code></button></div>
+      <div class="er-node" style="left:30px;top:2030px" data-fields="fields-reviewer_consents"><button type="button" aria-haspopup="dialog">Согласия проверяющих<code>reviewer_consents</code></button></div>
+      <div class="er-node" style="left:3530px;top:350px" data-fields="fields-rule_activations"><button type="button" aria-haspopup="dialog">Включение правил<code>rule_activations</code></button></div>
+      <div class="er-node" style="left:3530px;top:30px" data-fields="fields-rule_drafts"><button type="button" aria-haspopup="dialog">Черновики правил<code>rule_drafts</code></button></div>
+      <div class="er-node" style="left:30px;top:970px" data-fields="fields-schema_migrations"><button type="button" aria-haspopup="dialog">Миграции бота<code>schema_migrations</code></button></div>
+      <div class="er-node view" style="left:3530px;top:2280px" data-fields="fields-source_chats"><button type="button" aria-haspopup="dialog">Чаты источников<code>source_chats</code></button></div>
+      <div class="er-node" style="left:2830px;top:595px" data-fields="fields-sources"><button type="button" aria-haspopup="dialog">Источники<code>sources</code></button></div>
+      <div class="er-node" style="left:2130px;top:30px" data-fields="fields-stream_views"><button type="button" aria-haspopup="dialog">Просмотр потока<code>stream_views</code></button></div>
+      <div class="er-node" style="left:730px;top:630px" data-fields="fields-submissions"><button type="button" aria-haspopup="dialog">Отправки в сервис<code>submissions</code></button></div>
+      <div class="er-node" style="left:3530px;top:960px" data-fields="fields-team_requests"><button type="button" aria-haspopup="dialog">Запросы в команду<code>team_requests</code></button></div>
+      <div class="er-node" style="left:30px;top:760px" data-fields="fields-telegram_updates"><button type="button" aria-haspopup="dialog">Обновления Telegram<code>telegram_updates</code></button></div>
+    </div>
+  </div>
+  <template id="fields-audit_samples"><dl>
+    <div><dt><small>PK · FK</small><code>submission_id</code><span>Отправка</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>probability</code><span>Вероятность отбора</span></dt><dd><code>numeric NOT NULL</code></dd></div>
+    <div><dt><code>selected</code><span>Попало в выборку</span></dt><dd><code>boolean NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>reviewer_id</code><span>Проверяющий</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>card_chat_id</code><span>Чат карточки</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>card_message_id</code><span>Сообщение карточки</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>answer</code><span>Ответ</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>answered_at</code><span>Время ответа</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>sample_class</code><span>Класс выборки</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>card_token</code><span>Токен карточки</span></dt><dd><code>uuid</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (submission_id)
+FOREIGN KEY (reviewer_id) REFERENCES recipients(user_id)
+FOREIGN KEY (submission_id) REFERENCES submissions(id)
+UNIQUE (card_chat_id, card_message_id)
+UNIQUE (card_token)
+CHECK (answer = ANY (ARRAY['review'::text, 'allow'::text, 'unsure'::text]))
+CHECK (answer IS NULL OR selected AND reviewer_id IS NOT NULL AND answered_at IS NOT NULL)
+CHECK (probability &gt;= 0::numeric AND probability &lt;= 1::numeric)
+CHECK (sample_class = ANY (ARRAY['allow'::text, 'review'::text]))
+CREATE INDEX audit_pending ON public.audit_samples USING btree (reviewer_id, submission_id) WHERE (selected AND (answer IS NULL))
+CREATE TRIGGER audit_redaction AFTER UPDATE OF card_message_id ON audit_samples FOR EACH ROW WHEN (new.card_message_id IS NOT NULL) EXECUTE FUNCTION schedule_audit_redaction()</pre></details>
+  </template>
+  <template id="fields-auto_targets"><dl>
+    <div><dt><code>id</code><span>Идентификатор дела</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>channel_id</code><span>Канал</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>chat_id</code><span>Чат</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>message_id</code><span>Сообщение</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>version</code><span>Версия</span></dt><dd><code>integer</code></dd></div>
+    <div><dt><code>tg_date</code><span>Дата в Telegram</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>job_id</code><span>Задание</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>revision</code><span>Редакция настроек</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>decided_by</code><span>Кто принял решение</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>status</code><span>Статус</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>decision</code><span>Решение</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>kind</code><span>Вид сообщения</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>discussion_chat_id</code><span>Чат обсуждения</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>allowed</code><span>Уполномоченные пользователи</span></dt><dd><code>bigint[]</code></dd></div>
+    <div><dt><code>source_id</code><span>Источник</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>source_kind</code><span>Тип источника</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>chat_type</code><span>Тип чата</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>owner_id</code><span>Владелец</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>verdict</code><span>Вердикт</span></dt><dd><code>jsonb</code></dd></div>
+    <div><dt><code>context_expires_at</code><span>Срок хранения контекста</span></dt><dd><code>timestamp with time zone</code></dd></div>
+  </dl>
+  </template>
+  <template id="fields-case_answers"><dl>
+    <div><dt><small>PK · FK</small><code>case_id</code><span>Дело</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>question</code><span>Вопрос</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>author_id</code><span>Автор ответа</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>answer</code><span>Ответ</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>answered_at</code><span>Время ответа</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (case_id, question)
+FOREIGN KEY (author_id) REFERENCES recipients(user_id)
+FOREIGN KEY (case_id) REFERENCES review_cases(id)</pre></details>
+  </template>
+  <template id="fields-case_details"><dl>
+    <div><dt><code>id</code><span>Идентификатор дела</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>status</code><span>Статус</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>decision</code><span>Решение</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>submission_id</code><span>Отправка</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>result</code><span>Результат</span></dt><dd><code>jsonb</code></dd></div>
+    <div><dt><code>context_snapshot</code><span>Снимок контекста</span></dt><dd><code>jsonb</code></dd></div>
+    <div><dt><code>chat_id</code><span>Чат</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>message_id</code><span>Сообщение</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>version</code><span>Версия</span></dt><dd><code>integer</code></dd></div>
+    <div><dt><code>kind</code><span>Вид сообщения</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>body</code><span>Текст сообщения</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>tg_date</code><span>Дата в Telegram</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>channel_id</code><span>Канал</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>channel_title</code><span>Название канала</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>group_title</code><span>Название группы</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>moderators</code><span>Модераторы</span></dt><dd><code>bigint[]</code></dd></div>
+    <div><dt><code>state</code><span>Состояние источника</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>notify</code><span>Уведомления</span></dt><dd><code>boolean</code></dd></div>
+    <div><dt><code>current_version</code><span>Текущая версия</span></dt><dd><code>boolean</code></dd></div>
+    <div><dt><code>source_id</code><span>Источник</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>message_thread_id</code><span>Тема чата</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>primary_id</code><span>Основной чат или канал</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>source_kind</code><span>Тип источника</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>chat_type</code><span>Тип чата</span></dt><dd><code>text</code></dd></div>
+  </dl>
+  </template>
+  <template id="fields-chat_consent_requests"><dl>
+    <div><dt><small>PK · FK</small><code>source_id</code><span>Источник</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>revision</code><span>Редакция настроек</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>owner_id</code><span>Владелец</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>token</code><span>Токен</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone NOT NULL</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (source_id)
+FOREIGN KEY (source_id) REFERENCES sources(source_id)</pre></details>
+  </template>
+  <template id="fields-connection_requests"><dl>
+    <div><dt><small>PK · FK</small><code>user_id</code><span>Пользователь</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>private_chat_id</code><span>Личный чат</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>request_id</code><span>Запрос</span></dt><dd><code>integer NOT NULL</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone NOT NULL</code></dd></div>
+    <div><dt><code>channel_id</code><span>Канал</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>discussion_chat_id</code><span>Чат обсуждения</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>profile_id</code><span>Профиль правил</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>pick_chat</code><span>Выбор чата</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+    <div><dt><code>chat_id</code><span>Чат</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>chat_type</code><span>Тип чата</span></dt><dd><code>text</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (user_id)
+FOREIGN KEY (user_id) REFERENCES recipients(user_id)
+CHECK (chat_id &lt; 0)
+CHECK (chat_type = ANY (ARRAY['group'::text, 'supergroup'::text, 'forum'::text]))
+CHECK (profile_id IS NULL AND num_nonnulls(channel_id, discussion_chat_id, chat_id, chat_type) = 0 OR profile_id IS NOT NULL AND NOT pick_chat AND channel_id IS NOT NULL AND chat_id IS NULL AND chat_type IS NULL OR profile_id IS NOT NULL AND pick_chat AND channel_id IS NULL AND discussion_chat_id IS NULL AND chat_id IS NOT NULL AND chat_type IS NOT NULL)</pre></details>
+  </template>
+  <template id="fields-connections"><dl>
+    <div><dt><code>channel_id</code><span>Канал</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>discussion_chat_id</code><span>Чат обсуждения</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>channel_title</code><span>Название канала</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>group_title</code><span>Название группы</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>owner_id</code><span>Владелец</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>moderators</code><span>Модераторы</span></dt><dd><code>bigint[]</code></dd></div>
+    <div><dt><code>reviewers</code><span>Проверяющие</span></dt><dd><code>bigint[]</code></dd></div>
+    <div><dt><code>profile_id</code><span>Профиль правил</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>notify</code><span>Уведомления</span></dt><dd><code>boolean</code></dd></div>
+    <div><dt><code>moderate_posts</code><span>Модерация постов</span></dt><dd><code>boolean</code></dd></div>
+    <div><dt><code>moderate_comments</code><span>Модерация комментариев</span></dt><dd><code>boolean</code></dd></div>
+    <div><dt><code>state</code><span>Состояние источника</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>revision</code><span>Редакция настроек</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>delete_posts</code><span>Удаление постов</span></dt><dd><code>boolean</code></dd></div>
+    <div><dt><code>delete_comments</code><span>Удаление комментариев</span></dt><dd><code>boolean</code></dd></div>
+    <div><dt><code>pause_reason</code><span>Причина паузы</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>source_id</code><span>Источник</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>source_kind</code><span>Тип источника</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>chat_id</code><span>Чат</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>chat_type</code><span>Тип чата</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>moderate_chat</code><span>Модерация чата</span></dt><dd><code>boolean</code></dd></div>
+    <div><dt><code>delete_chat</code><span>Удаление в чате</span></dt><dd><code>boolean</code></dd></div>
+  </dl>
+  </template>
+  <template id="fields-delete_targets"><dl>
+    <div><dt><code>id</code><span>Идентификатор дела</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>channel_id</code><span>Канал</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>chat_id</code><span>Чат</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>message_id</code><span>Сообщение</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>version</code><span>Версия</span></dt><dd><code>integer</code></dd></div>
+    <div><dt><code>tg_date</code><span>Дата в Telegram</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>job_id</code><span>Задание</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>revision</code><span>Редакция настроек</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>decided_by</code><span>Кто принял решение</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>status</code><span>Статус</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>decision</code><span>Решение</span></dt><dd><code>text</code></dd></div>
+  </dl>
+  </template>
+  <template id="fields-discussion_roots"><dl>
+    <div><dt><small>PK</small><code>discussion_chat_id</code><span>Чат обсуждения</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>root_message_id</code><span>Корневое сообщение</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>channel_id</code><span>Канал</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>post_id</code><span>Пост канала</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (discussion_chat_id, root_message_id)
+CHECK (post_id &gt; 0)
+CHECK (root_message_id &gt; 0)</pre></details>
+  </template>
+  <template id="fields-feedback_outbox"><dl>
+    <div><dt><small>PK</small><code>feedback_id</code><span>Идентификатор отзыва</span></dt><dd><code>uuid NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>case_id</code><span>Дело</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><small>FK</small><code>audit_submission_id</code><span>Отправка из выборки</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>payload</code><span>Данные для передачи</span></dt><dd><code>jsonb NOT NULL</code></dd></div>
+    <div><dt><code>status</code><span>Статус</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>next_at</code><span>Следующая попытка</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+    <div><dt><code>attempts</code><span>Число попыток</span></dt><dd><code>integer NOT NULL DEFAULT 0</code></dd></div>
+    <div><dt><code>lease_token</code><span>Токен захвата</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>lease_until</code><span>Захват до</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>last_error</code><span>Последняя ошибка</span></dt><dd><code>text</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (feedback_id)
+FOREIGN KEY (audit_submission_id) REFERENCES audit_samples(submission_id)
+FOREIGN KEY (case_id) REFERENCES review_cases(id)
+UNIQUE (audit_submission_id)
+UNIQUE (case_id)
+CHECK (num_nonnulls(case_id, audit_submission_id) = 1)
+CHECK ((lease_token IS NULL) = (lease_until IS NULL))
+CHECK (payload ? 'feedback_id'::text AND NOT (payload -&gt;&gt; 'feedback_id'::text) IS DISTINCT FROM feedback_id::text)
+CHECK (status = ANY (ARRAY['pending'::text, 'sent'::text, 'rejected'::text]))
+CREATE INDEX feedback_due ON public.feedback_outbox USING btree (next_at) WHERE (status = 'pending'::text)</pre></details>
+  </template>
+  <template id="fields-intake_routes"><dl>
+    <div><dt><code>chat_id</code><span>Чат</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>kind</code><span>Тип маршрута</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>enabled</code><span>Приём включён</span></dt><dd><code>boolean</code></dd></div>
+  </dl>
+  </template>
+  <template id="fields-message_heads"><dl>
+    <div><dt><small>PK</small><code>chat_id</code><span>Чат</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>message_id</code><span>Сообщение</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>version</code><span>Версия</span></dt><dd><code>integer NOT NULL DEFAULT 0</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (chat_id, message_id)
+CHECK (message_id &gt; 0)
+CHECK (version &gt;= 0)</pre></details>
+  </template>
+  <template id="fields-messages"><dl>
+    <div><dt><small>PK · FK</small><code>chat_id</code><span>Чат</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><small>PK · FK</small><code>message_id</code><span>Сообщение</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>version</code><span>Версия</span></dt><dd><code>integer NOT NULL</code></dd></div>
+    <div><dt><code>event_id</code><span>Событие</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>kind</code><span>Вид сообщения</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>reply_to_message_id</code><span>Ответ на сообщение</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><small>FK</small><code>root_message_id</code><span>Корневое сообщение</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>link_status</code><span>Состояние привязки</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>skip_reason</code><span>Причина пропуска</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>body</code><span>Текст сообщения</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>tg_date</code><span>Дата в Telegram</span></dt><dd><code>timestamp with time zone NOT NULL</code></dd></div>
+    <div><dt><code>received_at</code><span>Время приёма</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone NOT NULL</code></dd></div>
+    <div><dt><code>message_thread_id</code><span>Тема чата</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>pending_chat_allowed</code><span>Допуск чата при подключении</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+    <div><dt><code>intake_profile_id</code><span>Профиль при приёме</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>intake_version_id</code><span>Версия правил при приёме</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>auto_revision</code><span>Редакция автоудаления</span></dt><dd><code>bigint</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (chat_id, message_id, version)
+FOREIGN KEY (chat_id, message_id) REFERENCES message_heads(chat_id, message_id)
+FOREIGN KEY (chat_id, root_message_id) REFERENCES discussion_roots(discussion_chat_id, root_message_id)
+UNIQUE (event_id)
+CHECK (kind = 'post'::text AND link_status = 'post'::text OR kind = 'comment'::text AND (link_status = ANY (ARRAY['pending_link'::text, 'linked'::text, 'unlinked'::text])) OR kind = 'chat_message'::text AND link_status = 'chat'::text AND root_message_id IS NULL)
+CHECK ((kind = 'post'::text) = (link_status = 'post'::text))
+CHECK ((link_status = 'linked'::text) = (root_message_id IS NOT NULL))
+CHECK (message_thread_id IS NULL OR kind = 'chat_message'::text)
+CHECK (intake_version_id IS NULL OR intake_profile_id IS NOT NULL)
+CHECK (message_thread_id &gt; 0)
+CHECK (version &gt; 0)
+CREATE INDEX chat_history ON public.messages USING btree (chat_id) WHERE (kind = 'chat_message'::text)
+CREATE INDEX message_expiry ON public.messages USING btree (expires_at) WHERE (body IS NOT NULL)
+CREATE INDEX recent_chat_messages ON public.messages USING btree (chat_id, received_at DESC) WHERE (link_status = 'chat'::text)
+CREATE INDEX stream_recent ON public.messages USING btree (received_at DESC, chat_id, message_id, version DESC) WHERE (link_status = ANY (ARRAY['post'::text, 'linked'::text]))
+CREATE INDEX waiting_parent ON public.messages USING btree (chat_id, reply_to_message_id) WHERE (link_status = 'pending_link'::text)</pre></details>
+  </template>
+  <template id="fields-moderation_actions"><dl>
+    <div><dt><small>PK · FK</small><code>case_id</code><span>Дело</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>status</code><span>Статус</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>started_at</code><span>Время начала</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>finished_at</code><span>Время завершения</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>error_code</code><span>Код ошибки</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>card_id</code><span>Карточка</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>automatic</code><span>Автоматическое действие</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (case_id)
+FOREIGN KEY (case_id) REFERENCES review_cases(id)
+CHECK (status = ANY (ARRAY['pending'::text, 'sending'::text, 'success'::text, 'gone'::text, 'failed'::text, 'unknown'::text, 'cancelled'::text]))
+CREATE INDEX actions_pending ON public.moderation_actions USING btree (case_id) WHERE (status = 'pending'::text)</pre></details>
+  </template>
+  <template id="fields-moderation_targets"><dl>
+    <div><dt><code>id</code><span>Идентификатор дела</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>channel_id</code><span>Канал</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>chat_id</code><span>Чат</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>message_id</code><span>Сообщение</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>version</code><span>Версия</span></dt><dd><code>integer</code></dd></div>
+    <div><dt><code>tg_date</code><span>Дата в Telegram</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>job_id</code><span>Задание</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>revision</code><span>Редакция настроек</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>decided_by</code><span>Кто принял решение</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>status</code><span>Статус</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>decision</code><span>Решение</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>kind</code><span>Вид сообщения</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>discussion_chat_id</code><span>Чат обсуждения</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>allowed</code><span>Уполномоченные пользователи</span></dt><dd><code>bigint[]</code></dd></div>
+    <div><dt><code>source_id</code><span>Источник</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>source_kind</code><span>Тип источника</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>chat_type</code><span>Тип чата</span></dt><dd><code>text</code></dd></div>
+  </dl>
+  </template>
+  <template id="fields-moderator_panels"><dl>
+    <div><dt><small>PK · FK</small><code>user_id</code><span>Пользователь</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>message_id</code><span>Сообщение</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>revision</code><span>Редакция панели</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>actions</code><span>Доступные действия</span></dt><dd><code>jsonb NOT NULL DEFAULT '[]'::jsonb</code></dd></div>
+    <div><dt><code>page_after</code><span>Курсор страницы</span></dt><dd><code>bigint NOT NULL DEFAULT 0</code></dd></div>
+    <div><dt><code>channel</code><span>Фильтр по каналу</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>visible</code><span>Видимые дела</span></dt><dd><code>bigint[] NOT NULL DEFAULT '{}'::bigint[]</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>check_at</code><span>Время проверки</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+    <div><dt><code>by_time</code><span>Сортировка по времени</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+    <div><dt><code>skip_ids</code><span>Пропускаемые идентификаторы</span></dt><dd><code>bigint[] NOT NULL DEFAULT '{}'::bigint[]</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (user_id)
+FOREIGN KEY (user_id) REFERENCES recipients(user_id) ON DELETE CASCADE
+CREATE INDEX panel_expiry ON public.moderator_panels USING btree (check_at) WHERE (expires_at IS NOT NULL)</pre></details>
+  </template>
+  <template id="fields-notifications"><dl>
+    <div><dt><small>PK · FK</small><code>case_id</code><span>Дело</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><small>PK · FK</small><code>moderator_id</code><span>Модератор</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>notification_chat_id</code><span>Чат уведомления</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>chat_message_id</code><span>Сообщение в чате</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>delivery_status</code><span>Статус доставки</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>next_at</code><span>Следующая попытка</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+    <div><dt><code>sent_at</code><span>Время отправки</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>needs_edit</code><span>Нужно обновить</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+    <div><dt><code>requested</code><span>Запрошено вручную</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+    <div><dt><code>delete_offered</code><span>Предложено удаление</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+    <div><dt><code>asking</code><span>Ожидается ответ</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+    <div><dt><code>confirm_token</code><span>Токен подтверждения</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>confirm_until</code><span>Срок подтверждения</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>offered_revision</code><span>Предложенная редакция</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>first_check_at</code><span>Первая проверка</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>preflight_failures</code><span>Сбои предварительной проверки</span></dt><dd><code>integer NOT NULL DEFAULT 0</code></dd></div>
+    <div><dt><code>last_check_error</code><span>Последняя ошибка проверки</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>first_send_at</code><span>Первая попытка отправки</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>first_sent_at</code><span>Первая успешная отправка</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>in_panel</code><span>Показано в панели</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (case_id, moderator_id)
+FOREIGN KEY (case_id) REFERENCES review_cases(id)
+FOREIGN KEY (moderator_id) REFERENCES recipients(user_id)
+UNIQUE (notification_chat_id, chat_message_id)
+CHECK ((confirm_token IS NULL) = (confirm_until IS NULL))
+CHECK (delivery_status &lt;&gt; 'sent'::text OR chat_message_id IS NOT NULL)
+CHECK (delivery_status = ANY (ARRAY['pending'::text, 'sending'::text, 'sent'::text, 'unknown'::text, 'failed'::text, 'cancelled'::text]))
+CREATE INDEX confirmation_due ON public.notifications USING btree (confirm_until) WHERE (confirm_until IS NOT NULL)
+CREATE INDEX notification_inbox ON public.notifications USING btree (moderator_id, case_id) WHERE (delivery_status = 'pending'::text)
+CREATE INDEX notifications_due ON public.notifications USING btree (next_at, case_id) WHERE ((delivery_status = 'pending'::text) OR needs_edit)</pre></details>
+  </template>
+  <template id="fields-polling_state"><dl>
+    <div><dt><small>PK</small><code>singleton</code><span>Признак единственной записи</span></dt><dd><code>boolean NOT NULL DEFAULT true</code></dd></div>
+    <div><dt><code>bot_id</code><span>Бот</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>next_offset</code><span>Следующее смещение</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>last_poll_at</code><span>Последний опрос</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>last_update_at</code><span>Последнее обновление</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>delete_after</code><span>Порог даты для удаления</span></dt><dd><code>timestamp with time zone</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (singleton)
+CHECK (singleton)</pre></details>
+  </template>
+  <template id="fields-private_redactions"><dl>
+    <div><dt><small>PK</small><code>user_id</code><span>Пользователь</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>message_id</code><span>Сообщение</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>next_at</code><span>Следующая попытка</span></dt><dd><code>timestamp with time zone NOT NULL</code></dd></div>
+    <div><dt><code>failed</code><span>Ошибка очистки</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (user_id, message_id)
+CHECK (message_id &gt; 0)
+CHECK (user_id &gt; 0)
+CREATE INDEX private_redactions_due ON public.private_redactions USING btree (next_at) WHERE (NOT failed)</pre></details>
+  </template>
+  <template id="fields-recipients"><dl>
+    <div><dt><small>PK</small><code>user_id</code><span>Пользователь</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>private_chat_id</code><span>Личный чат</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>active</code><span>Активен</span></dt><dd><code>boolean NOT NULL DEFAULT true</code></dd></div>
+    <div><dt><code>started_at</code><span>Время начала</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+    <div><dt><code>notice_mode</code><span>Режим уведомлений</span></dt><dd><code>text NOT NULL DEFAULT 'digest'::text</code></dd></div>
+    <div><dt><code>digest_mid</code><span>Сообщение сводки</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>digest_count</code><span>Число дел в сводке</span></dt><dd><code>bigint NOT NULL DEFAULT 0</code></dd></div>
+    <div><dt><code>digest_due</code><span>Срок отправки сводки</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT '-infinity'::timestamp with time zone</code></dd></div>
+    <div><dt><code>send_after</code><span>Отправлять не ранее</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT '-infinity'::timestamp with time zone</code></dd></div>
+    <div><dt><code>digest_seen</code><span>Последнее просмотренное дело</span></dt><dd><code>bigint NOT NULL DEFAULT 0</code></dd></div>
+    <div><dt><code>digest_high</code><span>Верхняя граница сводки</span></dt><dd><code>bigint NOT NULL DEFAULT 0</code></dd></div>
+    <div><dt><code>digest_remind</code><span>Нужно напоминание</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (user_id)
+UNIQUE (private_chat_id)
+CHECK (notice_mode = ANY (ARRAY['digest'::text, 'quiet'::text, 'each'::text]))</pre></details>
+  </template>
+  <template id="fields-registration_invites"><dl>
+    <div><dt><small>PK</small><code>id</code><span>Идентификатор приглашения</span></dt><dd><code>bigint NOT NULL GENERATED ALWAYS AS IDENTITY</code></dd></div>
+    <div><dt><code>digest</code><span>Отпечаток приглашения</span></dt><dd><code>bytea</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone NOT NULL</code></dd></div>
+    <div><dt><code>claimed_by</code><span>Кто принял</span></dt><dd><code>bigint</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (id)
+UNIQUE (claimed_by)
+UNIQUE (digest)
+CHECK ((digest IS NULL) = (claimed_by IS NOT NULL))
+CHECK (claimed_by &gt; 0)
+CHECK (octet_length(digest) = 32)</pre></details>
+  </template>
+  <template id="fields-review_cases"><dl>
+    <div><dt><small>PK</small><code>id</code><span>Идентификатор дела</span></dt><dd><code>bigint NOT NULL GENERATED ALWAYS AS IDENTITY</code></dd></div>
+    <div><dt><small>FK</small><code>submission_id</code><span>Отправка</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>status</code><span>Статус</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>decision</code><span>Решение</span></dt><dd><code>text</code></dd></div>
+    <div><dt><small>FK</small><code>decided_by</code><span>Кто принял решение</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>decided_at</code><span>Время решения</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>feedback_due</code><span>Срок обратной связи</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>auto_error</code><span>Ошибка автоудаления</span></dt><dd><code>text</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (id)
+FOREIGN KEY (decided_by) REFERENCES recipients(user_id)
+FOREIGN KEY (submission_id) REFERENCES submissions(id)
+UNIQUE (submission_id)
+CHECK (status = 'resolved'::text AND decision IS NOT NULL AND decided_by IS NOT NULL AND decided_at IS NOT NULL OR status &lt;&gt; 'resolved'::text AND decision IS NULL AND decided_by IS NULL AND decided_at IS NULL)
+CHECK (decision = ANY (ARRAY['keep'::text, 'delete'::text, 'acknowledge'::text, 'skip'::text]))
+CHECK (status = ANY (ARRAY['open'::text, 'resolved'::text, 'superseded'::text, 'expired'::text]))
+CREATE INDEX decisions_due ON public.review_cases USING btree (feedback_due) WHERE (feedback_due IS NOT NULL)</pre></details>
+  </template>
+  <template id="fields-reviewer_consents"><dl>
+    <div><dt><small>PK</small><code>user_id</code><span>Пользователь</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>primary_chat_id</code><span>Основной чат</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone NOT NULL</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (user_id)
+CHECK (primary_chat_id &lt; 0)
+CHECK (user_id &gt; 0)</pre></details>
+  </template>
+  <template id="fields-rule_activations"><dl>
+    <div><dt><small>PK · FK</small><code>source_id</code><span>Источник</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>revision</code><span>Редакция настроек</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>profile_id</code><span>Профиль правил</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>version_id</code><span>Версия правил</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>restored_from</code><span>Версия до восстановления</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>activated_at</code><span>Время включения</span></dt><dd><code>timestamp with time zone</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (source_id, revision)
+FOREIGN KEY (source_id) REFERENCES sources(source_id)
+CREATE INDEX activated_version ON public.rule_activations USING btree (source_id, version_id)</pre></details>
+  </template>
+  <template id="fields-rule_drafts"><dl>
+    <div><dt><small>PK · FK</small><code>source_id</code><span>Источник</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>owner_id</code><span>Владелец</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>revision</code><span>Редакция настроек</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>token</code><span>Токен</span></dt><dd><code>uuid NOT NULL</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone NOT NULL</code></dd></div>
+    <div><dt><code>draft</code><span>Черновик</span></dt><dd><code>jsonb NOT NULL</code></dd></div>
+    <div><dt><code>prompt_id</code><span>Сообщение с запросом ввода</span></dt><dd><code>bigint</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (source_id)
+FOREIGN KEY (source_id) REFERENCES sources(source_id)
+UNIQUE (token)
+CHECK (jsonb_typeof(draft) = 'object'::text)
+CREATE INDEX rule_expiry ON public.rule_drafts USING btree (expires_at)
+CREATE UNIQUE INDEX rule_input ON public.rule_drafts USING btree (owner_id, prompt_id) WHERE (prompt_id IS NOT NULL)</pre></details>
+  </template>
+  <template id="fields-schema_migrations"><dl>
+    <div><dt><small>PK</small><code>version</code><span>Номер миграции</span></dt><dd><code>integer NOT NULL</code></dd></div>
+    <div><dt><code>sha256</code><span>Контрольная сумма SHA-256</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>applied_at</code><span>Время применения</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (version)</pre></details>
+  </template>
+  <template id="fields-source_chats"><dl>
+    <div><dt><code>source_id</code><span>Источник</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>chat_id</code><span>Чат</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>role</code><span>Роль чата</span></dt><dd><code>text</code></dd></div>
+  </dl>
+  </template>
+  <template id="fields-sources"><dl>
+    <div><dt><code>channel_id</code><span>Канал</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>discussion_chat_id</code><span>Чат обсуждения</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>channel_title</code><span>Название канала</span></dt><dd><code>text NOT NULL DEFAULT ''::text</code></dd></div>
+    <div><dt><code>group_title</code><span>Название группы</span></dt><dd><code>text NOT NULL DEFAULT ''::text</code></dd></div>
+    <div><dt><code>owner_id</code><span>Владелец</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>moderators</code><span>Модераторы</span></dt><dd><code>bigint[] NOT NULL DEFAULT '{}'::bigint[]</code></dd></div>
+    <div><dt><code>reviewers</code><span>Проверяющие</span></dt><dd><code>bigint[] NOT NULL DEFAULT '{}'::bigint[]</code></dd></div>
+    <div><dt><code>profile_id</code><span>Профиль правил</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>notify</code><span>Уведомления</span></dt><dd><code>boolean NOT NULL DEFAULT true</code></dd></div>
+    <div><dt><code>moderate_posts</code><span>Модерация постов</span></dt><dd><code>boolean NOT NULL DEFAULT true</code></dd></div>
+    <div><dt><code>moderate_comments</code><span>Модерация комментариев</span></dt><dd><code>boolean NOT NULL DEFAULT true</code></dd></div>
+    <div><dt><code>state</code><span>Состояние источника</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>revision</code><span>Редакция настроек</span></dt><dd><code>bigint NOT NULL DEFAULT 1</code></dd></div>
+    <div><dt><code>delete_posts</code><span>Удаление постов</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+    <div><dt><code>delete_comments</code><span>Удаление комментариев</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+    <div><dt><code>pause_reason</code><span>Причина паузы</span></dt><dd><code>text</code></dd></div>
+    <div><dt><small>PK</small><code>source_id</code><span>Источник</span></dt><dd><code>bigint NOT NULL GENERATED ALWAYS AS IDENTITY</code></dd></div>
+    <div><dt><code>source_kind</code><span>Тип источника</span></dt><dd><code>text NOT NULL DEFAULT 'pair'::text</code></dd></div>
+    <div><dt><code>chat_id</code><span>Чат</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>chat_type</code><span>Тип чата</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>moderate_chat</code><span>Модерация чата</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+    <div><dt><code>delete_chat</code><span>Удаление в чате</span></dt><dd><code>boolean NOT NULL DEFAULT false</code></dd></div>
+    <div><dt><code>migrated_to</code><span>Новый чат после переноса</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>profile_source_key</code><span>Ключ источника в профиле</span></dt><dd><code>uuid NOT NULL DEFAULT gen_random_uuid()</code></dd></div>
+    <div><dt><code>profile_version_id</code><span>Версия профиля</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>auto_comments</code><span>Автоудаление комментариев с</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>auto_chat</code><span>Автоудаление в чате с</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>auto_posts</code><span>Автоудаление постов с</span></dt><dd><code>timestamp with time zone</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (source_id)
+UNIQUE (discussion_chat_id)
+UNIQUE (channel_id)
+UNIQUE (chat_id)
+UNIQUE (migrated_to)
+UNIQUE (profile_source_key)
+CHECK (channel_id &lt; 0)
+CHECK (discussion_chat_id &lt; 0 AND discussion_chat_id &lt;&gt; channel_id)
+CHECK (state = 'legacy'::text OR owner_id IS NOT NULL AND (owner_id = ANY (moderators)) AND profile_id IS NOT NULL)
+CHECK (NOT moderators &amp;&amp; reviewers)
+CHECK (state = ANY (ARRAY['legacy'::text, 'active'::text, 'paused'::text, 'disconnected'::text]))
+CHECK (source_kind = 'pair'::text AND channel_id IS NOT NULL AND discussion_chat_id IS NOT NULL AND chat_id IS NULL AND chat_type IS NULL OR source_kind = 'channel'::text AND channel_id IS NOT NULL AND discussion_chat_id IS NULL AND chat_id IS NULL AND chat_type IS NULL AND NOT moderate_comments AND NOT delete_comments AND NOT moderate_chat AND NOT delete_chat OR source_kind = 'chat'::text AND channel_id IS NULL AND discussion_chat_id IS NULL AND chat_id IS NOT NULL AND chat_type IS NOT NULL AND NOT moderate_posts AND NOT delete_posts AND NOT moderate_comments AND NOT delete_comments)
+CHECK (chat_id &lt; 0)
+CHECK (chat_type = ANY (ARRAY['group'::text, 'supergroup'::text, 'forum'::text]))
+CHECK (state &lt;&gt; 'legacy'::text OR source_kind = 'pair'::text)
+CHECK (migrated_to IS NULL OR source_kind = 'chat'::text AND chat_type = 'group'::text AND migrated_to &lt; 0 AND migrated_to &lt;&gt; chat_id AND state = 'disconnected'::text)
+CHECK (profile_version_id IS NULL OR profile_id IS NOT NULL)
+CREATE INDEX sources_owner_registered ON public.sources USING btree (owner_id) WHERE (state &lt;&gt; 'disconnected'::text)
+CREATE TRIGGER immutable_profile_source BEFORE UPDATE OF profile_source_key ON sources FOR EACH ROW EXECUTE FUNCTION guard_profile_source_key()
+CREATE TRIGGER preserve_source_identity BEFORE DELETE OR UPDATE ON sources FOR EACH ROW EXECUTE FUNCTION guard_source_identity()
+CREATE TRIGGER sources_reset_automation BEFORE UPDATE ON sources FOR EACH ROW EXECUTE FUNCTION reset_automation()</pre></details>
+  </template>
+  <template id="fields-stream_views"><dl>
+    <div><dt><small>PK · FK</small><code>user_id</code><span>Пользователь</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>message_id</code><span>Сообщение</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>last_render_hash</code><span>Хеш последнего отображения</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>active_until</code><span>Активен до</span></dt><dd><code>timestamp with time zone NOT NULL</code></dd></div>
+    <div><dt><code>next_at</code><span>Следующая попытка</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+    <div><dt><code>token</code><span>Токен</span></dt><dd><code>uuid NOT NULL DEFAULT gen_random_uuid()</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (user_id)
+FOREIGN KEY (user_id) REFERENCES recipients(user_id)
+CREATE TRIGGER stream_redaction AFTER DELETE ON stream_views FOR EACH ROW WHEN (old.message_id IS NOT NULL) EXECUTE FUNCTION schedule_stream_redaction()</pre></details>
+  </template>
+  <template id="fields-submissions"><dl>
+    <div><dt><small>PK</small><code>id</code><span>Идентификатор отправки</span></dt><dd><code>bigint NOT NULL GENERATED ALWAYS AS IDENTITY</code></dd></div>
+    <div><dt><small>FK</small><code>chat_id</code><span>Чат</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>message_id</code><span>Сообщение</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>version</code><span>Версия</span></dt><dd><code>integer NOT NULL</code></dd></div>
+    <div><dt><code>status</code><span>Статус</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>payload</code><span>Данные для передачи</span></dt><dd><code>jsonb</code></dd></div>
+    <div><dt><code>job_id</code><span>Задание</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>result</code><span>Результат</span></dt><dd><code>jsonb</code></dd></div>
+    <div><dt><code>context_snapshot</code><span>Снимок контекста</span></dt><dd><code>jsonb</code></dd></div>
+    <div><dt><code>next_at</code><span>Следующая попытка</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+    <div><dt><code>lease_token</code><span>Токен захвата</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>lease_until</code><span>Захват до</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>attempts</code><span>Число попыток</span></dt><dd><code>integer NOT NULL DEFAULT 0</code></dd></div>
+    <div><dt><code>submitted_at</code><span>Время передачи сервису</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>finished_at</code><span>Время завершения</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>last_error</code><span>Последняя ошибка</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>context_expires_at</code><span>Срок хранения контекста</span></dt><dd><code>timestamp with time zone</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (id)
+FOREIGN KEY (chat_id, message_id, version) REFERENCES messages(chat_id, message_id, version)
+UNIQUE (chat_id, message_id, version)
+UNIQUE (job_id)
+CHECK ((lease_token IS NULL) = (lease_until IS NULL))
+CHECK ((status = 'pending_submit'::text) = (payload IS NOT NULL))
+CHECK (job_id IS NULL OR payload IS NULL)
+CHECK ((status &lt;&gt; ALL (ARRAY['submitted'::text, 'stalled'::text, 'completed'::text, 'needs_review'::text, 'failed'::text, 'missing'::text])) OR job_id IS NOT NULL)
+CHECK (status = ANY (ARRAY['pending_submit'::text, 'submitted'::text, 'stalled'::text, 'completed'::text, 'needs_review'::text, 'failed'::text, 'rejected'::text, 'missing'::text, 'superseded'::text, 'expired'::text, 'protocol_error'::text]))
+CREATE INDEX context_expiry ON public.submissions USING btree (context_expires_at) WHERE ((context_snapshot IS NOT NULL) AND (context_expires_at IS NOT NULL))
+CREATE INDEX submissions_due ON public.submissions USING btree (status, next_at, id) WHERE (status = ANY (ARRAY['pending_submit'::text, 'submitted'::text, 'stalled'::text]))</pre></details>
+  </template>
+  <template id="fields-team_requests"><dl>
+    <div><dt><small>PK</small><code>owner_id</code><span>Владелец</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>source_id</code><span>Источник</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>revision</code><span>Редакция настроек</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>request_id</code><span>Запрос</span></dt><dd><code>integer NOT NULL</code></dd></div>
+    <div><dt><code>reviewer</code><span>Роль проверяющего</span></dt><dd><code>boolean NOT NULL</code></dd></div>
+    <div><dt><code>token</code><span>Токен</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>stage</code><span>Этап</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>candidate</code><span>Кандидат</span></dt><dd><code>bigint</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone NOT NULL</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (owner_id)
+FOREIGN KEY (source_id) REFERENCES sources(source_id) ON DELETE CASCADE
+UNIQUE (token)
+CHECK (stage = ANY (ARRAY['pick'::text, 'link'::text, 'consent'::text, 'ready'::text]))</pre></details>
+  </template>
+  <template id="fields-telegram_updates"><dl>
+    <div><dt><small>PK</small><code>bot_id</code><span>Бот</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>update_id</code><span>Обновление</span></dt><dd><code>bigint NOT NULL</code></dd></div>
+    <div><dt><code>outcome</code><span>Итог</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>received_at</code><span>Время приёма</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (bot_id, update_id)</pre></details>
+  </template>
+</dialog>
+<dialog class="dialog catalog" id="pattern_guard" aria-labelledby="pattern_guard-title">
+  <header><h3 id="pattern_guard-title">Сервис · pattern_guard</h3>
+    <button type="button" data-zoom="0.6666666666666666" aria-label="Уменьшить">−</button><button type="button" data-zoom="0">Вся схема</button><button type="button" data-zoom="1.5" aria-label="Увеличить">+</button>
+    <form method="dialog"><button type="submit" autofocus>Назад ×</button></form>
+  </header>
+  <p class="muted">PK — первичный ключ, FK — внешний. Две черты — одна запись, кружок — связь необязательна, развилка — много. Нажмите на таблицу для просмотра полей и SQL.</p>
+  <div class="er-scroll" tabindex="0" role="region" aria-label="ER-диаграмма: Сервис · pattern_guard">
+    <div class="er-map" style="width:2720px;height:1138px">
+      <svg width="2720" height="1138" fill="none" stroke="currentColor" stroke-width="2.5" aria-label="Связи по внешним ключам">
+        <defs>
+          <marker id="pattern_guard-one" markerUnits="userSpaceOnUse" markerWidth="40" markerHeight="28" refX="40" refY="14" orient="auto-start-reverse"><g transform="translate(40 14) scale(-1 1)" overflow="visible"><path d="M6 -10V10 M15 -10V10"/></g></marker>
+          <marker id="pattern_guard-optional" markerUnits="userSpaceOnUse" markerWidth="40" markerHeight="28" refX="40" refY="14" orient="auto-start-reverse"><g transform="translate(40 14) scale(-1 1)" overflow="visible"><path d="M7 -10V10"/><circle cx="23" cy="0" r="7" fill="var(--bg)"/></g></marker>
+          <marker id="pattern_guard-many" markerUnits="userSpaceOnUse" markerWidth="40" markerHeight="28" refX="40" refY="14" orient="auto-start-reverse"><g transform="translate(40 14) scale(-1 1)" overflow="visible"><path d="M0 -12L18 0L0 12"/><circle cx="30" cy="0" r="7" fill="var(--bg)"/></g></marker>
+        </defs>
+        <g transform="translate(30 30)">
+        <path d="M2100 136 H2050 V168 H1960" marker-start="url(#pattern_guard-many)" marker-end="url(#pattern_guard-one)"><title>pg_event_receipts (job_id) → pg_jobs (id)</title></path>
+        <path d="M2100 686 H1780 V503" marker-start="url(#pattern_guard-many)" marker-end="url(#pattern_guard-one)"><title>pg_feedback (job_id) → pg_jobs (id)</title></path>
+        <path d="M2100 324 H2020 V190 H1960" marker-start="url(#pattern_guard-many)" marker-end="url(#pattern_guard-one)"><title>pg_job_attempts (job_id) → pg_jobs (id)</title></path>
+        <path d="M1400 203 H1330 V179 H1260" marker-start="url(#pattern_guard-optional)" marker-end="url(#pattern_guard-one)"><title>pg_jobs (message_version_id) → pg_message_versions (id)</title></path>
+        <path d="M700 323 H630 V179 H560" marker-start="url(#pattern_guard-many)" marker-end="url(#pattern_guard-optional)"><title>pg_message_versions (tenant_id, integration_id, rule_id) → pg_rule_versions (tenant_id, integration_id, id)</title></path>
+        <path d="M410 115 V30 H140 V115" marker-start="url(#pattern_guard-many)" marker-end="url(#pattern_guard-optional)"><title>pg_rule_versions (tenant_id, integration_id, source_key, profile_id, previous_id) → pg_rule_versions (tenant_id, integration_id, source_key, profile_id, id)</title></path>
+        </g>
+      </svg>
+      <div class="er-node" style="left:30px;top:750px" data-fields="fields-pg_classifications"><button type="button" aria-haspopup="dialog">Статистика классификации<code>pg_classifications</code></button></div>
+      <div class="er-node" style="left:2130px;top:30px" data-fields="fields-pg_event_receipts"><button type="button" aria-haspopup="dialog">Квитанции событий<code>pg_event_receipts</code></button></div>
+      <div class="er-node" style="left:730px;top:960px" data-fields="fields-pg_expired_versions"><button type="button" aria-haspopup="dialog">Истёкшие версии<code>pg_expired_versions</code></button></div>
+      <div class="er-node" style="left:2130px;top:580px" data-fields="fields-pg_feedback"><button type="button" aria-haspopup="dialog">Обратная связь<code>pg_feedback</code></button></div>
+      <div class="er-node" style="left:2130px;top:290px" data-fields="fields-pg_job_attempts"><button type="button" aria-haspopup="dialog">Попытки обработки<code>pg_job_attempts</code></button></div>
+      <div class="er-node" style="left:1430px;top:145px" data-fields="fields-pg_jobs"><button type="button" aria-haspopup="dialog">Задания<code>pg_jobs</code></button></div>
+      <div class="er-node" style="left:730px;top:145px" data-fields="fields-pg_message_versions"><button type="button" aria-haspopup="dialog">Версии сообщений<code>pg_message_versions</code></button></div>
+      <div class="er-node" style="left:30px;top:145px" data-fields="fields-pg_rule_versions"><button type="button" aria-haspopup="dialog">Версии правил<code>pg_rule_versions</code></button></div>
+      <div class="er-node" style="left:1430px;top:960px" data-fields="fields-pg_schema_migrations"><button type="button" aria-haspopup="dialog">Миграции сервиса<code>pg_schema_migrations</code></button></div>
+      <div class="er-node" style="left:730px;top:750px" data-fields="fields-pg_signal_cache"><button type="button" aria-haspopup="dialog">Кеш оценок<code>pg_signal_cache</code></button></div>
+      <div class="er-node" style="left:1430px;top:750px" data-fields="fields-pg_worker_heartbeats"><button type="button" aria-haspopup="dialog">Активность обработчиков<code>pg_worker_heartbeats</code></button></div>
+    </div>
+  </div>
+  <template id="fields-pg_classifications"><dl>
+    <div><dt><code>recorded_at</code><span>Время записи</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+    <div><dt><code>tenant_id</code><span>Организация</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>integration_id</code><span>Интеграция</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>source</code><span>Источник</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>profile_id</code><span>Профиль правил</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>outcome</code><span>Итог</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>cache_hit</code><span>Попадание в кеш</span></dt><dd><code>boolean NOT NULL</code></dd></div>
+    <div><dt><code>local_rule</code><span>Локальное правило</span></dt><dd><code>boolean NOT NULL</code></dd></div>
+    <div><dt><code>signals</code><span>Признаки</span></dt><dd><code>text[] NOT NULL</code></dd></div>
+    <div><dt><code>calls</code><span>Сведения о вызовах модели</span></dt><dd><code>jsonb NOT NULL</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>CREATE INDEX pg_analytics_age ON public.pg_classifications USING btree (recorded_at)
+CREATE INDEX pg_classifications_period ON public.pg_classifications USING btree (tenant_id, integration_id, recorded_at)</pre></details>
+  </template>
+  <template id="fields-pg_event_receipts"><dl>
+    <div><dt><small>PK</small><code>tenant_id</code><span>Организация</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>integration_id</code><span>Интеграция</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>event_id</code><span>Событие</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>job_id</code><span>Задание</span></dt><dd><code>uuid NOT NULL</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (tenant_id, integration_id, event_id)
+FOREIGN KEY (job_id) REFERENCES pg_jobs(id)
+CREATE INDEX pg_receipt_job ON public.pg_event_receipts USING btree (job_id)</pre></details>
+  </template>
+  <template id="fields-pg_expired_versions"><dl>
+    <div><dt><small>PK</small><code>tenant_id</code><span>Организация</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>integration_id</code><span>Интеграция</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>message_hash</code><span>Хеш сообщения</span></dt><dd><code>bytea NOT NULL</code></dd></div>
+    <div><dt><code>version</code><span>Версия</span></dt><dd><code>integer NOT NULL</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (tenant_id, integration_id, message_hash)</pre></details>
+  </template>
+  <template id="fields-pg_feedback"><dl>
+    <div><dt><small>PK</small><code>tenant_id</code><span>Организация</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>integration_id</code><span>Интеграция</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>feedback_id</code><span>Идентификатор отзыва</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>job_id</code><span>Задание</span></dt><dd><code>uuid NOT NULL</code></dd></div>
+    <div><dt><code>version</code><span>Версия</span></dt><dd><code>integer NOT NULL</code></dd></div>
+    <div><dt><code>decision</code><span>Решение</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>action_status</code><span>Статус действия</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>reason</code><span>Причина</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>source</code><span>Источник</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>created_at</code><span>Время создания</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (tenant_id, integration_id, feedback_id)
+FOREIGN KEY (job_id) REFERENCES pg_jobs(id) ON DELETE CASCADE
+CREATE INDEX pg_feedback_job ON public.pg_feedback USING btree (job_id)</pre></details>
+  </template>
+  <template id="fields-pg_job_attempts"><dl>
+    <div><dt><small>PK · FK</small><code>job_id</code><span>Задание</span></dt><dd><code>uuid NOT NULL</code></dd></div>
+    <div><dt><small>PK</small><code>attempt</code><span>Номер попытки</span></dt><dd><code>integer NOT NULL</code></dd></div>
+    <div><dt><code>outcome</code><span>Итог</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>error</code><span>Ошибка</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>ended_at</code><span>Время окончания</span></dt><dd><code>timestamp with time zone</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (job_id, attempt)
+FOREIGN KEY (job_id) REFERENCES pg_jobs(id) ON DELETE CASCADE</pre></details>
+  </template>
+  <template id="fields-pg_jobs"><dl>
+    <div><dt><small>PK</small><code>id</code><span>Идентификатор задания</span></dt><dd><code>uuid NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>message_version_id</code><span>Версия сообщения</span></dt><dd><code>uuid NOT NULL</code></dd></div>
+    <div><dt><code>queue</code><span>Очередь</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>status</code><span>Статус</span></dt><dd><code>text NOT NULL DEFAULT 'queued'::text</code></dd></div>
+    <div><dt><code>attempts</code><span>Число попыток</span></dt><dd><code>integer NOT NULL DEFAULT 0</code></dd></div>
+    <div><dt><code>available_at</code><span>Доступно с</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+    <div><dt><code>lease_until</code><span>Захват до</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>verdict</code><span>Вердикт</span></dt><dd><code>jsonb</code></dd></div>
+    <div><dt><code>error</code><span>Ошибка</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>created_at</code><span>Время создания</span></dt><dd><code>timestamp with time zone DEFAULT statement_timestamp()</code></dd></div>
+    <div><dt><code>started_at</code><span>Время начала</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>finished_at</code><span>Время завершения</span></dt><dd><code>timestamp with time zone</code></dd></div>
+    <div><dt><code>updated_at</code><span>Время обновления</span></dt><dd><code>timestamp with time zone DEFAULT statement_timestamp()</code></dd></div>
+    <div><dt><code>retry_base</code><span>Число попыток до перезапуска</span></dt><dd><code>integer NOT NULL DEFAULT 0</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (id)
+FOREIGN KEY (message_version_id) REFERENCES pg_message_versions(id)
+UNIQUE (message_version_id)
+CHECK ((status = 'running'::text) = (lease_until IS NOT NULL))
+CHECK ((status = 'completed'::text) = (verdict IS NOT NULL))
+CHECK (queue = ANY (ARRAY['live'::text, 'audit'::text]))
+CHECK (status = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'needs_review'::text, 'failed'::text]))
+CREATE INDEX pg_jobs_finished ON public.pg_jobs USING btree (finished_at) WHERE (finished_at IS NOT NULL)
+CREATE INDEX pg_jobs_leased ON public.pg_jobs USING btree (lease_until) WHERE (status = 'running'::text)
+CREATE INDEX pg_jobs_ready ON public.pg_jobs USING btree (queue, available_at, id) WHERE (status = 'queued'::text)
+CREATE TRIGGER job_attempt_history AFTER UPDATE OF status ON pg_jobs FOR EACH ROW EXECUTE FUNCTION record_job_attempt()</pre></details>
+  </template>
+  <template id="fields-pg_message_versions"><dl>
+    <div><dt><small>PK</small><code>id</code><span>ID версии сообщения</span></dt><dd><code>uuid NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>tenant_id</code><span>Организация</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>integration_id</code><span>Интеграция</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>message_id</code><span>Сообщение</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>version</code><span>Версия</span></dt><dd><code>integer NOT NULL</code></dd></div>
+    <div><dt><code>payload</code><span>Данные для передачи</span></dt><dd><code>jsonb NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>rule_id</code><span>Закреплённая версия правил</span></dt><dd><code>uuid</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (id)
+FOREIGN KEY (tenant_id, integration_id, rule_id) REFERENCES pg_rule_versions(tenant_id, integration_id, id)
+UNIQUE (tenant_id, integration_id, message_id, version)
+CHECK (version &gt; 0)</pre></details>
+  </template>
+  <template id="fields-pg_rule_versions"><dl>
+    <div><dt><small>PK</small><code>id</code><span>Идентификатор версии правил</span></dt><dd><code>uuid NOT NULL DEFAULT gen_random_uuid()</code></dd></div>
+    <div><dt><small>FK</small><code>tenant_id</code><span>Организация</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>integration_id</code><span>Интеграция</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>profile_id</code><span>Профиль правил</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><small>FK</small><code>source_key</code><span>Ключ источника</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>version_no</code><span>Номер версии</span></dt><dd><code>integer</code></dd></div>
+    <div><dt><small>FK</small><code>previous_id</code><span>Предыдущая версия</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>author_ref</code><span>Ссылка на автора</span></dt><dd><code>text</code></dd></div>
+    <div><dt><code>document</code><span>Документ правил</span></dt><dd><code>jsonb NOT NULL</code></dd></div>
+    <div><dt><code>profile_digest</code><span>Отпечаток профиля</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>registry_digest</code><span>Отпечаток реестра</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>registry_version</code><span>Версия реестра</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>created_at</code><span>Время создания</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+    <div><dt><code>request_id</code><span>Запрос</span></dt><dd><code>uuid</code></dd></div>
+    <div><dt><code>request_hash</code><span>Хеш запроса</span></dt><dd><code>text</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (id)
+FOREIGN KEY (tenant_id, integration_id, source_key, profile_id, previous_id) REFERENCES pg_rule_versions(tenant_id, integration_id, source_key, profile_id, id)
+UNIQUE (tenant_id, integration_id, id)
+UNIQUE (tenant_id, integration_id, source_key, profile_id, id)
+UNIQUE (tenant_id, integration_id, source_key, request_id)
+UNIQUE (tenant_id, integration_id, source_key, version_no)
+CHECK (previous_id IS DISTINCT FROM id)
+CHECK (source_key IS NULL AND version_no IS NULL AND previous_id IS NULL AND author_ref IS NULL OR source_key IS NOT NULL AND version_no IS NOT NULL AND version_no &gt; 0 AND author_ref IS NOT NULL AND length(btrim(author_ref)) &gt;= 1 AND length(btrim(author_ref)) &lt;= 128)
+CHECK ((request_id IS NULL) = (request_hash IS NULL))
+CHECK (jsonb_typeof(document) = 'object'::text)
+CHECK (length(profile_id) &gt;= 1 AND length(profile_id) &lt;= 128)
+CREATE UNIQUE INDEX pg_template_snapshots ON public.pg_rule_versions USING btree (tenant_id, integration_id, profile_id, registry_digest, profile_digest) WHERE (source_key IS NULL)
+CREATE TRIGGER immutable_rules BEFORE DELETE OR UPDATE ON pg_rule_versions FOR EACH ROW EXECUTE FUNCTION reject_rule_change()</pre></details>
+  </template>
+  <template id="fields-pg_schema_migrations"><dl>
+    <div><dt><small>PK</small><code>version</code><span>Номер миграции</span></dt><dd><code>integer NOT NULL</code></dd></div>
+    <div><dt><code>applied_at</code><span>Время применения</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (version)</pre></details>
+  </template>
+  <template id="fields-pg_signal_cache"><dl>
+    <div><dt><small>PK</small><code>key</code><span>Ключ кеша</span></dt><dd><code>text NOT NULL</code></dd></div>
+    <div><dt><code>signals</code><span>Признаки</span></dt><dd><code>jsonb NOT NULL</code></dd></div>
+    <div><dt><code>created_at</code><span>Время создания</span></dt><dd><code>timestamp with time zone NOT NULL DEFAULT now()</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (key)
+CREATE INDEX pg_cache_age ON public.pg_signal_cache USING btree (created_at)</pre></details>
+  </template>
+  <template id="fields-pg_worker_heartbeats"><dl>
+    <div><dt><small>PK</small><code>id</code><span>Идентификатор обработчика</span></dt><dd><code>uuid NOT NULL</code></dd></div>
+    <div><dt><code>expires_at</code><span>Срок действия</span></dt><dd><code>timestamp with time zone NOT NULL</code></dd></div>
+    <div><dt><code>paused_until</code><span>Пауза до</span></dt><dd><code>timestamp with time zone NOT NULL</code></dd></div>
+  </dl>
+  <details><summary>Ключи, ограничения, индексы и триггеры</summary><pre>PRIMARY KEY (id)</pre></details>
+  </template>
+</dialog>
+<dialog id="entity" class="dialog" aria-labelledby="entity-title">
+  <header><h3 id="entity-title"></h3><form method="dialog"><button type="submit" autofocus>К диаграмме ×</button></form></header>
+  <div id="entity-body"></div>
+</dialog>
 <script>
 'use strict';
 const el = id => document.getElementById(id);
@@ -635,6 +1437,31 @@ const toc = el('toc');
 const notes = el('notes');
 let current = 0;
 const detail = el('detail');
+const entity = el('entity');
+function zoomMap(catalog, factor = 0) {
+  const pane = catalog.querySelector('.er-scroll');
+  const map = pane.firstElementChild;
+  const fit = Math.min(pane.clientWidth / map.offsetWidth, pane.clientHeight / map.offsetHeight);
+  const old = Number(map.style.zoom) || 1;
+  const scale = Math.max(fit, Math.min(2, old * factor));
+  const x = (pane.getBoundingClientRect().left + pane.clientWidth / 2 - map.getBoundingClientRect().left) / old;
+  const y = (pane.scrollTop + pane.clientHeight / 2) / old;
+  map.style.zoom = scale;
+  pane.scrollTo(x * scale - pane.clientWidth / 2, y * scale - pane.clientHeight / 2);
+}
+for (const node of document.querySelectorAll('.er-node')) {
+  const fields = el(node.dataset.fields).content;
+  node.append(fields.querySelector('dl').cloneNode(true));
+  node.onclick = () => {
+    el('entity-title').textContent = `${node.querySelector('code').textContent} · ${node.querySelector('button').firstChild.textContent}`;
+    el('entity-body').replaceChildren(fields.cloneNode(true));
+    entity.showModal();
+    entity.scrollTop = 0;
+  };
+}
+for (const button of document.querySelectorAll('[data-zoom]')) {
+  button.onclick = () => zoomMap(button.closest('.catalog'), Number(button.dataset.zoom));
+}
 let detailIndex = 0;
 function explain(index) {
   const choices = [...slides[current].querySelectorAll('[data-info]')];
@@ -669,6 +1496,12 @@ el('deck').addEventListener('click', event => {
 el('prev-info').onclick = () => explain(detailIndex - 1);
 el('next-info').onclick = () => explain(detailIndex + 1);
 detail.addEventListener('click', event => {
+  if (event.target.matches('.open-schema')) {
+    const catalog = el(event.target.getAttribute('aria-controls'));
+    catalog.showModal();
+    zoomMap(catalog);
+    return;
+  }
   if (event.target !== detail) return;
   const rect = detail.getBoundingClientRect();
   if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) detail.close();
@@ -694,7 +1527,7 @@ el('strict').onchange = () => demonstrate(samples.findIndex(b => b.getAttribute(
 demonstrate(0);
 const prepare = new URLSearchParams(location.search).has('prepare');
 el('open-notes').hidden = !prepare;
-const mainIds = new Set(['start', 'relevance', 'goals', 'why', 'architecture', 'processing', 'telegram', 'actions', 'labels', 'coverage', 'checks', 'latency', 'product', 'mistake', 'conclusion', 'finish']);
+const mainIds = new Set(['start', 'relevance', 'goals', 'why', 'architecture', 'telegram', 'actions', 'labels', 'coverage', 'latency', 'product', 'mistake', 'conclusion', 'finish']);
 const main = [], extra = [];
 let route = main, resumeAt = 0;
 const tocButtons = slides.map((slide, i) => {
@@ -716,6 +1549,8 @@ function move(delta) {
   if (next !== undefined) show(next);
 }
 function show(index, {focus = true, update = true} = {}) {
+  if (entity.open) entity.close();
+  document.querySelector('.catalog[open]')?.close();
   if (detail.open) detail.close();
   current = Math.max(0, Math.min(slides.length - 1, index));
   slides.forEach((s, i) => { s.hidden = i !== current; });
@@ -756,6 +1591,7 @@ document.addEventListener('fullscreenchange', () => {
 });
 el('print').addEventListener('click', () => window.print());
 document.addEventListener('keydown', e => {
+  if (document.querySelector('.catalog[open]')) return;
   if (detail.open) {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault();
